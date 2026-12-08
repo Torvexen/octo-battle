@@ -9,6 +9,13 @@ var starbursts: Array[Dictionary] = []
 var crescents: Array[Dictionary] = []
 var callouts: Array[Dictionary] = []
 var _was_non_empty: bool = false
+var _is_web: bool = false
+var _shard_poly: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+var _star_poly: PackedVector2Array = PackedVector2Array()
+
+
+func _ready() -> void:
+	_is_web = OS.has_feature("web")
 
 
 func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
@@ -325,6 +332,11 @@ func _process(dt: float) -> void:
 
 
 func _draw() -> void:
+	var aa: bool = not _is_web
+	var ring_segs: int = 18 if _is_web else 28
+	var arc_segs: int = 10 if _is_web else 16
+	var arc_inner_segs: int = 8 if _is_web else 14
+
 	# 1. Spiky Anime Impact Starbursts!
 	for sb in starbursts:
 		var t: float = clampf(float(sb["age"]) / float(sb["life"]), 0.0, 1.0)
@@ -342,7 +354,7 @@ func _draw() -> void:
 		var t: float = clampf(float(r["age"]) / float(r["life"]), 0.0, 1.0)
 		var rad: float = lerpf(float(r["r"]), float(r["max_r"]), pow(t, 0.5))
 		var c: Color = r["col"]
-		draw_arc(Vector2(r["pos"]), rad, 0.0, TAU, 28, Color(c.r, c.g, c.b, 1.0 - t), float(r["w"]) * (1.0 - t * 0.6), true)
+		draw_arc(Vector2(r["pos"]), rad, 0.0, TAU, ring_segs, Color(c.r, c.g, c.b, 1.0 - t), float(r["w"]) * (1.0 - t * 0.6), aa)
 
 	# 2b. Sweeping Elemental Slash Crescents
 	for cr in crescents:
@@ -352,8 +364,8 @@ func _draw() -> void:
 		var cr_r: float = float(cr["r"]) * lerpf(0.65, 1.35, pow(ct, 0.5))
 		var cr_ang: float = float(cr["ang"])
 		var cr_col: Color = cr["col"]
-		draw_arc(cr_pos, cr_r, cr_ang, cr_ang + PI * 1.15, 16, Color(cr_col.r, cr_col.g, cr_col.b, ca * 0.85), 5.5 * ca, true)
-		draw_arc(cr_pos, cr_r * 0.86, cr_ang + 0.15, cr_ang + PI * 0.95, 14, Color(1.0, 1.0, 1.0, ca * 0.92), 2.5 * ca, true)
+		draw_arc(cr_pos, cr_r, cr_ang, cr_ang + PI * 1.15, arc_segs, Color(cr_col.r, cr_col.g, cr_col.b, ca * 0.85), 5.5 * ca, aa)
+		draw_arc(cr_pos, cr_r * 0.86, cr_ang + 0.15, cr_ang + PI * 0.95, arc_inner_segs, Color(1.0, 1.0, 1.0, ca * 0.92), 2.5 * ca, aa)
 
 	# 3. Directional Speed-Streaks, Volumetric Bubbles, Shards, Droplets, and Glossy Ink Splatters
 	for p in particles:
@@ -369,7 +381,7 @@ func _draw() -> void:
 				draw_texture_rect(GameState.tex_bubble, Rect2(pos.x - rad, pos.y - rad, rad * 2.0, rad * 2.0), false, Color(c.r, c.g, c.b, a))
 			else:
 				draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.22))
-				draw_arc(pos, rad, 0.0, TAU, 14, Color(0.88, 0.98, 1.0, a), 2.0, true)
+				draw_arc(pos, rad, 0.0, TAU, 14, Color(0.88, 0.98, 1.0, a), 2.0, aa)
 				draw_circle(pos + Vector2(-rad * 0.3, -rad * 0.3), rad * 0.25, Color(1.0, 1.0, 1.0, a))
 		elif mode == "ink":
 			var a: float = 1.0 - t
@@ -378,7 +390,7 @@ func _draw() -> void:
 		elif mode == "coin":
 			var a: float = 1.0 - t
 			draw_circle(pos, rad, Color(c.r, c.g, c.b, a))
-			draw_arc(pos, rad, 0.0, TAU, 12, Color(0.7, 0.4, 0.02, a), 2.0, true)
+			draw_arc(pos, rad, 0.0, TAU, 12, Color(0.7, 0.4, 0.02, a), 2.0, aa)
 			draw_circle(pos + Vector2(-rad * 0.25, -rad * 0.25), rad * 0.3, Color(1.0, 1.0, 1.0, a))
 		elif mode == "flame":
 			var a: float = 1.0 - t
@@ -391,30 +403,44 @@ func _draw() -> void:
 		elif mode == "shard":
 			var a: float = 1.0 - t
 			var rot_s: float = float(p.get("rot", 0.0)) + t * 8.0
-			var sh_poly := PackedVector2Array([
-				pos + Vector2(cos(rot_s), sin(rot_s)) * rad,
-				pos + Vector2(cos(rot_s + 1.5), sin(rot_s + 1.5)) * (rad * 0.75),
-				pos + Vector2(cos(rot_s + 3.1), sin(rot_s + 3.1)) * rad,
-				pos + Vector2(cos(rot_s + 4.7), sin(rot_s + 4.7)) * (rad * 0.75),
-			])
-			draw_colored_polygon(sh_poly, Color(c.r, c.g, c.b, a))
-			draw_polyline(sh_poly, Color(0.12, 0.10, 0.08, a), 1.8, true)
+			var c0: float = cos(rot_s)
+			var s0: float = sin(rot_s)
+			var ux := Vector2(c0, s0) * rad
+			var uy := Vector2(-s0, c0) * (rad * 0.75)
+			_shard_poly[0] = pos + ux
+			_shard_poly[1] = pos + uy
+			_shard_poly[2] = pos - ux
+			_shard_poly[3] = pos - uy
+			draw_colored_polygon(_shard_poly, Color(c.r, c.g, c.b, a))
+			draw_polyline(_shard_poly, Color(0.12, 0.10, 0.08, a), 1.8, aa)
 		elif mode == "dust":
 			var a: float = (1.0 - t) * 0.42
 			var d_rad: float = float(p["r"]) * (0.75 + t * 0.65)
-			draw_circle(pos, d_rad, Color(c.r, c.g, c.b, a))
+			if _is_web and GameState.tex_glow != null:
+				var dr: float = d_rad * 1.35
+				draw_texture_rect(GameState.tex_glow, Rect2(pos.x - dr, pos.y - dr, dr * 2.0, dr * 2.0), false, Color(c.r, c.g, c.b, a))
+			else:
+				draw_circle(pos, d_rad, Color(c.r, c.g, c.b, a))
 		elif mode == "droplet":
 			var a: float = 1.0 - t
 			var dir_d: Vector2 = vel.normalized() if vel.length_squared() > 1.0 else Vector2.UP
 			var tip_d: Vector2 = pos + dir_d * (rad * 1.45)
 			var tail_d: Vector2 = pos - dir_d * (rad * 1.15)
-			draw_line(tail_d, tip_d, Color(c.r, c.g, c.b, a * 0.85), rad * 1.25, true)
-			draw_circle(pos, rad * 0.65, Color(1.0, 1.0, 1.0, a * 0.75))
+			draw_line(tail_d, tip_d, Color(c.r, c.g, c.b, a * 0.85), rad * 1.25, aa)
+			if _is_web and GameState.tex_glow != null:
+				var gr: float = rad * 0.95
+				draw_texture_rect(GameState.tex_glow, Rect2(pos.x - gr, pos.y - gr, gr * 2.0, gr * 2.0), false, Color(1.0, 1.0, 1.0, a * 0.75))
+			else:
+				draw_circle(pos, rad * 0.65, Color(1.0, 1.0, 1.0, a * 0.75))
 		else:
 			var a: float = 1.0 - t
 			var tail: Vector2 = pos - vel.normalized() * clampf(vel.length() * 0.09, 8.0, 38.0)
-			draw_line(tail, pos, Color(c.r, c.g, c.b, a * 0.9), maxf(2.0, rad * 0.7), true)
-			draw_circle(pos, rad * 0.45, Color(1.0, 1.0, 1.0, a))
+			draw_line(tail, pos, Color(c.r, c.g, c.b, a * 0.9), maxf(2.0, rad * 0.7), aa)
+			if _is_web and GameState.tex_glow != null:
+				var gr: float = rad * 0.85
+				draw_texture_rect(GameState.tex_glow, Rect2(pos.x - gr, pos.y - gr, gr * 2.0, gr * 2.0), false, Color(1.0, 1.0, 1.0, a))
+			else:
+				draw_circle(pos, rad * 0.45, Color(1.0, 1.0, 1.0, a))
 
 	# 4. Crisp Anime Outlined Callout Text
 	var font: Font = GameState.ui_font_bold
@@ -432,11 +458,11 @@ func _draw() -> void:
 
 
 func _draw_star_poly(center: Vector2, r_out: float, r_in: float, points_cnt: int, rot: float, col: Color) -> void:
-	var poly := PackedVector2Array()
 	var total: int = points_cnt * 2
-	poly.resize(total)
+	if _star_poly.size() != total:
+		_star_poly.resize(total)
 	for i in range(total):
 		var a: float = rot + float(i) * (TAU / float(total))
 		var r: float = r_out if i % 2 == 0 else r_in
-		poly[i] = center + Vector2(cos(a) * r, sin(a) * r)
-	draw_colored_polygon(poly, col)
+		_star_poly[i] = center + Vector2(cos(a) * r, sin(a) * r)
+	draw_colored_polygon(_star_poly, col)
