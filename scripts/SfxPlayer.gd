@@ -40,6 +40,7 @@ var _fade_old_intensity: float = 0.0
 var _duck_timer: float = 0.0
 var _web_audio_unlocked: bool = false
 var _is_web: bool = false
+var _cached_joypads: Array[int] = []
 
 
 func _input(event: InputEvent) -> void:
@@ -112,10 +113,14 @@ func _make_music_player(node_name: String) -> AudioStreamPlayer:
 func _ready() -> void:
 	_is_web = OS.has_feature("web")
 	_ensure_music_bus()
+	_cached_joypads = Input.get_connected_joypads()
+	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
+		Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	for i in range(10):
 		var p := AudioStreamPlayer.new()
 		if _is_web:
-			p.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+			# Hardware browser WebAudio Sample keeps SFX off the single-threaded WASM mixer.
+			p.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
 		p.volume_db = -6.0
 		add_child(p)
 		_players.append(p)
@@ -340,15 +345,18 @@ func duck_music(dur: float = 0.55) -> void:
 	_duck_timer = maxf(_duck_timer, dur)
 
 
+func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
+	_cached_joypads = Input.get_connected_joypads()
+
+
 func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
-	var pads: Array[int] = Input.get_connected_joypads()
-	if pads.is_empty():
+	if _cached_joypads.is_empty():
 		return
 	var dev: int = -1
 	if player_idx == 0:
-		dev = pads[0]
-	elif GameState.game_mode == GameState.GameMode.VS_PLAYER and pads.size() > 1:
-		dev = pads[1]
+		dev = _cached_joypads[0]
+	elif GameState.game_mode == GameState.GameMode.VS_PLAYER and _cached_joypads.size() > 1:
+		dev = _cached_joypads[1]
 	if dev >= 0:
 		Input.start_joy_vibration(dev, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), clampf(dur, 0.05, 1.0))
 
@@ -362,6 +370,8 @@ func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pi
 		return
 	var p: AudioStreamPlayer = _players[_next_player]
 	_next_player = (_next_player + 1) % _players.size()
+	if _is_web and p.playing:
+		p.stop()
 	p.stream = _streams[sfx_name]
 	p.volume_db = vol_db
 	if pitch_override > 0.0:
