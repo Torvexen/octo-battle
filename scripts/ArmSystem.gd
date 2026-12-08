@@ -1047,26 +1047,30 @@ func _draw_tapered_capsule_chain(
 	var n: int = pts.size()
 	if n < 2 or start_j >= n - 1:
 		return
+	var step: int = 2 if _is_web else 1
 	var t_start: float = float(start_j) / float(n - 1)
 	var r0: float = lerpf(r_base, r_tip, pow(t_start, 0.85)) * (0.76 if (start_j == 0 and not start_cap) else 1.0)
-	if start_cap:
+	if start_cap and not _is_web:
 		canvas.draw_circle(pts[start_j], r0, col)
-	for j in range(start_j, n - 1):
-		var t1: float = float(j + 1) / float(n - 1)
+	var j: int = start_j
+	while j < n - 1:
+		var j_next: int = mini(j + step, n - 1)
+		var t1: float = float(j_next) / float(n - 1)
 		var r1: float = lerpf(r_base, r_tip, pow(t1, 0.85))
-		var seg_v: Vector2 = pts[j + 1] - pts[j]
+		var seg_v: Vector2 = pts[j_next] - pts[j]
 		if seg_v.length_squared() > 0.0025:
 			var seg_n := Vector2(-seg_v.y, seg_v.x).normalized()
 			var quad := PackedVector2Array([
 				pts[j] + seg_n * r0,
-				pts[j + 1] + seg_n * r1,
-				pts[j + 1] - seg_n * r1,
+				pts[j_next] + seg_n * r1,
+				pts[j_next] - seg_n * r1,
 				pts[j] - seg_n * r0,
 			])
 			canvas.draw_colored_polygon(quad, col)
-		if end_cap or j < n - 2:
-			canvas.draw_circle(pts[j + 1], r1, col)
+		if (not _is_web and (end_cap or j_next < n - 1)) or (end_cap and j_next == n - 1):
+			canvas.draw_circle(pts[j_next], r1, col)
 		r0 = r1
+		j = j_next
 
 
 func _draw_shifted_accent_chain(
@@ -1081,6 +1085,26 @@ func _draw_shifted_accent_chain(
 ) -> void:
 	var n: int = pts.size()
 	if n < 2:
+		return
+	if _is_web:
+		var line_pts := PackedVector2Array()
+		var j: int = 0
+		while j < n:
+			var prev_j: int = maxi(0, j - 1)
+			var next_j: int = mini(n - 1, j + 1)
+			var seg_v: Vector2 = pts[next_j] - pts[prev_j]
+			if seg_v.length_squared() > 0.01:
+				var seg_n := Vector2(-seg_v.y, seg_v.x).normalized()
+				if (prefer_top and seg_n.y > 0.0) or ((not prefer_top) and seg_n.y < 0.0):
+					seg_n = -seg_n
+				var t_j: float = float(j) / float(n - 1)
+				var r_j: float = lerpf(r_base, r_tip, pow(t_j, 0.85))
+				line_pts.append(pts[j] + seg_n * (r_j * shift_ratio))
+			if j == n - 1:
+				break
+			j = mini(j + 2, n - 1)
+		if line_pts.size() >= 2:
+			canvas.draw_polyline(line_pts, col, maxf(1.5, (r_base + r_tip) * 0.45 * width_ratio), false)
 		return
 	for j in range(0, n - 1):
 		var t0: float = float(j) / float(n - 1)
@@ -1163,6 +1187,7 @@ func draw_arm_layer(
 		_draw_shifted_accent_chain(canvas, pts, r_base, r_tip, 0.42, 0.48, Color(hi_col.r, hi_col.g, hi_col.b, (0.58 if is_front_layer else 0.26) * alpha_mult), true)
 
 		# 2. Species-specific anime arm markings & refined suction cups
+		var aa: bool = not _is_web
 		for j in range(1, POINTS_PER_ARM - 1):
 			var t0: float = float(j) / float(POINTS_PER_ARM - 1)
 			var rad: float = lerpf(r_base, r_tip, pow(t0, 0.85))
@@ -1172,7 +1197,7 @@ func draw_arm_layer(
 			if style == "mimic" and j % 2 == 1:
 				var band_a: Vector2 = pt + nm * (rad * 0.90)
 				var band_b: Vector2 = pt - nm * (rad * 0.90)
-				canvas.draw_line(band_a, band_b, shadow_col, maxf(2.8, rad * 0.62), true)
+				canvas.draw_line(band_a, band_b, shadow_col, maxf(2.8, rad * 0.62), aa)
 
 			if style == "dumbo" and j >= POINTS_PER_ARM - 4:
 				var g_a: float = 0.45 + 0.35 * sin(anim_time * 7.0 + float(i))
@@ -1182,13 +1207,14 @@ func draw_arm_layer(
 			if style == "blue_ringed" and (j == 2 or j == 5 or j == 8):
 				var pulse: float = 0.72 + 0.28 * sin(anim_time * 10.0 + float(i) + float(j))
 				canvas.draw_circle(pt, rad * 0.70, Color(0.02, 0.08, 0.18, 0.8))
-				canvas.draw_arc(pt, rad * 0.54, 0.0, TAU, 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse), 2.3 * body_scale, true)
-				canvas.draw_arc(pt, rad * 0.78, 0.0, TAU, 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse * 0.35), 2.0 * body_scale, true)
+				canvas.draw_arc(pt, rad * 0.54, 0.0, TAU, 10 if _is_web else 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse), 2.3 * body_scale, aa)
+				if not _is_web:
+					canvas.draw_arc(pt, rad * 0.78, 0.0, TAU, 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse * 0.35), 2.0 * body_scale, true)
 
 			if style == "air" and j >= 4 and j % 3 == 1:
 				var sw_a: float = anim_time * 7.0 + float(i) + float(j) * 0.5
-				canvas.draw_arc(pt, rad * 1.20, sw_a, sw_a + PI * 1.25, 10, Color(0.88, 0.99, 1.0, 0.72 * alpha_mult), 2.1 * body_scale, true)
-				canvas.draw_arc(pt, rad * 0.85, sw_a + PI, sw_a + PI * 1.85, 8, Color(accent_col.r, accent_col.g, accent_col.b, 0.68 * alpha_mult), 1.8 * body_scale, true)
+				canvas.draw_arc(pt, rad * 1.20, sw_a, sw_a + PI * 1.25, 8 if _is_web else 10, Color(0.88, 0.99, 1.0, 0.72 * alpha_mult), 2.1 * body_scale, aa)
+				canvas.draw_arc(pt, rad * 0.85, sw_a + PI, sw_a + PI * 1.85, 6 if _is_web else 8, Color(accent_col.r, accent_col.g, accent_col.b, 0.68 * alpha_mult), 1.8 * body_scale, aa)
 			elif style == "earth" and (j == 3 or j == 6 or j == 9):
 				# Organic contoured granite ridge band + glowing emerald vein (replaces boxy rectangle stickers)
 				var tangent_v := Vector2(-nm.y, nm.x)
@@ -1208,14 +1234,14 @@ func draw_arm_layer(
 					pt + tangent_v * (pr * 0.44) + up_n * (pr * 0.72),
 					Color(hi_col.r, hi_col.g, hi_col.b, 0.42 * alpha_mult),
 					1.4 * body_scale,
-					true
+					aa
 				)
 				canvas.draw_line(
 					pt - tangent_v * (pr * 0.48) + up_n * (pr * 0.18),
 					pt + tangent_v * (pr * 0.48) + up_n * (pr * 0.18),
 					Color(accent_col.r, accent_col.g, accent_col.b, 0.86 * alpha_mult),
 					1.6 * body_scale,
-					true
+					aa
 				)
 			elif style == "fire" and j >= 4 and j % 2 == 0:
 				var f_p: float = 0.72 + 0.28 * sin(anim_time * 15.0 + float(j) + float(i))
@@ -1233,18 +1259,21 @@ func draw_arm_layer(
 				canvas.draw_colored_polygon(fl_poly, Color(1.0, 0.42, 0.06, 0.84 * f_p * alpha_mult))
 				canvas.draw_circle(fl_mid, rad * 0.32, Color(1.0, 0.94, 0.48, f_p * alpha_mult))
 			elif style == "water" and j >= 4 and j % 2 == 0:
-				canvas.draw_arc(pt, rad * 0.92, -PI * 0.8, 0.2, 8, Color(0.84, 0.99, 1.0, 0.72 * alpha_mult), 2.1 * body_scale, true)
+				canvas.draw_arc(pt, rad * 0.92, -PI * 0.8, 0.2, 6 if _is_web else 8, Color(0.84, 0.99, 1.0, 0.72 * alpha_mult), 2.1 * body_scale, aa)
 				canvas.draw_circle(pt + nm * (rad * 0.48), rad * 0.32, Color(1.0, 1.0, 1.0, 0.78 * alpha_mult))
 
-			if j >= 3 and j % 2 == 1:
+			if j >= 3 and j % 2 == 1 and ((not _is_web) or is_front_layer):
 				var down_n: Vector2 = nm if nm.y >= 0.0 else -nm
 				var cup_pos: Vector2 = pt + down_n * (rad * 0.78)
 				var cup_r: float = clampf(rad * 0.28, 1.6, 3.1 * body_scale)
-				canvas.draw_circle(cup_pos, cup_r + 0.65, Color(outline_col.r, outline_col.g, outline_col.b, 0.65 * alpha_mult))
 				var c_col: Color = accent_col if role == Role.GRAPPLE else sucker_col
-				canvas.draw_circle(cup_pos, cup_r, c_col)
-				canvas.draw_circle(cup_pos + down_n * (cup_r * 0.15), cup_r * 0.48, shadow_col.lerp(c_col, 0.55))
-				canvas.draw_circle(cup_pos - down_n * (cup_r * 0.30), cup_r * 0.22, Color(1.0, 1.0, 1.0, 0.82 * alpha_mult))
+				if _is_web:
+					canvas.draw_circle(cup_pos, cup_r, c_col)
+				else:
+					canvas.draw_circle(cup_pos, cup_r + 0.65, Color(outline_col.r, outline_col.g, outline_col.b, 0.65 * alpha_mult))
+					canvas.draw_circle(cup_pos, cup_r, c_col)
+					canvas.draw_circle(cup_pos + down_n * (cup_r * 0.15), cup_r * 0.48, shadow_col.lerp(c_col, 0.55))
+					canvas.draw_circle(cup_pos - down_n * (cup_r * 0.30), cup_r * 0.22, Color(1.0, 1.0, 1.0, 0.82 * alpha_mult))
 
 
 func draw_arm_vfx_overlay(
@@ -1257,6 +1286,7 @@ func draw_arm_vfx_overlay(
 ) -> void:
 	## Draws glowing attack slash smears & stance rings OUTSIDE CanvasGroup silhouette outline.
 	var accent_col: Color = colors["accent"]
+	var aa: bool = not _is_web
 	for i in range(ARM_COUNT):
 		var pts: PackedVector2Array = points[i]
 		var role: int = roles[i]
@@ -1282,18 +1312,18 @@ func draw_arm_vfx_overlay(
 			for k in range(trail_pts.size() - 1):
 				var alpha: float = (1.0 - float(k) / float(trail_pts.size())) * 0.75
 				var w: float = lerpf(20.0, 4.0, float(k) / float(trail_pts.size())) * body_scale
-				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(accent_col.r, accent_col.g, accent_col.b, alpha * 0.68), w + 6.0, true)
-				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(1.0, 1.0, 1.0, alpha * 0.92), w * 0.45, true)
+				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(accent_col.r, accent_col.g, accent_col.b, alpha * 0.68), w + 6.0, aa)
+				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(1.0, 1.0, 1.0, alpha * 0.92), w * 0.45, aa)
 			canvas.draw_circle(pts[POINTS_PER_ARM - 1], 11.0 * body_scale, Color(accent_col.r, accent_col.g, accent_col.b, 0.55))
 			canvas.draw_circle(pts[POINTS_PER_ARM - 1], 6.0 * body_scale, Color(1.0, 1.0, 1.0, 0.85))
 
 		if is_anchored and role == Role.LOCOMOTION:
 			var tip_pt: Vector2 = pts[POINTS_PER_ARM - 1]
 			canvas.draw_circle(tip_pt, 8.5 * body_scale, Color(1.0, 0.84, 0.2, 0.35))
-			canvas.draw_arc(tip_pt, 7.5 * body_scale, 0.0, TAU, 14, Color(1.0, 0.9, 0.35, 0.85), 2.2, true)
+			canvas.draw_arc(tip_pt, 7.5 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(1.0, 0.9, 0.35, 0.85), 2.2, aa)
 		elif role == Role.GUARD:
 			var g_pt: Vector2 = pts[POINTS_PER_ARM - 3]
-			canvas.draw_arc(g_pt, 11.0 * body_scale, 0.0, TAU, 14, Color(0.35, 0.96, 1.0, 0.55), 2.4, true)
+			canvas.draw_arc(g_pt, 11.0 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(0.35, 0.96, 1.0, 0.55), 2.4, aa)
 		elif is_all_free_air and role == Role.IDLE:
 			var air_pt: Vector2 = pts[POINTS_PER_ARM - 1]
 			var sp_a: float = 0.45 + 0.35 * sin(anim_time * 12.0 + float(i))
