@@ -45,6 +45,7 @@ var count_free: int = 4
 var count_atk: int = 0
 var count_grd: int = 0
 var count_grp: int = 0
+var _is_web: bool = false
 
 # Recessed base attachment offsets tucked cleanly inside lower mantle (below eyes)
 const ATTACH_OFFSETS: Array[Vector2] = [
@@ -72,6 +73,7 @@ const GROUND_SLOT_BY_ARM: Array[float] = [
 
 
 func _init() -> void:
+	_is_web = OS.has_feature("web")
 	roles.resize(ARM_COUNT)
 	points.resize(ARM_COUNT)
 	tip_history.resize(ARM_COUNT)
@@ -1150,9 +1152,12 @@ func draw_arm_layer(
 		var r_tip: float = 2.6 * thick
 		var out_start: int = 1 if pass_mode == 2 else 0
 		var use_start_cap: bool = (pass_mode != 2)
-		var inner_arm_out := Color(outline_col.r, outline_col.g, outline_col.b, (0.72 if is_front_layer else 0.44) * alpha_mult)
+		var out_pad_b: float = (2.2 if _is_web else 1.45) * thick
+		var out_pad_t: float = (1.6 if _is_web else 1.15) * thick
+		var out_alpha: float = ((0.90 if is_front_layer else 0.72) if _is_web else (0.72 if is_front_layer else 0.44)) * alpha_mult
+		var inner_arm_out := Color(outline_col.r, outline_col.g, outline_col.b, out_alpha)
 
-		_draw_tapered_capsule_chain(canvas, pts, r_base + 1.45 * thick, r_tip + 1.15 * thick, inner_arm_out, out_start, true, use_start_cap)
+		_draw_tapered_capsule_chain(canvas, pts, r_base + out_pad_b, r_tip + out_pad_t, inner_arm_out, out_start, true, use_start_cap)
 		_draw_tapered_capsule_chain(canvas, pts, r_base, r_tip, arm_col, 0, true, use_start_cap)
 		_draw_shifted_accent_chain(canvas, pts, r_base, r_tip, 0.72, 0.42, Color(shadow_col.r, shadow_col.g, shadow_col.b, 0.48 * alpha_mult), false)
 		_draw_shifted_accent_chain(canvas, pts, r_base, r_tip, 0.42, 0.48, Color(hi_col.r, hi_col.g, hi_col.b, (0.58 if is_front_layer else 0.26) * alpha_mult), true)

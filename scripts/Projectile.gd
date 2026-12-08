@@ -216,6 +216,8 @@ func setup(
 
 
 func _setup_shader_aura() -> void:
+	if OS.has_feature("web"):
+		return
 	_ensure_shader()
 	if _aura_rect == null:
 		_aura_rect = ColorRect.new()
@@ -441,6 +443,9 @@ func _draw() -> void:
 			elif kind == "boulder":
 				tr_col = Color(0.36, 0.28, 0.24).lerp(color_main, t_tr * 0.35)
 			draw_line(p_a, p_b, Color(tr_col.r, tr_col.g, tr_col.b, 0.42 * t_tr * fade), tr_w, true)
+
+	if _aura_rect == null and kind != "abyss_tentacle":
+		draw_circle(Vector2.ZERO, radius * 1.42, Color(color_main.r, color_main.g, color_main.b, 0.24 * fade))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(pop_s, pop_s))
 	match kind:

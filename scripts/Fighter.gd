@@ -149,8 +149,9 @@ var anim_time: float = 0.0
 var squash: Vector2 = Vector2.ONE
 var eye_look_target: Vector2 = Vector2(1.0, 0.0)
 var block_held: bool = false
-var _body_group: CanvasGroup = null
+var _body_group: Node2D = null
 var _body_mat: ShaderMaterial = null
+var _use_web_fast_render: bool = false
 var _body_canvas: Node2D = null
 var _overlay_canvas: Node2D = null
 var blink_timer: float = 3.2
@@ -164,17 +165,26 @@ func _ready() -> void:
 func _ensure_render_layers() -> void:
 	if _body_group != null:
 		return
-	_body_group = CanvasGroup.new()
-	_body_group.name = "BodyGroup"
-	_body_group.fit_margin = 36.0
-	_body_group.clear_margin = 36.0
-	_body_group.use_mipmaps = false
-	_body_group.z_index = 0
-	_body_mat = ShaderMaterial.new()
-	var sh: Shader = load(UNIFIED_SHADER_PATH) as Shader
-	if sh != null:
-		_body_mat.shader = sh
-	_body_group.material = _body_mat
+	_use_web_fast_render = OS.has_feature("web")
+	if _use_web_fast_render:
+		# Direct Node2D drawing on single-threaded WebGL skips expensive CanvasGroup FBO copies & 12-tap screen shader.
+		_body_group = Node2D.new()
+		_body_group.name = "BodyGroup"
+		_body_group.z_index = 0
+		_body_mat = null
+	else:
+		var cg := CanvasGroup.new()
+		cg.name = "BodyGroup"
+		cg.fit_margin = 36.0
+		cg.clear_margin = 36.0
+		cg.use_mipmaps = false
+		cg.z_index = 0
+		_body_mat = ShaderMaterial.new()
+		var sh: Shader = load(UNIFIED_SHADER_PATH) as Shader
+		if sh != null:
+			_body_mat.shader = sh
+		cg.material = _body_mat
+		_body_group = cg
 	add_child(_body_group)
 
 	var body_c := _FighterBodyCanvas.new()
@@ -209,7 +219,24 @@ func _get_stage_rim_color() -> Color:
 
 
 func _update_body_shader_uniforms() -> void:
-	if _body_mat == null or data.is_empty():
+	if data.is_empty():
+		return
+	var flash_amt: float = clampf(flash_timer / 0.14, 0.0, 1.0) * 0.78 if flash_timer > 0.0 else 0.0
+	var rage_amt: float = (0.65 + 0.35 * sin(anim_time * 12.0)) if (rage_active and state != State.KO) else 0.0
+	var armor_amt: float = (0.78 + 0.22 * sin(anim_time * 18.0)) if (super_armor_hits > 0 and state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE]) else 0.0
+	if _use_web_fast_render:
+		if _body_group != null:
+			var mod_c := Color(1.0, 1.0, 1.0, camo_alpha)
+			if armor_amt > 0.01:
+				mod_c = mod_c.lerp(Color(1.0, 0.88, 0.36, camo_alpha), armor_amt * 0.45)
+			elif rage_amt > 0.01:
+				mod_c = mod_c.lerp(Color(1.0, 0.58, 0.42, camo_alpha), rage_amt * 0.35)
+			if flash_amt > 0.01:
+				var fc := Color(flash_color.r, flash_color.g, flash_color.b, camo_alpha)
+				mod_c = mod_c.lerp(fc, clampf(flash_amt * 0.85, 0.0, 0.85))
+			_body_group.modulate = mod_c
+		return
+	if _body_mat == null:
 		return
 	var colors: Dictionary = data["colors"]
 	var sh_col: Color = colors["shadow"]
@@ -217,9 +244,6 @@ func _update_body_shader_uniforms() -> void:
 	var outline_col: Color = sh_col.darkened(0.56)
 	var rim_col: Color = _get_stage_rim_color().lerp(acc_col.lightened(0.35), 0.28)
 	var s: float = float(data.get("body_scale", 1.0))
-	var flash_amt: float = clampf(flash_timer / 0.14, 0.0, 1.0) * 0.78 if flash_timer > 0.0 else 0.0
-	var rage_amt: float = (0.65 + 0.35 * sin(anim_time * 12.0)) if (rage_active and state != State.KO) else 0.0
-	var armor_amt: float = (0.78 + 0.22 * sin(anim_time * 18.0)) if (super_armor_hits > 0 and state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE]) else 0.0
 	_body_mat.set_shader_parameter("outline_color", outline_col)
 	_body_mat.set_shader_parameter("outline_px", 2.8 * clampf(s, 0.92, 1.25))
 	_body_mat.set_shader_parameter("rim_color", rim_col)
@@ -3212,9 +3236,11 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			)
 
 	# --- B. SCULPTED PAINTERLY 3-TONE MANTLE SILHOUETTE ---
-	var contour_poly: PackedVector2Array = _build_sculpted_mantle(dome_off, rx + 1.5 * s, ry + 1.5 * s, style, f)
+	var out_pad: float = (2.6 if _use_web_fast_render else 1.5) * s
+	var out_a: float = (0.90 if _use_web_fast_render else 0.62) * alpha_mult
+	var contour_poly: PackedVector2Array = _build_sculpted_mantle(dome_off, rx + out_pad, ry + out_pad, style, f)
 	var body_poly: PackedVector2Array = _build_sculpted_mantle(dome_off, rx, ry, style, f)
-	canvas.draw_colored_polygon(contour_poly, Color(outline_col.r, outline_col.g, outline_col.b, 0.62 * alpha_mult))
+	canvas.draw_colored_polygon(contour_poly, Color(outline_col.r, outline_col.g, outline_col.b, out_a))
 	canvas.draw_colored_polygon(body_poly, body_col)
 
 	# 3-tone painterly shading: rear core shadow + warm bounce light + upper sunlit dome

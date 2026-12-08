@@ -124,6 +124,10 @@ func setup(p_stage_id: int) -> void:
 func _setup_caustics_shader() -> void:
 	if caustics_rect != null and is_instance_valid(caustics_rect):
 		caustics_rect.queue_free()
+		caustics_rect = null
+	# Single-threaded WebGL skips the full-viewport per-pixel trig shader; vector god-rays & bubbles keep 60 FPS.
+	if OS.has_feature("web"):
+		return
 	var sh_res = load("res://shaders/underwater_caustics.gdshader")
 	if sh_res == null:
 		return
