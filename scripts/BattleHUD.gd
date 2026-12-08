@@ -74,12 +74,12 @@ var train_trial_btn: Button
 var touch_controls: TouchControls
 var _suppress_focus_sfx: bool = false
 var _last_touch_layout: bool = false
-var _is_web: bool = false
-var _web_redraw_tick: int = 0
+var _cached_has_pad: bool = false
+var _pad_poll_timer: float = 0.0
 
 
 func _ready() -> void:
-	_is_web = OS.has_feature("web")
+	_cached_has_pad = not Input.get_connected_joypads().is_empty()
 	# Liquid-Ink GLSL Shader Bars behind the HUD overlay canvas
 	_build_ink_shader_bars()
 
@@ -299,6 +299,10 @@ func hide_match_over() -> void:
 
 func _process(dt: float) -> void:
 	hud_time += dt
+	_pad_poll_timer -= dt
+	if _pad_poll_timer <= 0.0:
+		_pad_poll_timer = 0.5
+		_cached_has_pad = not Input.get_connected_joypads().is_empty()
 	var touch_now: bool = GameState.is_touch_active()
 	if touch_now != _last_touch_layout:
 		_layout_for_touch(touch_now)
@@ -321,12 +325,7 @@ func _process(dt: float) -> void:
 		p2_hp_trail = lerpf(p2_hp_trail, r2, clampf(dt * 4.5, 0.0, 1.0)) if p2_hp_trail > r2 else r2
 		if ink_bar_p2.material is ShaderMaterial:
 			(ink_bar_p2.material as ShaderMaterial).set_shader_parameter("fill_ratio", clampf(p2.ink / Fighter.INK_MAX, 0.0, 1.0))
-	if _is_web and banner_timer <= 0.0 and cutin_timer <= 0.0:
-		_web_redraw_tick = 1 - _web_redraw_tick
-		if _web_redraw_tick == 0:
-			hud_canvas.queue_redraw()
-	else:
-		hud_canvas.queue_redraw()
+	hud_canvas.queue_redraw()
 
 
 func _refresh_move_lists() -> void:
@@ -659,7 +658,7 @@ class _HudDrawCanvas extends Control:
 
 		# Quick 4-button hint above Pause button (hidden in Touch mode for clean mobile viewport)
 		if not GameState.is_touch_active():
-			var has_pad: bool = not Input.get_connected_joypads().is_empty()
+			var has_pad: bool = hud._cached_has_pad
 			var hint_txt: String
 			if has_pad:
 				hint_txt = "בקר: X קלה | Y חזקה | B מיוחד(ירייה) | A לפיתה | LT הגנה | RT סופר" if is_he else "Pad: X Light | Y Heavy | B Special(Shot) | A Grab | LT Block | RT Super"

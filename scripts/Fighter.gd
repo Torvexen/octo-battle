@@ -153,6 +153,10 @@ var _body_group: Node2D = null
 var _body_mat: ShaderMaterial = null
 var _use_web_fast_render: bool = false
 var _body_canvas: Node2D = null
+static var _mantle_unit_cache: Dictionary = {}
+static var _unit_ellipse_poly: PackedVector2Array = PackedVector2Array()
+var _work_mantle_poly: PackedVector2Array = PackedVector2Array()
+var _work_ellipse_poly: PackedVector2Array = PackedVector2Array()
 var _overlay_canvas: Node2D = null
 var blink_timer: float = 3.2
 var blink_duration: float = 0.0
@@ -596,7 +600,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		af_i -= 1
 
 	var codename: String = str(data.get("codename", ""))
-	if (not _use_web_fast_render) and codename == "spark" and state in [State.JET_DASH, State.WALK, State.AIRBORNE, State.ATTACK_ACTIVE] and absf(velocity.x) > 260.0:
+	if codename == "spark" and state in [State.JET_DASH, State.WALK, State.AIRBORNE, State.ATTACK_ACTIVE] and absf(velocity.x) > 260.0:
 		afterimage_timer -= dt
 		if afterimage_timer <= 0.0:
 			afterimage_timer = 0.045
@@ -3235,26 +3239,20 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 				Color(1.0, 0.95, 0.55, 0.95 * alpha_mult)
 			)
 
-	# --- B. SCULPTED PAINTERLY 3-TONE MANTLE SILHOUETTE ---
+	# --- B. SCULPTED PAINTERLY 3-TONE MANTLE SILHOUETTE (cached 36-segment unit geometry!) ---
 	var out_pad: float = (2.6 if _use_web_fast_render else 1.5) * s
 	var out_a: float = (0.90 if _use_web_fast_render else 0.62) * alpha_mult
-	var contour_poly: PackedVector2Array = _build_sculpted_mantle(dome_off, rx + out_pad, ry + out_pad, style, f)
-	var body_poly: PackedVector2Array = _build_sculpted_mantle(dome_off, rx, ry, style, f)
-	canvas.draw_colored_polygon(contour_poly, Color(outline_col.r, outline_col.g, outline_col.b, out_a))
-	canvas.draw_colored_polygon(body_poly, body_col)
+	_draw_cached_mantle(canvas, dome_off, rx + out_pad, ry + out_pad, style, f, Color(outline_col.r, outline_col.g, outline_col.b, out_a))
+	_draw_cached_mantle(canvas, dome_off, rx, ry, style, f, body_col)
 
-	# 3-tone painterly shading (Web fast path skips 2 extra full-mantle polygons while keeping specular & bounce highlight)
-	if not _use_web_fast_render:
-		var shadow_poly: PackedVector2Array = _build_sculpted_mantle(dome_off + Vector2(-f * 3.0 * s, 5.0 * s), rx * 0.93, ry * 0.88, style, f)
-		canvas.draw_colored_polygon(shadow_poly, Color(sh_col.r, sh_col.g, sh_col.b, 0.42 * alpha_mult))
+	# Full 3-tone painterly shading across both Web and Desktop (cached polygon, zero trig per frame!)
+	_draw_cached_mantle(canvas, dome_off + Vector2(-f * 3.0 * s, 5.0 * s), rx * 0.93, ry * 0.88, style, f, Color(sh_col.r, sh_col.g, sh_col.b, 0.42 * alpha_mult))
 	var bounce_col: Color = hi_col.lerp(acc_col, 0.24)
 	_draw_ellipse(canvas, dome_off + Vector2(f * 5.0 * s, ry * 0.46), rx * 0.54, ry * 0.22, Color(bounce_col.r, bounce_col.g, bounce_col.b, 0.18 * alpha_mult))
-	if not _use_web_fast_render:
-		var lit_poly: PackedVector2Array = _build_sculpted_mantle(dome_off + Vector2(f * 2.5 * s, -4.0 * s), rx * 0.84, ry * 0.78, style, f)
-		canvas.draw_colored_polygon(lit_poly, body_col)
+	_draw_cached_mantle(canvas, dome_off + Vector2(f * 2.5 * s, -4.0 * s), rx * 0.84, ry * 0.78, style, f, body_col)
 
 	# Glossy wet anime rim & soft top-edge specular sheen
-	canvas.draw_arc(dome_off + Vector2(-f * 2.0 * s, -3.5 * s), minf(rx, ry) * 0.88, PI * 1.16, PI * 1.82, 12 if _use_web_fast_render else 18, Color(0.84, 0.99, 1.0, 0.46 * alpha_mult), 2.4 * s, not _use_web_fast_render)
+	canvas.draw_arc(dome_off + Vector2(-f * 2.0 * s, -3.5 * s), minf(rx, ry) * 0.88, PI * 1.16, PI * 1.82, 18, Color(0.84, 0.99, 1.0, 0.46 * alpha_mult), 2.4 * s, not _use_web_fast_render)
 	_draw_ellipse(canvas, dome_off + Vector2(-f * 9.0 * s, -ry * 0.44), rx * 0.36, ry * 0.21, Color(hi_col.r, hi_col.g, hi_col.b, 0.56 * alpha_mult))
 	_draw_ellipse(canvas, dome_off + Vector2(-f * 13.5 * s, -ry * 0.55), rx * 0.12, ry * 0.08, Color(1.0, 1.0, 1.0, 0.82 * alpha_mult))
 
@@ -3685,9 +3683,13 @@ func _get_mantle_dims(style: String, s: float) -> Vector2:
 	return Vector2(36.0 * s, 38.0 * s)
 
 
-func _build_sculpted_mantle(center: Vector2, rx: float, ry: float, style: String, f: float) -> PackedVector2Array:
+func _get_mantle_unit_poly(style: String, f: float) -> PackedVector2Array:
+	var dir_key: int = 1 if f >= 0.0 else -1
+	var key: String = "%s|%d" % [style, dir_key]
+	if _mantle_unit_cache.has(key):
+		return _mantle_unit_cache[key]
 	var pts := PackedVector2Array()
-	var segs: int = 18 if _use_web_fast_render else 36
+	var segs: int = 36
 	pts.resize(segs)
 	for i in range(segs):
 		var a: float = float(i) * (TAU / float(segs))
@@ -3704,29 +3706,40 @@ func _build_sculpted_mantle(center: Vector2, rx: float, ry: float, style: String
 				x_m = 0.86 if sa < 0.0 else 1.04
 				y_m = 1.08 if sa < 0.0 else 0.96
 			"blue_ringed":
-				dx = -f * sa * 0.08 * rx
+				dx = -float(dir_key) * sa * 0.08
 				x_m = 0.95 + 0.07 * absf(ca)
 			"dumbo":
 				x_m = 1.05 + 0.06 * sa
 				y_m = 0.98
 			"air":
-				dx = -f * (-sa) * 0.14 * rx
+				dx = -float(dir_key) * (-sa) * 0.14
 				x_m = 0.88 if sa < -0.3 else 1.0
 			"earth":
 				x_m = 1.08 - 0.10 * maxf(0.0, -sa)
 				y_m = 0.92 if sa < -0.4 else 1.02
 			"fire":
 				x_m = 0.88 if sa < -0.2 else 1.04
-				dx = -f * (-sa) * 0.06 * rx
+				dx = -float(dir_key) * (-sa) * 0.06
 			"water":
 				x_m = 0.90 if sa < -0.2 else 1.05
 				y_m = 1.04 if sa < 0.0 else 0.96
 			"kraken":
 				x_m = (0.84 + 0.16 * maxf(0.0, -sa)) if sa < 0.0 else 1.06
 				y_m = 1.12 if sa < 0.0 else 0.96
-				dx = -f * (-sa) * 0.05 * rx
-		pts[i] = center + Vector2(ca * rx * x_m + dx, sa * ry * y_m)
+				dx = -float(dir_key) * (-sa) * 0.05
+		pts[i] = Vector2(ca * x_m + dx, sa * y_m)
+	_mantle_unit_cache[key] = pts
 	return pts
+
+
+func _draw_cached_mantle(canvas: CanvasItem, center: Vector2, rx: float, ry: float, style: String, f: float, col: Color) -> void:
+	var u: PackedVector2Array = _get_mantle_unit_poly(style, f)
+	var n: int = u.size()
+	if _work_mantle_poly.size() != n:
+		_work_mantle_poly.resize(n)
+	for i in range(n):
+		_work_mantle_poly[i] = Vector2(center.x + u[i].x * rx, center.y + u[i].y * ry)
+	canvas.draw_colored_polygon(_work_mantle_poly, col)
 
 
 func _sample_cubic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, count: int) -> PackedVector2Array:
@@ -3823,13 +3836,18 @@ func _expand_poly(pts: PackedVector2Array, center: Vector2, pad: float) -> Packe
 
 
 func _draw_ellipse(canvas: CanvasItem, center: Vector2, rx: float, ry: float, col: Color) -> void:
-	var pts := PackedVector2Array()
-	var segs: int = 14 if _use_web_fast_render else 24
-	pts.resize(segs)
-	for i in range(segs):
-		var a: float = float(i) * (TAU / float(segs))
-		pts[i] = center + Vector2(cos(a) * rx, sin(a) * ry)
-	canvas.draw_colored_polygon(pts, col)
+	if _unit_ellipse_poly.is_empty():
+		var segs: int = 20
+		_unit_ellipse_poly.resize(segs)
+		for i in range(segs):
+			var a: float = float(i) * (TAU / float(segs))
+			_unit_ellipse_poly[i] = Vector2(cos(a), sin(a))
+	var n: int = _unit_ellipse_poly.size()
+	if _work_ellipse_poly.size() != n:
+		_work_ellipse_poly.resize(n)
+	for i in range(n):
+		_work_ellipse_poly[i] = Vector2(center.x + _unit_ellipse_poly[i].x * rx, center.y + _unit_ellipse_poly[i].y * ry)
+	canvas.draw_colored_polygon(_work_ellipse_poly, col)
 
 
 class _FighterBodyCanvas extends Node2D:

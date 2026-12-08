@@ -445,7 +445,11 @@ func _draw() -> void:
 			draw_line(p_a, p_b, Color(tr_col.r, tr_col.g, tr_col.b, 0.42 * t_tr * fade), tr_w, true)
 
 	if _aura_rect == null and kind != "abyss_tentacle":
-		draw_circle(Vector2.ZERO, radius * 1.42, Color(color_main.r, color_main.g, color_main.b, 0.24 * fade))
+		var ar: float = radius * 1.9
+		if GameState.tex_glow != null:
+			draw_texture_rect(GameState.tex_glow, Rect2(-ar, -ar, ar * 2.0, ar * 2.0), false, Color(color_main.r, color_main.g, color_main.b, 0.48 * fade))
+		else:
+			draw_circle(Vector2.ZERO, radius * 1.42, Color(color_main.r, color_main.g, color_main.b, 0.24 * fade))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(pop_s, pop_s))
 	match kind:

@@ -47,6 +47,54 @@ var count_grd: int = 0
 var count_grp: int = 0
 var _is_web: bool = false
 
+# Precomputed indexed triangle-strip buffers (1 draw call per arm pass, zero triangulation failures)
+const _CAP_COS: Array[float] = [0.8660254, 0.5, 0.0, -0.5, -0.8660254]
+const _CAP_SIN: Array[float] = [0.5, 0.8660254, 1.0, 0.8660254, 0.5]
+static var _ribbon_idx_cache: Dictionary = {}
+var _work_verts: PackedVector2Array = PackedVector2Array()
+var _work_cols: PackedColorArray = PackedColorArray()
+var _work_poly_pts: PackedVector2Array = PackedVector2Array()
+
+
+static func _get_ribbon_indices(m: int, has_start_cap: bool) -> PackedInt32Array:
+	var key: int = m * 2 + (1 if has_start_cap else 0)
+	if _ribbon_idx_cache.has(key):
+		return _ribbon_idx_cache[key]
+	var idx := PackedInt32Array()
+	for k in range(m - 1):
+		var a: int = k * 2
+		idx.append(a)
+		idx.append(a + 2)
+		idx.append(a + 1)
+		idx.append(a + 1)
+		idx.append(a + 2)
+		idx.append(a + 3)
+	var tip_c: int = m * 2
+	var tip_l: int = (m - 1) * 2
+	var tip_r: int = tip_l + 1
+	var p1: int = tip_c + 1
+	idx.append_array([
+		tip_c, tip_l, p1,
+		tip_c, p1, p1 + 1,
+		tip_c, p1 + 1, p1 + 2,
+		tip_c, p1 + 2, p1 + 3,
+		tip_c, p1 + 3, p1 + 4,
+		tip_c, p1 + 4, tip_r,
+	])
+	if has_start_cap:
+		var root_c: int = tip_c + 6
+		var r1: int = root_c + 1
+		idx.append_array([
+			root_c, 1, r1,
+			root_c, r1, r1 + 1,
+			root_c, r1 + 1, r1 + 2,
+			root_c, r1 + 2, r1 + 3,
+			root_c, r1 + 3, r1 + 4,
+			root_c, r1 + 4, 0,
+		])
+	_ribbon_idx_cache[key] = idx
+	return idx
+
 # Recessed base attachment offsets tucked cleanly inside lower mantle (below eyes)
 const ATTACH_OFFSETS: Array[Vector2] = [
 	Vector2(-26.0, 17.0), # 0: back outer rear
@@ -1036,41 +1084,56 @@ func _compute_normals(pts: PackedVector2Array) -> PackedVector2Array:
 func _draw_tapered_capsule_chain(
 	canvas: CanvasItem,
 	pts: PackedVector2Array,
+	norms: PackedVector2Array,
 	r_base: float,
 	r_tip: float,
 	col: Color,
 	start_j: int = 0,
-	end_cap: bool = true,
 	start_cap: bool = true
 ) -> void:
-	## Draws each segment as a strictly convex quad + circular joint so bent tentacles NEVER drop or self-intersect.
+	## Single indexed triangle-array call with full 14-point smooth curvature and rounded caps.
 	var n: int = pts.size()
 	if n < 2 or start_j >= n - 1:
 		return
-	var step: int = 2 if _is_web else 1
-	var t_start: float = float(start_j) / float(n - 1)
-	var r0: float = lerpf(r_base, r_tip, pow(t_start, 0.85)) * (0.76 if (start_j == 0 and not start_cap) else 1.0)
-	if start_cap and not _is_web:
-		canvas.draw_circle(pts[start_j], r0, col)
-	var j: int = start_j
-	while j < n - 1:
-		var j_next: int = mini(j + step, n - 1)
-		var t1: float = float(j_next) / float(n - 1)
-		var r1: float = lerpf(r_base, r_tip, pow(t1, 0.85))
-		var seg_v: Vector2 = pts[j_next] - pts[j]
-		if seg_v.length_squared() > 0.0025:
-			var seg_n := Vector2(-seg_v.y, seg_v.x).normalized()
-			var quad := PackedVector2Array([
-				pts[j] + seg_n * r0,
-				pts[j_next] + seg_n * r1,
-				pts[j_next] - seg_n * r1,
-				pts[j] - seg_n * r0,
-			])
-			canvas.draw_colored_polygon(quad, col)
-		if (not _is_web and (end_cap or j_next < n - 1)) or (end_cap and j_next == n - 1):
-			canvas.draw_circle(pts[j_next], r1, col)
-		r0 = r1
-		j = j_next
+	var m: int = n - start_j
+	var v_cnt: int = m * 2 + 6 + (6 if start_cap else 0)
+	if _work_verts.size() != v_cnt:
+		_work_verts.resize(v_cnt)
+		_work_cols.resize(v_cnt)
+	_work_cols.fill(col)
+
+	var denom: float = float(n - 1)
+	for k in range(m):
+		var j: int = start_j + k
+		var r_j: float = lerpf(r_base, r_tip, pow(float(j) / denom, 0.85))
+		if k == 0 and not start_cap:
+			r_j *= 0.76
+		var off: Vector2 = norms[j] * r_j
+		_work_verts[k * 2] = pts[j] + off
+		_work_verts[k * 2 + 1] = pts[j] - off
+
+	var tip_c_idx: int = m * 2
+	var tip_pt: Vector2 = pts[n - 1]
+	var tan_tip: Vector2 = (pts[n - 1] - pts[n - 2])
+	tan_tip = tan_tip.normalized() if tan_tip.length_squared() > 0.001 else Vector2.DOWN
+	var nm_tip: Vector2 = norms[n - 1]
+	_work_verts[tip_c_idx] = tip_pt
+	for c in range(5):
+		_work_verts[tip_c_idx + 1 + c] = tip_pt + (nm_tip * _CAP_COS[c] + tan_tip * _CAP_SIN[c]) * r_tip
+
+	if start_cap:
+		var root_c_idx: int = tip_c_idx + 6
+		var root_pt: Vector2 = pts[start_j]
+		var r_start: float = lerpf(r_base, r_tip, pow(float(start_j) / denom, 0.85))
+		var tan_root: Vector2 = (pts[start_j + 1] - pts[start_j])
+		tan_root = tan_root.normalized() if tan_root.length_squared() > 0.001 else Vector2.DOWN
+		var nm_root: Vector2 = norms[start_j]
+		_work_verts[root_c_idx] = root_pt
+		for c in range(5):
+			_work_verts[root_c_idx + 1 + c] = root_pt + (-nm_root * _CAP_COS[c] - tan_root * _CAP_SIN[c]) * r_start
+
+	var indices: PackedInt32Array = _get_ribbon_indices(m, start_cap)
+	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), indices, _work_verts, _work_cols)
 
 
 func _draw_shifted_accent_chain(
@@ -1086,41 +1149,25 @@ func _draw_shifted_accent_chain(
 	var n: int = pts.size()
 	if n < 2:
 		return
-	if _is_web:
-		var line_pts := PackedVector2Array()
-		var j: int = 0
-		while j < n:
-			var prev_j: int = maxi(0, j - 1)
-			var next_j: int = mini(n - 1, j + 1)
-			var seg_v: Vector2 = pts[next_j] - pts[prev_j]
-			if seg_v.length_squared() > 0.01:
-				var seg_n := Vector2(-seg_v.y, seg_v.x).normalized()
-				if (prefer_top and seg_n.y > 0.0) or ((not prefer_top) and seg_n.y < 0.0):
-					seg_n = -seg_n
-				var t_j: float = float(j) / float(n - 1)
-				var r_j: float = lerpf(r_base, r_tip, pow(t_j, 0.85))
-				line_pts.append(pts[j] + seg_n * (r_j * shift_ratio))
-			if j == n - 1:
-				break
-			j = mini(j + 2, n - 1)
-		if line_pts.size() >= 2:
-			canvas.draw_polyline(line_pts, col, maxf(1.5, (r_base + r_tip) * 0.45 * width_ratio), false)
-		return
+	var poly_cnt: int = n - 1
+	if _work_poly_pts.size() != poly_cnt:
+		_work_poly_pts.resize(poly_cnt)
+	var out_n: int = 0
+	var denom: float = float(n - 1)
 	for j in range(0, n - 1):
-		var t0: float = float(j) / float(n - 1)
-		var t1: float = float(j + 1) / float(n - 1)
-		var r0: float = lerpf(r_base, r_tip, pow(t0, 0.85))
-		var r1: float = lerpf(r_base, r_tip, pow(t1, 0.85))
 		var seg_v: Vector2 = pts[j + 1] - pts[j]
 		if seg_v.length_squared() <= 0.01:
 			continue
 		var seg_n := Vector2(-seg_v.y, seg_v.x).normalized()
 		if (prefer_top and seg_n.y > 0.0) or ((not prefer_top) and seg_n.y < 0.0):
 			seg_n = -seg_n
-		var p_a: Vector2 = pts[j] + seg_n * (r0 * shift_ratio)
-		var p_b: Vector2 = pts[j + 1] + seg_n * (r1 * shift_ratio)
-		var w: float = maxf(1.5, (r0 + r1) * 0.5 * width_ratio)
-		canvas.draw_line(p_a, p_b, col, w, true)
+		var r0: float = lerpf(r_base, r_tip, pow(float(j) / denom, 0.85))
+		_work_poly_pts[out_n] = pts[j] + seg_n * (r0 * shift_ratio)
+		out_n += 1
+	if out_n >= 2:
+		var line_pts := _work_poly_pts.slice(0, out_n) if out_n < poly_cnt else _work_poly_pts
+		var avg_w: float = maxf(1.5, (r_base + r_tip) * 0.42 * width_ratio)
+		canvas.draw_polyline(line_pts, col, avg_w, not _is_web)
 
 
 func draw_arm_layer(
@@ -1181,8 +1228,8 @@ func draw_arm_layer(
 		var out_alpha: float = ((0.90 if is_front_layer else 0.72) if _is_web else (0.72 if is_front_layer else 0.44)) * alpha_mult
 		var inner_arm_out := Color(outline_col.r, outline_col.g, outline_col.b, out_alpha)
 
-		_draw_tapered_capsule_chain(canvas, pts, r_base + out_pad_b, r_tip + out_pad_t, inner_arm_out, out_start, true, use_start_cap)
-		_draw_tapered_capsule_chain(canvas, pts, r_base, r_tip, arm_col, 0, true, use_start_cap)
+		_draw_tapered_capsule_chain(canvas, pts, norms, r_base + out_pad_b, r_tip + out_pad_t, inner_arm_out, out_start, use_start_cap)
+		_draw_tapered_capsule_chain(canvas, pts, norms, r_base, r_tip, arm_col, 0, use_start_cap)
 		_draw_shifted_accent_chain(canvas, pts, r_base, r_tip, 0.72, 0.42, Color(shadow_col.r, shadow_col.g, shadow_col.b, 0.48 * alpha_mult), false)
 		_draw_shifted_accent_chain(canvas, pts, r_base, r_tip, 0.42, 0.48, Color(hi_col.r, hi_col.g, hi_col.b, (0.58 if is_front_layer else 0.26) * alpha_mult), true)
 
@@ -1262,18 +1309,17 @@ func draw_arm_layer(
 				canvas.draw_arc(pt, rad * 0.92, -PI * 0.8, 0.2, 6 if _is_web else 8, Color(0.84, 0.99, 1.0, 0.72 * alpha_mult), 2.1 * body_scale, aa)
 				canvas.draw_circle(pt + nm * (rad * 0.48), rad * 0.32, Color(1.0, 1.0, 1.0, 0.78 * alpha_mult))
 
-			if j >= 3 and j % 2 == 1 and ((not _is_web) or is_front_layer):
+			if j >= 3 and j % 2 == 1:
 				var down_n: Vector2 = nm if nm.y >= 0.0 else -nm
 				var cup_pos: Vector2 = pt + down_n * (rad * 0.78)
 				var cup_r: float = clampf(rad * 0.28, 1.6, 3.1 * body_scale)
 				var c_col: Color = accent_col if role == Role.GRAPPLE else sucker_col
-				if _is_web:
-					canvas.draw_circle(cup_pos, cup_r, c_col)
+				if GameState.tex_sucker != null:
+					var sr: float = cup_r + 0.65
+					canvas.draw_texture_rect(GameState.tex_sucker, Rect2(cup_pos.x - sr, cup_pos.y - sr, sr * 2.0, sr * 2.0), false, c_col)
 				else:
 					canvas.draw_circle(cup_pos, cup_r + 0.65, Color(outline_col.r, outline_col.g, outline_col.b, 0.65 * alpha_mult))
 					canvas.draw_circle(cup_pos, cup_r, c_col)
-					canvas.draw_circle(cup_pos + down_n * (cup_r * 0.15), cup_r * 0.48, shadow_col.lerp(c_col, 0.55))
-					canvas.draw_circle(cup_pos - down_n * (cup_r * 0.30), cup_r * 0.22, Color(1.0, 1.0, 1.0, 0.82 * alpha_mult))
 
 
 func draw_arm_vfx_overlay(

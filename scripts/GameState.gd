@@ -53,6 +53,10 @@ var ui_font_bold: Font
 var _tex_cache: Dictionary = {}
 var _text_line_cache: Dictionary = {}
 var _draw_sb: StyleBoxFlat = null
+var tex_bubble: ImageTexture = null
+var tex_sucker: ImageTexture = null
+var tex_glow: ImageTexture = null
+var tex_caustics: ImageTexture = null
 
 # Mobile / Multi-Touch input state
 var touch_mode: int = TouchMode.AUTO
@@ -478,12 +482,101 @@ func _ready() -> void:
 	load_save()
 	_setup_fonts()
 	_setup_input_map()
+	_build_baked_textures()
 
 
 func _exit_tree() -> void:
 	_draw_sb = null
 	_tex_cache.clear()
 	_text_line_cache.clear()
+	tex_bubble = null
+	tex_sucker = null
+	tex_glow = null
+	tex_caustics = null
+
+
+func _build_baked_textures() -> void:
+	# 1. Translucent glossy bubble sprite (32x32 RGBA8)
+	var b_sz: int = 32
+	var b_img := Image.create(b_sz, b_sz, false, Image.FORMAT_RGBA8)
+	var b_half: float = (float(b_sz) - 1.0) * 0.5
+	var b_rad: float = b_half - 1.5
+	for y in range(b_sz):
+		for x in range(b_sz):
+			var dx: float = (float(x) - b_half) / b_rad
+			var dy: float = (float(y) - b_half) / b_rad
+			var r: float = sqrt(dx * dx + dy * dy)
+			if r >= 1.05:
+				b_img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var edge_fade: float = clampf((1.05 - r) * 8.0, 0.0, 1.0)
+			var rim: float = smoothstep(0.68, 0.90, r) * edge_fade
+			var spec_d: float = Vector2(dx + 0.34, dy + 0.34).length()
+			var spec: float = clampf(1.0 - spec_d / 0.28, 0.0, 1.0)
+			spec = spec * spec
+			var fill_a: float = 0.20 * edge_fade
+			var a: float = clampf(maxf(fill_a, maxf(rim * 0.62, spec * 0.85)), 0.0, 1.0)
+			var col := Color(0.84, 0.98, 1.0, a).lerp(Color(1.0, 1.0, 1.0, a), clampf(rim * 0.5 + spec, 0.0, 1.0))
+			b_img.set_pixel(x, y, col)
+	tex_bubble = ImageTexture.create_from_image(b_img)
+
+	# 2. Detailed white-tintable suction cup sprite (24x24 RGBA8)
+	var s_sz: int = 24
+	var s_img := Image.create(s_sz, s_sz, false, Image.FORMAT_RGBA8)
+	var s_half: float = (float(s_sz) - 1.0) * 0.5
+	var s_rad: float = s_half - 1.2
+	for y in range(s_sz):
+		for x in range(s_sz):
+			var dx: float = (float(x) - s_half) / s_rad
+			var dy: float = (float(y) - s_half) / s_rad
+			var r: float = sqrt(dx * dx + dy * dy)
+			if r >= 1.08:
+				s_img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var edge_fade: float = clampf((1.08 - r) * 8.0, 0.0, 1.0)
+			var inner_d: float = Vector2(dx, dy - 0.14).length()
+			var spec_d: float = Vector2(dx + 0.02, dy + 0.32).length()
+			var cup_col := Color(1.0, 1.0, 1.0, edge_fade)
+			if r > 0.78:
+				cup_col = Color(0.22, 0.20, 0.26, 0.78 * edge_fade)
+			elif inner_d < 0.48:
+				cup_col = Color(0.58, 0.60, 0.66, 0.96 * edge_fade)
+			elif spec_d < 0.24:
+				var sp_k: float = 1.0 - spec_d / 0.24
+				cup_col = cup_col.lerp(Color(1.0, 1.0, 1.0, edge_fade), sp_k * 0.9)
+			s_img.set_pixel(x, y, cup_col)
+	tex_sucker = ImageTexture.create_from_image(s_img)
+
+	# 3. Radial soft glow sprite (64x64 RGBA8)
+	var g_sz: int = 64
+	var g_img := Image.create(g_sz, g_sz, false, Image.FORMAT_RGBA8)
+	var g_half: float = (float(g_sz) - 1.0) * 0.5
+	for y in range(g_sz):
+		for x in range(g_sz):
+			var dx: float = (float(x) - g_half) / g_half
+			var dy: float = (float(y) - g_half) / g_half
+			var r: float = sqrt(dx * dx + dy * dy)
+			var a: float = pow(clampf(1.0 - r, 0.0, 1.0), 2.1)
+			g_img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	tex_glow = ImageTexture.create_from_image(g_img)
+
+	# 4. Seamless tileable dual-layer underwater caustics web (256x256 RGBA8)
+	var c_sz: int = 256
+	var c_img := Image.create(c_sz, c_sz, false, Image.FORMAT_RGBA8)
+	for y in range(c_sz):
+		var v: float = (float(y) / float(c_sz)) * TAU
+		for x in range(c_sz):
+			var u: float = (float(x) / float(c_sz)) * TAU
+			var w1: float = sin(u * 2.0 + sin(v * 2.0))
+			var w2: float = cos(v * 3.0 + cos(u * 2.0))
+			var w3: float = sin((u + v) * 2.0)
+			var web1: float = pow(clampf(1.0 - absf(w1 + w2 + w3) * 0.333, 0.0, 1.0), 3.6)
+			var p1: float = sin(u * 3.0 - v * 2.0 + cos(v * 3.0))
+			var p2: float = cos(u * 2.0 + v * 3.0)
+			var web2: float = pow(clampf(1.0 - absf(p1 + p2) * 0.5, 0.0, 1.0), 4.0)
+			var alpha: float = clampf((web1 * 0.65 + web2 * 0.45) * 0.34, 0.0, 0.40)
+			c_img.set_pixel(x, y, Color(0.86, 0.99, 1.0, alpha))
+	tex_caustics = ImageTexture.create_from_image(c_img)
 
 
 func load_save() -> void:
