@@ -39,10 +39,11 @@ var _xfade_t: float = 1.0
 var _fade_old_intensity: float = 0.0
 var _duck_timer: float = 0.0
 var _web_audio_unlocked: bool = false
+var _is_web: bool = false
 
 
 func _input(event: InputEvent) -> void:
-	if _web_audio_unlocked or not OS.has_feature("web"):
+	if _web_audio_unlocked or not _is_web:
 		return
 	var is_press: bool = false
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
@@ -51,13 +52,32 @@ func _input(event: InputEvent) -> void:
 		is_press = true
 	elif event is InputEventKey and (event as InputEventKey).pressed:
 		is_press = true
+	elif event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed:
+		is_press = true
 	if is_press:
-		_web_audio_unlocked = true
-		if GameState.music_enabled and _current_bgm != "" and bgm_player != null and not bgm_player.playing:
-			refresh_bgm_mute()
+		_unlock_web_audio()
+
+
+func _unlock_web_audio() -> void:
+	if _web_audio_unlocked:
+		return
+	_web_audio_unlocked = true
+	call_deferred("_start_web_bgm_after_unlock")
+
+
+func _start_web_bgm_after_unlock() -> void:
+	if GameState.music_enabled and _current_bgm != "":
+		var track_to_play: String = _current_bgm
+		_current_bgm = ""
+		play_bgm(track_to_play)
 
 
 func _ensure_music_bus() -> void:
+	# Single-threaded Godot 4 Web exports can go silent when using extra AudioBuses or AudioEffectLowPassFilter.
+	if _is_web:
+		_music_bus_name = &"Master"
+		_music_lpf = null
+		return
 	var idx: int = AudioServer.get_bus_index("Music")
 	if idx == -1:
 		idx = AudioServer.bus_count
@@ -81,15 +101,20 @@ func _make_music_player(node_name: String) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.name = node_name
 	p.bus = _music_bus_name
+	if _is_web:
+		p.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	p.volume_db = -80.0
 	add_child(p)
 	return p
 
 
 func _ready() -> void:
+	_is_web = OS.has_feature("web")
 	_ensure_music_bus()
 	for i in range(10):
 		var p := AudioStreamPlayer.new()
+		if _is_web:
+			p.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 		p.volume_db = -6.0
 		add_child(p)
 		_players.append(p)
@@ -102,6 +127,13 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	stop_bgm()
+	for p in _players:
+		if p != null:
+			p.stop()
+			p.stream = null
+	for bp in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
+		if bp != null:
+			bp.stream = null
 	_bgm_streams.clear()
 	_streams.clear()
 	_music_lpf = null
@@ -129,31 +161,32 @@ func _process(dt: float) -> void:
 		_xfade_t = minf(1.0, _xfade_t + dt / 0.45)
 
 	var duck_gain: float = 0.44 if _duck_timer > 0.0 else 1.0
+	var muffle_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
 	var in_fade_gain: float = sin(_xfade_t * PI * 0.5)
 	var out_fade_gain: float = cos(_xfade_t * PI * 0.5)
 
 	if bgm_player != null and bgm_player.playing:
 		var base_trim_db: float = -1.8 * _intensity_current
 		var gain: float = maxf(in_fade_gain * duck_gain, 0.0005)
-		bgm_player.volume_db = BASE_BGM_DB + base_trim_db + linear_to_db(gain)
+		bgm_player.volume_db = BASE_BGM_DB + muffle_db + base_trim_db + linear_to_db(gain)
 
 	if bgm_intense_player != null and bgm_intense_player.playing:
 		var int_gain: float = maxf(_intensity_current * 0.95 * in_fade_gain * duck_gain, 0.0005)
-		bgm_intense_player.volume_db = BASE_BGM_DB + linear_to_db(int_gain)
+		bgm_intense_player.volume_db = BASE_BGM_DB + muffle_db + linear_to_db(int_gain)
 
 	if _fade_base_player != null and _fade_base_player.playing:
 		if _xfade_t >= 1.0:
 			_fade_base_player.stop()
 		else:
 			var ob_gain: float = maxf(out_fade_gain * duck_gain, 0.0005)
-			_fade_base_player.volume_db = BASE_BGM_DB - 1.8 * _fade_old_intensity + linear_to_db(ob_gain)
+			_fade_base_player.volume_db = BASE_BGM_DB + muffle_db - 1.8 * _fade_old_intensity + linear_to_db(ob_gain)
 
 	if _fade_intense_player != null and _fade_intense_player.playing:
 		if _xfade_t >= 1.0:
 			_fade_intense_player.stop()
 		else:
 			var oi_gain: float = maxf(_fade_old_intensity * 0.95 * out_fade_gain * duck_gain, 0.0005)
-			_fade_intense_player.volume_db = BASE_BGM_DB + linear_to_db(oi_gain)
+			_fade_intense_player.volume_db = BASE_BGM_DB + muffle_db + linear_to_db(oi_gain)
 
 
 func _load_bgm_stream(res_path: String) -> AudioStream:
@@ -182,6 +215,9 @@ func play_bgm(track_name: String) -> void:
 	_current_bgm = canonical
 	_climax_active = false
 	_intensity_target = 0.0
+
+	if _is_web and not _web_audio_unlocked:
+		return
 
 	if not GameState.music_enabled:
 		if bgm_player != null:
@@ -299,6 +335,8 @@ func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
 
 
 func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0) -> void:
+	if _is_web and not _web_audio_unlocked:
+		_unlock_web_audio()
 	if not GameState.sound_enabled:
 		return
 	if not _streams.has(sfx_name):
