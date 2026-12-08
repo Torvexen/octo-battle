@@ -1,0 +1,316 @@
+class_name StageRenderer
+extends Node2D
+## Renders high-res painted anime underwater arenas layered with a live GLSL
+## Underwater Caustics shader, rising volumetric bubbles, floor light shimmer, and Super speed-lines.
+
+var stage_id: int = GameState.StageId.CORAL_REEF
+var bg_tex: Texture2D = null
+var caustics_rect: ColorRect = null
+var time: float = 0.0
+var cam_x: float = 640.0
+var bubbles: Array[Dictionary] = []
+var critters: Array[Dictionary] = []
+var kelp_strands: Array[Dictionary] = []
+var decals: Array[Dictionary] = []
+var super_flash_alpha: float = 0.0
+var super_flash_color: Color = Color("#00e5ff")
+var boss_phase2_active: bool = false
+var _embers: Array[Dictionary] = []
+
+
+func set_boss_phase2(active: bool) -> void:
+	boss_phase2_active = active
+	if caustics_rect != null and caustics_rect.material is ShaderMaterial:
+		var mat := caustics_rect.material as ShaderMaterial
+		if active:
+			mat.set_shader_parameter("tint_color", Color(0.95, 0.34, 0.42, 1.0))
+			mat.set_shader_parameter("intensity", 0.24)
+			mat.set_shader_parameter("ray_intensity", 0.14)
+		else:
+			mat.set_shader_parameter("tint_color", Color(0.62, 0.48, 1.0, 1.0))
+			mat.set_shader_parameter("intensity", 0.19)
+			mat.set_shader_parameter("ray_intensity", 0.10)
+
+
+func set_camera_x(x: float) -> void:
+	cam_x = x
+
+
+func add_floor_decal(x_pos: float, kind: String, col: Color) -> void:
+	decals.append({"x": clampf(x_pos, 95.0, 1185.0), "kind": kind, "col": col, "life": 6.0, "age": 0.0, "seed": randf() * 10.0})
+	if decals.size() > 10:
+		decals.remove_at(0)
+
+
+func setup(p_stage_id: int) -> void:
+	stage_id = p_stage_id
+	boss_phase2_active = false
+	_embers.clear()
+	var bg_paths: Array[String] = [
+		"res://assets/bg_coral_reef.jpg",
+		"res://assets/bg_sunken_temple.jpg",
+		"res://assets/bg_abyssal_trench.jpg",
+		"res://assets/bg_kraken_throne.jpg",
+	]
+	bg_tex = GameState.load_texture(bg_paths[clampi(stage_id, 0, bg_paths.size() - 1)])
+
+	bubbles.clear()
+	critters.clear()
+	kelp_strands.clear()
+	decals.clear()
+	for i in range(38):
+		bubbles.append({
+			"x": randf_range(20.0, 1260.0),
+			"y": randf_range(40.0, 620.0),
+			"r": randf_range(2.5, 9.0),
+			"spd": randf_range(24.0, 70.0),
+			"phase": randf_range(0.0, TAU),
+		})
+	for k in range(6):
+		var side_x: float = randf_range(18.0, 125.0) if k < 3 else randf_range(1155.0, 1262.0)
+		kelp_strands.append({
+			"x": side_x,
+			"h": randf_range(85.0, 155.0),
+			"phase": randf_range(0.0, TAU),
+			"col": Color("#0f766e") if stage_id == 0 else (Color("#134e4a") if stage_id == 1 else Color("#312e81")),
+		})
+	if stage_id == GameState.StageId.CORAL_REEF:
+		for f_i in range(8):
+			var dir_f: float = 1.0 if f_i % 2 == 0 else -1.0
+			critters.append({
+				"kind": "fish",
+				"x": randf_range(40.0, 1240.0),
+				"y": randf_range(110.0, 460.0),
+				"vx": dir_f * randf_range(42.0, 88.0),
+				"sz": randf_range(8.0, 14.0),
+				"col": Color("#fbbf24") if f_i % 2 == 0 else Color("#fb7185"),
+				"p": randf_range(0.0, TAU),
+			})
+	elif stage_id == GameState.StageId.SUNKEN_TEMPLE:
+		for j_i in range(5):
+			critters.append({
+				"kind": "jelly",
+				"x": randf_range(90.0, 1190.0),
+				"y": randf_range(130.0, 440.0),
+				"vx": randf_range(-18.0, 18.0),
+				"sz": randf_range(12.0, 18.0),
+				"col": Color("#2dd4bf") if j_i % 2 == 0 else Color("#a78bfa"),
+				"p": randf_range(0.0, TAU),
+			})
+	else:
+		for m_i in range(3):
+			var dir_m: float = 1.0 if m_i % 2 == 0 else -1.0
+			critters.append({
+				"kind": "manta",
+				"x": randf_range(60.0, 1220.0),
+				"y": randf_range(110.0, 340.0),
+				"vx": dir_m * randf_range(35.0, 60.0),
+				"sz": randf_range(26.0, 38.0),
+				"col": Color("#6366f1") if stage_id == GameState.StageId.ABYSSAL_TRENCH else Color("#a855f7"),
+				"p": randf_range(0.0, TAU),
+			})
+		if stage_id == GameState.StageId.KRAKEN_THRONE:
+			for e_i in range(22):
+				_embers.append({
+					"x": randf_range(60.0, 1220.0),
+					"y": randf_range(220.0, 650.0),
+					"spd": randf_range(28.0, 68.0),
+					"r": randf_range(2.2, 5.2),
+					"p": randf_range(0.0, TAU),
+				})
+	_setup_caustics_shader()
+
+
+func _setup_caustics_shader() -> void:
+	if caustics_rect != null and is_instance_valid(caustics_rect):
+		caustics_rect.queue_free()
+	var sh_res = load("res://shaders/underwater_caustics.gdshader")
+	if sh_res == null:
+		return
+	caustics_rect = ColorRect.new()
+	caustics_rect.position = Vector2(-120.0, -60.0)
+	caustics_rect.size = Vector2(1520.0, 840.0)
+	caustics_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = sh_res
+	match stage_id:
+		GameState.StageId.CORAL_REEF:
+			mat.set_shader_parameter("tint_color", Color(0.55, 0.96, 1.0, 1.0))
+			mat.set_shader_parameter("intensity", 0.24)
+			mat.set_shader_parameter("ray_intensity", 0.16)
+		GameState.StageId.SUNKEN_TEMPLE:
+			mat.set_shader_parameter("tint_color", Color(0.32, 0.98, 0.88, 1.0))
+			mat.set_shader_parameter("intensity", 0.20)
+			mat.set_shader_parameter("ray_intensity", 0.14)
+		GameState.StageId.KRAKEN_THRONE:
+			mat.set_shader_parameter("tint_color", Color(0.62, 0.48, 1.0, 1.0))
+			mat.set_shader_parameter("intensity", 0.19)
+			mat.set_shader_parameter("ray_intensity", 0.10)
+		_:
+			mat.set_shader_parameter("tint_color", Color(0.45, 0.72, 1.0, 1.0))
+			mat.set_shader_parameter("intensity", 0.18)
+			mat.set_shader_parameter("ray_intensity", 0.08)
+	caustics_rect.material = mat
+	add_child(caustics_rect)
+
+
+func trigger_super_flash(col: Color) -> void:
+	super_flash_alpha = 0.78
+	super_flash_color = col
+
+
+func _process(dt: float) -> void:
+	time += dt
+	if super_flash_alpha > 0.0:
+		super_flash_alpha = maxf(0.0, super_flash_alpha - dt * 1.45)
+	for b in bubbles:
+		b["y"] = float(b["y"]) - float(b["spd"]) * dt
+		if float(b["y"]) < -20.0:
+			b["y"] = Fighter.FLOOR_Y + 25.0
+			b["x"] = randf_range(20.0, 1260.0)
+	for c in critters:
+		c["x"] = float(c["x"]) + float(c["vx"]) * dt
+		if float(c["x"]) < -60.0:
+			c["x"] = 1340.0
+		elif float(c["x"]) > 1340.0:
+			c["x"] = -60.0
+	for em in _embers:
+		em["y"] = float(em["y"]) - float(em["spd"]) * (1.45 if boss_phase2_active else 1.0) * dt
+		if float(em["y"]) < -20.0:
+			em["y"] = 660.0
+			em["x"] = randf_range(60.0, 1220.0)
+	var d_i: int = decals.size() - 1
+	while d_i >= 0:
+		decals[d_i]["age"] = float(decals[d_i]["age"]) + dt
+		if float(decals[d_i]["age"]) >= float(decals[d_i]["life"]):
+			decals.remove_at(d_i)
+		d_i -= 1
+	queue_redraw()
+
+
+func _draw() -> void:
+	var px: float = cam_x - 640.0
+	# 1. Painted high-res anime underwater background with subtle Parallax depth!
+	if bg_tex != null:
+		draw_texture_rect(bg_tex, Rect2(-120.0 - px * 0.08, -60.0, 1520.0, 840.0), false)
+		# Soft diagonal volumetric underwater sunlit god-rays!
+		var ray_col := Color(0.55, 0.98, 1.0, 0.065) if stage_id == GameState.StageId.CORAL_REEF else (Color(0.28, 0.95, 0.85, 0.055) if stage_id == GameState.StageId.SUNKEN_TEMPLE else Color(0.45, 0.68, 1.0, 0.045))
+		if stage_id == GameState.StageId.KRAKEN_THRONE:
+			ray_col = Color(0.96, 0.36, 0.42, 0.075) if boss_phase2_active else Color(0.68, 0.48, 1.0, 0.055)
+		if stage_id == GameState.StageId.KRAKEN_THRONE and boss_phase2_active:
+			draw_rect(Rect2(-120.0, -60.0, 1520.0, 840.0), Color(0.32, 0.04, 0.10, 0.24))
+		for r_i in range(4):
+			var base_rx: float = 160.0 + float(r_i) * 310.0 - px * 0.14 + sin(time * 0.6 + float(r_i) * 1.4) * 35.0
+			var rw: float = 88.0 + float(r_i % 2) * 36.0
+			var skew_x: float = 135.0
+			var ray_poly := PackedVector2Array([
+				Vector2(base_rx - rw * 0.45, -60.0),
+				Vector2(base_rx + rw * 0.45, -60.0),
+				Vector2(base_rx + skew_x + rw * 0.95, Fighter.FLOOR_Y + 20.0),
+				Vector2(base_rx + skew_x - rw * 0.25, Fighter.FLOOR_Y + 20.0),
+			])
+			draw_colored_polygon(ray_poly, ray_col)
+
+		# Subtle vignette & contrast floor grounding so fighters pop crisply!
+		draw_rect(Rect2(-120.0, Fighter.FLOOR_Y - 6.0, 1520.0, 220.0), Color(0.02, 0.06, 0.14, 0.22))
+		# Animated caustic light-shimmer patches across the seafloor
+		for sh_i in range(5):
+			var sh_x: float = 140.0 + float(sh_i) * 250.0 + sin(time * 1.3 + float(sh_i) * 1.9) * 38.0 - px * 0.25
+			var sh_w: float = 64.0 + sin(time * 2.1 + float(sh_i)) * 18.0
+			draw_set_transform(Vector2(sh_x, Fighter.FLOOR_Y + 18.0), 0.0, Vector2(sh_w / 32.0, 0.22))
+			draw_circle(Vector2.ZERO, 32.0, Color(ray_col.r, ray_col.g, ray_col.b, ray_col.a * 1.6))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_line(Vector2(-120.0, Fighter.FLOOR_Y), Vector2(1400.0, Fighter.FLOOR_Y), Color(0.75, 0.98, 1.0, 0.28), 3.0)
+	else:
+		# Graceful fallback gradient if texture is unavailable
+		draw_rect(Rect2(-120.0, -60.0, 1520.0, 840.0), Color("#083344"))
+		draw_rect(Rect2(-120.0, Fighter.FLOOR_Y, 1520.0, 220.0), Color("#264653"))
+
+	# 1b. Mid-ground Ambient Underwater Wildlife (Fish / Jellyfish / Mantas)
+	for c in critters:
+		var cx: float = float(c["x"]) - px * 0.22
+		var cy: float = float(c["y"]) + sin(time * 2.2 + float(c["p"])) * 10.0
+		var sz: float = float(c["sz"])
+		var col: Color = c["col"]
+		var kind: String = str(c["kind"])
+		var dir_x: float = 1.0 if float(c["vx"]) >= 0.0 else -1.0
+		if kind == "fish":
+			var f_poly := PackedVector2Array([
+				Vector2(cx + dir_x * sz, cy),
+				Vector2(cx - dir_x * sz * 0.5, cy - sz * 0.45),
+				Vector2(cx - dir_x * sz * 1.15, cy - sz * 0.35),
+				Vector2(cx - dir_x * sz * 0.9, cy),
+				Vector2(cx - dir_x * sz * 1.15, cy + sz * 0.35),
+				Vector2(cx - dir_x * sz * 0.5, cy + sz * 0.45),
+			])
+			draw_colored_polygon(f_poly, Color(col.r, col.g, col.b, 0.42))
+		elif kind == "jelly":
+			draw_arc(Vector2(cx, cy), sz, PI, TAU, 12, Color(col.r, col.g, col.b, 0.45), sz * 0.5, true)
+			for t_i in range(-1, 2):
+				var sw: float = sin(time * 4.5 + float(t_i)) * 4.0
+				draw_line(Vector2(cx + float(t_i) * 5.0, cy), Vector2(cx + float(t_i) * 6.0 + sw, cy + sz * 1.4), Color(col.r, col.g, col.b, 0.35), 2.0, true)
+		else:
+			var wing: float = sin(time * 3.0 + float(c["p"])) * sz * 0.32
+			var m_poly := PackedVector2Array([
+				Vector2(cx + dir_x * sz * 0.8, cy),
+				Vector2(cx - dir_x * sz * 0.2, cy - sz * 0.75 + wing),
+				Vector2(cx - dir_x * sz * 1.1, cy),
+				Vector2(cx - dir_x * sz * 0.2, cy + sz * 0.75 - wing),
+			])
+			draw_colored_polygon(m_poly, Color(col.r, col.g, col.b, 0.30))
+
+	# 1c. Persistent Floor Impact Decals (Cracks & Ink Splatters)
+	for dec in decals:
+		var d_a: float = 1.0 - (float(dec["age"]) / float(dec["life"]))
+		var dx: float = float(dec["x"])
+		var d_col: Color = dec["col"]
+		if str(dec["kind"]) == "crack":
+			var c_col := Color(0.05, 0.08, 0.14, 0.72 * d_a)
+			draw_line(Vector2(dx - 38.0, Fighter.FLOOR_Y + 4.0), Vector2(dx, Fighter.FLOOR_Y - 2.0), c_col, 3.5, true)
+			draw_line(Vector2(dx, Fighter.FLOOR_Y - 2.0), Vector2(dx + 42.0, Fighter.FLOOR_Y + 5.0), c_col, 3.5, true)
+			draw_line(Vector2(dx - 16.0, Fighter.FLOOR_Y + 2.0), Vector2(dx - 28.0, Fighter.FLOOR_Y + 14.0), c_col, 2.2, true)
+			draw_line(Vector2(dx + 14.0, Fighter.FLOOR_Y + 2.0), Vector2(dx + 26.0, Fighter.FLOOR_Y + 15.0), c_col, 2.2, true)
+		else:
+			draw_set_transform(Vector2(dx, Fighter.FLOOR_Y + 3.0), 0.0, Vector2(1.4, 0.35))
+			draw_circle(Vector2.ZERO, 32.0, Color(d_col.r, d_col.g, d_col.b, 0.65 * d_a))
+			draw_circle(Vector2(22.0, 6.0), 12.0, Color(d_col.r, d_col.g, d_col.b, 0.50 * d_a))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# 1d. Swaying Edge Seaweed Kelp (Foreground Parallax)
+	for kp in kelp_strands:
+		var kx: float = float(kp["x"]) - px * 0.40
+		var kh: float = float(kp["h"])
+		var sw: float = sin(time * 2.4 + float(kp["phase"])) * 16.0
+		var k_col: Color = kp["col"]
+		var base := Vector2(kx, Fighter.FLOOR_Y + 8.0)
+		var mid := Vector2(kx + sw * 0.5, Fighter.FLOOR_Y - kh * 0.5)
+		var top := Vector2(kx + sw, Fighter.FLOOR_Y - kh)
+		draw_line(base, mid, Color(k_col.r, k_col.g, k_col.b, 0.42), 11.0, true)
+		draw_line(mid, top, Color(k_col.r, k_col.g, k_col.b, 0.36), 6.5, true)
+
+	# 2. Ambient underwater volumetric bubbles rising across the stage
+	for em in _embers:
+		var ex: float = float(em["x"]) - px * 0.18 + sin(time * 2.5 + float(em["p"])) * 14.0
+		var ey: float = float(em["y"])
+		var er: float = float(em["r"])
+		var ecol: Color = Color("#fb7185") if boss_phase2_active else Color("#fbbf24")
+		draw_circle(Vector2(ex, ey), er * 2.1, Color(ecol.r, ecol.g, ecol.b, 0.20))
+		draw_circle(Vector2(ex, ey), er, Color(1.0, 0.88, 0.55, 0.72 if boss_phase2_active else 0.45))
+	for b in bubbles:
+		var bx: float = float(b["x"]) + sin(time * 2.2 + float(b["phase"])) * 10.0
+		var by: float = float(b["y"])
+		var br: float = float(b["r"])
+		draw_circle(Vector2(bx, by), br, Color(0.75, 0.96, 1.0, 0.18))
+		draw_arc(Vector2(bx, by), br, 0.0, TAU, 14, Color(0.88, 0.99, 1.0, 0.44), 1.5, true)
+		draw_circle(Vector2(bx - br * 0.3, by - br * 0.3), br * 0.26, Color(1.0, 1.0, 1.0, 0.65))
+
+	# 3. Dramatic anime radial speed-lines backdrop during 8-Arm Super!
+	if super_flash_alpha > 0.01:
+		draw_rect(Rect2(-140.0, -100.0, 1560.0, 920.0), Color(0.01, 0.02, 0.08, super_flash_alpha * 0.85))
+		var center := Vector2(640.0, 360.0)
+		for i in range(24):
+			var a: float = float(i) * (TAU / 24.0) + time * 3.0
+			var p1 := center + Vector2(cos(a), sin(a)) * 160.0
+			var p2 := center + Vector2(cos(a), sin(a)) * 820.0
+			var w: float = 7.0 if i % 2 == 0 else 3.5
+			draw_line(p1, p2, Color(super_flash_color.r, super_flash_color.g, super_flash_color.b, super_flash_alpha * 0.65), w, true)

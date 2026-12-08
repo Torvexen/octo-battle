@@ -1,0 +1,430 @@
+class_name VfxManager
+extends Node2D
+## High-energy anime arcade VFX: spiky starburst impacts, directional slash streaks,
+## glowing shockwaves, glossy ink splatters, volumetric bubble pops, and styled callouts.
+
+var particles: Array[Dictionary] = []
+var rings: Array[Dictionary] = []
+var starbursts: Array[Dictionary] = []
+var crescents: Array[Dictionary] = []
+var callouts: Array[Dictionary] = []
+
+
+func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
+	match kind:
+		"hit_light":
+			_spawn_streaks(pos, col, 9, 340.0)
+			starbursts.append({"pos": pos, "r": 36.0, "col": col, "life": 0.14, "age": 0.0, "rot": randf() * TAU, "pts": 6})
+			rings.append({"pos": pos, "r": 10.0, "max_r": 62.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 4.5})
+		"hit_heavy":
+			_spawn_streaks(pos, col, 16, 520.0)
+			_spawn_streaks(pos, Color.WHITE, 9, 410.0)
+			starbursts.append({"pos": pos, "r": 64.0, "col": col, "life": 0.20, "age": 0.0, "rot": randf() * TAU, "pts": 8})
+			rings.append({"pos": pos, "r": 16.0, "max_r": 115.0, "col": col, "life": 0.25, "age": 0.0, "w": 7.0})
+			rings.append({"pos": pos, "r": 10.0, "max_r": 78.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 4.0})
+		"block":
+			rings.append({"pos": pos, "r": 14.0, "max_r": 72.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.5})
+			starbursts.append({"pos": pos, "r": 32.0, "col": col, "life": 0.14, "age": 0.0, "rot": 0.0, "pts": 4})
+			_spawn_streaks(pos, col, 7, 220.0)
+		"ring":
+			rings.append({"pos": pos, "r": 12.0, "max_r": 84.0, "col": col, "life": 0.26, "age": 0.0, "w": 5.0})
+		"super_ring":
+			rings.append({"pos": pos, "r": 20.0, "max_r": 235.0, "col": col, "life": 0.44, "age": 0.0, "w": 9.0})
+			rings.append({"pos": pos, "r": 14.0, "max_r": 155.0, "col": Color.WHITE, "life": 0.30, "age": 0.0, "w": 5.0})
+			starbursts.append({"pos": pos, "r": 95.0, "col": col, "life": 0.28, "age": 0.0, "rot": randf() * TAU, "pts": 10})
+			_spawn_streaks(pos, col, 22, 600.0)
+		"ink_burst":
+			for i in range(16):
+				var a: float = randf() * TAU
+				var spd: float = randf_range(75.0, 270.0)
+				particles.append({
+					"pos": pos,
+					"vel": Vector2(cos(a), sin(a)) * spd,
+					"r": randf_range(9.0, 23.0),
+					"col": col,
+					"life": randf_range(0.32, 0.58),
+					"age": 0.0,
+					"mode": "ink",
+				})
+		"bubble_pop":
+			for i in range(6):
+				particles.append({
+					"pos": pos + Vector2(randf_range(-16, 16), randf_range(-10, 10)),
+					"vel": Vector2(randf_range(-65, 65), randf_range(-160, -55)),
+					"r": randf_range(4.5, 11.0),
+					"col": col,
+					"life": randf_range(0.35, 0.68),
+					"age": 0.0,
+					"mode": "bubble",
+				})
+		"foot_dust":
+			for fd_i in range(3):
+				particles.append({
+					"pos": pos + Vector2(randf_range(-8.0, 8.0), randf_range(-4.0, 0.0)),
+					"vel": Vector2(randf_range(-48.0, 48.0), randf_range(-38.0, -12.0)),
+					"r": randf_range(4.0, 7.5),
+					"col": Color(0.82, 0.88, 0.92).lerp(col, 0.25),
+					"life": randf_range(0.22, 0.36),
+					"age": 0.0,
+					"mode": "dust",
+				})
+		"land_puff":
+			for lp_i in range(7):
+				var side_l: float = -1.0 if lp_i % 2 == 0 else 1.0
+				particles.append({
+					"pos": pos + Vector2(randf_range(-20.0, 20.0), randf_range(-6.0, 0.0)),
+					"vel": Vector2(side_l * randf_range(55.0, 155.0), randf_range(-42.0, -10.0)),
+					"r": randf_range(6.0, 11.0),
+					"col": Color(0.84, 0.90, 0.96).lerp(col, 0.28),
+					"life": randf_range(0.26, 0.44),
+					"age": 0.0,
+					"mode": "dust",
+				})
+		"cast_fire":
+			rings.append({"pos": pos, "r": 8.0, "max_r": 46.0, "col": Color("#fb923c"), "life": 0.16, "age": 0.0, "w": 4.5})
+			for cf_i in range(6):
+				var ca: float = randf() * TAU
+				particles.append({
+					"pos": pos,
+					"vel": Vector2(cos(ca) * randf_range(70.0, 180.0), sin(ca) * randf_range(70.0, 160.0) - 50.0),
+					"r": randf_range(5.0, 10.0),
+					"col": Color("#f97316") if cf_i % 2 == 0 else Color("#fde047"),
+					"life": randf_range(0.18, 0.32),
+					"age": 0.0,
+					"mode": "flame",
+				})
+		"cast_water":
+			rings.append({"pos": pos, "r": 10.0, "max_r": 52.0, "col": Color("#38bdf8"), "life": 0.18, "age": 0.0, "w": 4.5})
+			for cw_i in range(6):
+				var wa: float = randf_range(-PI * 0.9, -PI * 0.1)
+				particles.append({
+					"pos": pos,
+					"vel": Vector2(cos(wa), sin(wa)) * randf_range(110.0, 240.0),
+					"r": randf_range(4.5, 8.5),
+					"col": Color("#38bdf8") if cw_i % 2 == 0 else Color("#e0f2fe"),
+					"life": randf_range(0.22, 0.36),
+					"age": 0.0,
+					"mode": "droplet",
+				})
+		"cast_earth":
+			rings.append({"pos": pos, "r": 10.0, "max_r": 54.0, "col": col, "life": 0.18, "age": 0.0, "w": 5.0})
+			for ce_i in range(6):
+				var ea: float = randf_range(-PI * 0.9, -PI * 0.1)
+				particles.append({
+					"pos": pos,
+					"vel": Vector2(cos(ea), sin(ea)) * randf_range(110.0, 250.0),
+					"r": randf_range(5.0, 9.0),
+					"col": col if ce_i % 3 == 0 else Color(0.42, 0.33, 0.28),
+					"life": randf_range(0.24, 0.38),
+					"age": 0.0,
+					"mode": "shard",
+					"rot": randf() * TAU,
+				})
+		"cast_air":
+			crescents.append({"pos": pos, "r": 36.0, "ang": randf() * TAU, "spin": 10.0, "col": col, "life": 0.18, "age": 0.0})
+			rings.append({"pos": pos, "r": 10.0, "max_r": 54.0, "col": Color(0.88, 0.99, 1.0), "life": 0.18, "age": 0.0, "w": 4.0})
+		"cast_electric":
+			_spawn_streaks(pos, col, 8, 280.0)
+			rings.append({"pos": pos, "r": 8.0, "max_r": 46.0, "col": Color.WHITE, "life": 0.16, "age": 0.0, "w": 3.5})
+		"cast_ink":
+			rings.append({"pos": pos, "r": 10.0, "max_r": 48.0, "col": col, "life": 0.18, "age": 0.0, "w": 4.0})
+			for ci_i in range(6):
+				var ia: float = randf() * TAU
+				particles.append({
+					"pos": pos,
+					"vel": Vector2(cos(ia), sin(ia)) * randf_range(60.0, 170.0),
+					"r": randf_range(6.0, 12.0),
+					"col": Color("#1b1336") if ci_i % 2 == 0 else col,
+					"life": randf_range(0.22, 0.36),
+					"age": 0.0,
+					"mode": "ink",
+				})
+		"cast_bubble":
+			rings.append({"pos": pos, "r": 8.0, "max_r": 40.0, "col": col, "life": 0.16, "age": 0.0, "w": 3.5})
+			for cb_i in range(4):
+				particles.append({
+					"pos": pos + Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0)),
+					"vel": Vector2(randf_range(-55.0, 55.0), randf_range(-120.0, -40.0)),
+					"r": randf_range(4.0, 8.0),
+					"col": col,
+					"life": randf_range(0.26, 0.44),
+					"age": 0.0,
+					"mode": "bubble",
+				})
+		"proj_explode_electric":
+			_spawn_streaks(pos, col, 12, 420.0)
+			_spawn_streaks(pos, Color.WHITE, 6, 320.0)
+			starbursts.append({"pos": pos, "r": 52.0, "col": col, "life": 0.18, "age": 0.0, "rot": randf() * TAU, "pts": 7})
+			rings.append({"pos": pos, "r": 12.0, "max_r": 86.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.5})
+			rings.append({"pos": pos, "r": 8.0, "max_r": 56.0, "col": Color.WHITE, "life": 0.16, "age": 0.0, "w": 3.5})
+		"spark":
+			_spawn_streaks(pos, col, 6, 260.0)
+		"hit_air":
+			for c_i in range(3):
+				crescents.append({
+					"pos": pos + Vector2(randf_range(-14.0, 14.0), randf_range(-14.0, 14.0)),
+					"r": randf_range(34.0, 56.0),
+					"ang": randf() * TAU,
+					"spin": randf_range(5.0, 11.0) * (1.0 if c_i % 2 == 0 else -1.0),
+					"col": col.lerp(Color.WHITE, 0.35),
+					"life": 0.24,
+					"age": 0.0,
+				})
+			_spawn_streaks(pos, Color(0.88, 0.99, 1.0), 8, 380.0)
+			rings.append({"pos": pos, "r": 12.0, "max_r": 76.0, "col": Color(0.85, 0.99, 1.0), "life": 0.20, "age": 0.0, "w": 4.0})
+		"hit_earth":
+			for sh_i in range(9):
+				var sa: float = randf_range(-PI * 0.95, -PI * 0.05) if sh_i < 6 else randf() * TAU
+				var spd: float = randf_range(160.0, 390.0)
+				particles.append({
+					"pos": pos + Vector2(randf_range(-12, 12), randf_range(-12, 12)),
+					"vel": Vector2(cos(sa), sin(sa)) * spd,
+					"r": randf_range(6.0, 12.0),
+					"col": Color("#22c55e") if sh_i % 3 == 0 else Color(0.38, 0.30, 0.26),
+					"life": randf_range(0.28, 0.48),
+					"age": 0.0,
+					"mode": "shard",
+					"rot": randf() * TAU,
+				})
+			rings.append({"pos": pos, "r": 14.0, "max_r": 92.0, "col": col, "life": 0.24, "age": 0.0, "w": 6.5})
+		"hit_fire":
+			for fl_i in range(11):
+				var fa: float = randf() * TAU
+				var f_spd: float = randf_range(90.0, 310.0)
+				particles.append({
+					"pos": pos + Vector2(randf_range(-14, 14), randf_range(-14, 14)),
+					"vel": Vector2(cos(fa) * f_spd, sin(fa) * f_spd - 90.0),
+					"r": randf_range(7.0, 15.0),
+					"col": Color("#ef4444") if fl_i % 3 == 0 else (Color("#f97316") if fl_i % 3 == 1 else Color("#fde047")),
+					"life": randf_range(0.26, 0.44),
+					"age": 0.0,
+					"mode": "flame",
+				})
+			starbursts.append({"pos": pos, "r": 48.0, "col": Color("#fb923c"), "life": 0.16, "age": 0.0, "rot": randf() * TAU, "pts": 7})
+			rings.append({"pos": pos, "r": 14.0, "max_r": 86.0, "col": Color("#fb923c"), "life": 0.22, "age": 0.0, "w": 5.5})
+		"hit_water":
+			for dr_i in range(11):
+				var da: float = randf_range(-PI * 0.96, -PI * 0.04) if dr_i < 7 else randf() * TAU
+				var d_spd: float = randf_range(150.0, 380.0)
+				particles.append({
+					"pos": pos + Vector2(randf_range(-10, 10), randf_range(-10, 10)),
+					"vel": Vector2(cos(da), sin(da)) * d_spd,
+					"r": randf_range(5.0, 10.5),
+					"col": Color("#38bdf8") if dr_i % 2 == 0 else Color("#bae6fd"),
+					"life": randf_range(0.28, 0.48),
+					"age": 0.0,
+					"mode": "droplet",
+				})
+			crescents.append({"pos": pos, "r": 42.0, "ang": randf() * TAU, "spin": 6.5, "col": Color("#bae6fd"), "life": 0.22, "age": 0.0})
+			rings.append({"pos": pos, "r": 12.0, "max_r": 88.0, "col": Color("#38bdf8"), "life": 0.25, "age": 0.0, "w": 5.0})
+			rings.append({"pos": pos, "r": 8.0, "max_r": 58.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 3.0})
+		"gold_coins":
+			for i in range(12):
+				var a: float = randf_range(-PI * 0.92, -PI * 0.08)
+				var spd: float = randf_range(180.0, 420.0)
+				particles.append({
+					"pos": pos + Vector2(randf_range(-28, 28), randf_range(-20, 10)),
+					"vel": Vector2(cos(a) * spd, sin(a) * spd),
+					"r": randf_range(6.0, 11.0),
+					"col": Color("#fbbf24") if i % 3 != 0 else Color("#fef08a"),
+					"life": randf_range(0.42, 0.75),
+					"age": 0.0,
+					"mode": "coin",
+				})
+		"rage_flame":
+			for i in range(5):
+				particles.append({
+					"pos": pos + Vector2(randf_range(-26, 26), randf_range(-12, 16)),
+					"vel": Vector2(randf_range(-40, 40), randf_range(-170, -80)),
+					"r": randf_range(6.0, 12.0),
+					"col": Color("#f43f5e") if i % 2 == 0 else Color("#fbbf24"),
+					"life": randf_range(0.28, 0.50),
+					"age": 0.0,
+					"mode": "flame",
+				})
+		"callout":
+			callouts.append({
+				"pos": pos,
+				"text": text,
+				"col": col,
+				"life": 1.0,
+				"age": 0.0,
+			})
+
+
+func _spawn_streaks(pos: Vector2, col: Color, count: int, max_spd: float) -> void:
+	for i in range(count):
+		var a: float = randf() * TAU
+		var spd: float = randf_range(max_spd * 0.38, max_spd)
+		particles.append({
+			"pos": pos,
+			"vel": Vector2(cos(a), sin(a)) * spd,
+			"r": randf_range(4.0, 9.0),
+			"col": col,
+			"life": randf_range(0.16, 0.30),
+			"age": 0.0,
+			"mode": "streak",
+		})
+
+
+func _process(dt: float) -> void:
+	var i: int = particles.size() - 1
+	while i >= 0:
+		var p: Dictionary = particles[i]
+		p["age"] = float(p["age"]) + dt
+		if float(p["age"]) >= float(p["life"]):
+			particles.remove_at(i)
+		else:
+			var m_str: String = str(p["mode"])
+			if m_str == "shard" or m_str == "droplet":
+				p["vel"] = Vector2(p["vel"]) + Vector2(0.0, 920.0 * dt)
+			p["pos"] = Vector2(p["pos"]) + Vector2(p["vel"]) * dt
+			p["vel"] = Vector2(p["vel"]) * pow(0.08 if m_str not in ["shard", "droplet"] else 0.45, dt)
+		i -= 1
+
+	var cr_idx: int = crescents.size() - 1
+	while cr_idx >= 0:
+		var cr: Dictionary = crescents[cr_idx]
+		cr["age"] = float(cr["age"]) + dt
+		cr["ang"] = float(cr["ang"]) + float(cr["spin"]) * dt
+		if float(cr["age"]) >= float(cr["life"]):
+			crescents.remove_at(cr_idx)
+		cr_idx -= 1
+
+	var r_idx: int = rings.size() - 1
+	while r_idx >= 0:
+		var r: Dictionary = rings[r_idx]
+		r["age"] = float(r["age"]) + dt
+		if float(r["age"]) >= float(r["life"]):
+			rings.remove_at(r_idx)
+		r_idx -= 1
+
+	var s_idx: int = starbursts.size() - 1
+	while s_idx >= 0:
+		var sb: Dictionary = starbursts[s_idx]
+		sb["age"] = float(sb["age"]) + dt
+		if float(sb["age"]) >= float(sb["life"]):
+			starbursts.remove_at(s_idx)
+		s_idx -= 1
+
+	var c_idx: int = callouts.size() - 1
+	while c_idx >= 0:
+		var c: Dictionary = callouts[c_idx]
+		c["age"] = float(c["age"]) + dt
+		c["pos"] = Vector2(c["pos"]) + Vector2(0.0, -46.0 * dt)
+		if float(c["age"]) >= float(c["life"]):
+			callouts.remove_at(c_idx)
+		c_idx -= 1
+
+	queue_redraw()
+
+
+func _draw() -> void:
+	# 1. Spiky Anime Impact Starbursts!
+	for sb in starbursts:
+		var t: float = clampf(float(sb["age"]) / float(sb["life"]), 0.0, 1.0)
+		var pos: Vector2 = Vector2(sb["pos"])
+		var max_r: float = float(sb["r"]) * lerpf(0.65, 1.35, pow(t, 0.45))
+		var alpha: float = 1.0 - t
+		var col: Color = sb["col"]
+		var n_pts: int = int(sb["pts"])
+		var rot: float = float(sb["rot"])
+		_draw_star_poly(pos, max_r, max_r * 0.30, n_pts, rot, Color(col.r, col.g, col.b, alpha * 0.9))
+		_draw_star_poly(pos, max_r * 0.62, max_r * 0.18, n_pts, rot + 0.18, Color(1.0, 1.0, 1.0, alpha))
+
+	# 2. Expanding Shockwave Rings
+	for r in rings:
+		var t: float = clampf(float(r["age"]) / float(r["life"]), 0.0, 1.0)
+		var rad: float = lerpf(float(r["r"]), float(r["max_r"]), pow(t, 0.5))
+		var c: Color = r["col"]
+		draw_arc(Vector2(r["pos"]), rad, 0.0, TAU, 28, Color(c.r, c.g, c.b, 1.0 - t), float(r["w"]) * (1.0 - t * 0.6), true)
+
+	# 2b. Sweeping Elemental Slash Crescents
+	for cr in crescents:
+		var ct: float = clampf(float(cr["age"]) / float(cr["life"]), 0.0, 1.0)
+		var ca: float = 1.0 - ct
+		var cr_pos := Vector2(cr["pos"])
+		var cr_r: float = float(cr["r"]) * lerpf(0.65, 1.35, pow(ct, 0.5))
+		var cr_ang: float = float(cr["ang"])
+		var cr_col: Color = cr["col"]
+		draw_arc(cr_pos, cr_r, cr_ang, cr_ang + PI * 1.15, 16, Color(cr_col.r, cr_col.g, cr_col.b, ca * 0.85), 5.5 * ca, true)
+		draw_arc(cr_pos, cr_r * 0.86, cr_ang + 0.15, cr_ang + PI * 0.95, 14, Color(1.0, 1.0, 1.0, ca * 0.92), 2.5 * ca, true)
+
+	# 3. Directional Speed-Streaks, Volumetric Bubbles, Shards, Droplets, and Glossy Ink Splatters
+	for p in particles:
+		var t: float = clampf(float(p["age"]) / float(p["life"]), 0.0, 1.0)
+		var c: Color = p["col"]
+		var pos: Vector2 = Vector2(p["pos"])
+		var vel: Vector2 = Vector2(p["vel"])
+		var rad: float = float(p["r"]) * (1.0 - t * 0.6)
+		var mode: String = str(p["mode"])
+		if mode == "bubble":
+			var a: float = 0.85 * (1.0 - t)
+			draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.22))
+			draw_arc(pos, rad, 0.0, TAU, 14, Color(0.88, 0.98, 1.0, a), 2.0, true)
+			draw_circle(pos + Vector2(-rad * 0.3, -rad * 0.3), rad * 0.25, Color(1.0, 1.0, 1.0, a))
+		elif mode == "ink":
+			var a: float = 1.0 - t
+			draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.92))
+			draw_circle(pos + Vector2(-rad * 0.28, -rad * 0.28), rad * 0.26, Color(0.75, 0.85, 1.0, a * 0.5))
+		elif mode == "coin":
+			var a: float = 1.0 - t
+			draw_circle(pos, rad, Color(c.r, c.g, c.b, a))
+			draw_arc(pos, rad, 0.0, TAU, 12, Color(0.7, 0.4, 0.02, a), 2.0, true)
+			draw_circle(pos + Vector2(-rad * 0.25, -rad * 0.25), rad * 0.3, Color(1.0, 1.0, 1.0, a))
+		elif mode == "flame":
+			var a: float = 1.0 - t
+			draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.75))
+			draw_circle(pos, rad * 0.45, Color(1.0, 0.96, 0.7, a * 0.9))
+		elif mode == "shard":
+			var a: float = 1.0 - t
+			var rot_s: float = float(p.get("rot", 0.0)) + t * 8.0
+			var sh_poly := PackedVector2Array([
+				pos + Vector2(cos(rot_s), sin(rot_s)) * rad,
+				pos + Vector2(cos(rot_s + 1.5), sin(rot_s + 1.5)) * (rad * 0.75),
+				pos + Vector2(cos(rot_s + 3.1), sin(rot_s + 3.1)) * rad,
+				pos + Vector2(cos(rot_s + 4.7), sin(rot_s + 4.7)) * (rad * 0.75),
+			])
+			draw_colored_polygon(sh_poly, Color(c.r, c.g, c.b, a))
+			draw_polyline(sh_poly, Color(0.12, 0.10, 0.08, a), 1.8, true)
+		elif mode == "dust":
+			var a: float = (1.0 - t) * 0.42
+			var d_rad: float = float(p["r"]) * (0.75 + t * 0.65)
+			draw_circle(pos, d_rad, Color(c.r, c.g, c.b, a))
+		elif mode == "droplet":
+			var a: float = 1.0 - t
+			var dir_d: Vector2 = vel.normalized() if vel.length_squared() > 1.0 else Vector2.UP
+			var tip_d: Vector2 = pos + dir_d * (rad * 1.45)
+			var tail_d: Vector2 = pos - dir_d * (rad * 1.15)
+			draw_line(tail_d, tip_d, Color(c.r, c.g, c.b, a * 0.85), rad * 1.25, true)
+			draw_circle(pos, rad * 0.65, Color(1.0, 1.0, 1.0, a * 0.75))
+		else:
+			var a: float = 1.0 - t
+			var tail: Vector2 = pos - vel.normalized() * clampf(vel.length() * 0.09, 8.0, 38.0)
+			draw_line(tail, pos, Color(c.r, c.g, c.b, a * 0.9), maxf(2.0, rad * 0.7), true)
+			draw_circle(pos, rad * 0.45, Color(1.0, 1.0, 1.0, a))
+
+	# 4. Crisp Anime Outlined Callout Text
+	var font: Font = GameState.ui_font_bold
+	if font != null:
+		for c in callouts:
+			var t: float = clampf(float(c["age"]) / float(c["life"]), 0.0, 1.0)
+			var alpha: float = 1.0 if t < 0.65 else (1.0 - (t - 0.65) / 0.35)
+			var pos: Vector2 = Vector2(c["pos"])
+			var txt: String = str(c["text"])
+			var col: Color = c["col"]
+			var fsz: int = 28 if t < 0.14 else 25
+			for off in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 3)]:
+				GameState.draw_ui_text(self, font, pos + Vector2(-140.0, 0.0) + off, txt, HORIZONTAL_ALIGNMENT_CENTER, 280.0, fsz, Color(0.02, 0.04, 0.1, alpha * 0.92))
+			GameState.draw_ui_text(self, font, pos + Vector2(-140.0, 0.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 280.0, fsz, Color(col.r, col.g, col.b, alpha))
+
+
+func _draw_star_poly(center: Vector2, r_out: float, r_in: float, points_cnt: int, rot: float, col: Color) -> void:
+	var poly := PackedVector2Array()
+	var total: int = points_cnt * 2
+	poly.resize(total)
+	for i in range(total):
+		var a: float = rot + float(i) * (TAU / float(total))
+		var r: float = r_out if i % 2 == 0 else r_in
+		poly[i] = center + Vector2(cos(a) * r, sin(a) * r)
+	draw_colored_polygon(poly, col)
