@@ -1,73 +1,87 @@
-# 🐙 Octo Battle — קרב שמונה הזרועות (Godot 4)
+# Octo Battle
 
-משחק לחימה ארקייד תת-ימי בסגנון *Street Fighter / Guilty Gear* שבו הלוחמים הם **8 תמנונים ייחודיים** ובוס סופי **אביסוס — הקראקן הקדמון**, עם מכניקה חיה של **8 זרועות** שמתחלקות בזמן אמת בין תזוזה על קרקעית הים לבין לחימה, הגנה ולפיתה!
+A 2D underwater arcade fighting game built with Godot 4 (`GL Compatibility`), featuring 8 playable octopus fighters and a real-time 8-arm allocation system where limbs dynamically split between locomotion, attacks, defense, and grapples.
 
----
+## Play Online
 
-## 🌐 משחק ישירות בדפדפן מכל מכשיר (GitHub Pages)
+Play directly in desktop and mobile browsers (touch controls activate automatically on touchscreens):
 
-🔗 **קישור למשחק החי בדפדפן:** https://torvexen.github.io/octo-battle/
+https://torvexen.github.io/octo-battle/
 
-התיקייה `docs/` מכילה גרסת Web מוכנה להרצה בדפדפן על מחשב, טאבלט וסמארטפון (כולל כפתורי מגע אוטומטיים במסכי מגע).
+## Features
 
-### הפעלה מהירה ב-GitHub Pages:
-1. היכנסו ל-**Settings → Pages** בריפוזיטורי.
-2. תחת **Build and deployment → Source** בחרו **Deploy from a branch**.
-3. בחרו ענף **`main`** ותיקייה **`/docs`**, ולחצו **Save**.
-4. תוך דקה-שתיים האתר יעלה לכתובת:  
-   https://torvexen.github.io/octo-battle/
+- **Real-time 8-arm combat:** Each fighter dynamically allocates 8 procedural arms across movement/anchor, idle reserve, attacks, guard, and guard-breaking grapples.
+- **8 playable fighters + 2-phase boss:** Distinct species traits, signatures, alternate palettes, and the final boss Abyssos at Kraken's Throne.
+- **8-stage Arcade campaign:** Randomized gauntlet facing all 7 remaining fighters and Boss Abyssos across 3 calibrated difficulty levels (Easy, Medium, Hard), with Abyssal Blessings (relics), pre-fight dialogue, character epilogues, and S/A/B/C ranking.
+- **Multiple game modes:** 1P vs CPU, 2P Local (same PC or controllers), Training Mode (dummy AI, input history, combo trials), and Arcade Campaign.
+- **Bilingual UI & audio:** Full English (LTR) and Hebrew (RTL) support with an adaptive soundtrack and procedural SFX.
 
-### עדכון גרסת הדפדפן אחרי שינויים בקוד:
-ב-PowerShell (מתוך תיקיית הפרויקט):
+## Fighters
+
+| Fighter | Role & Trait | Max HP |
+| :--- | :--- | :---: |
+| Titan (Giant Pacific) | Juggernaut / Tidal Might armor & extended grab reach | 1220 |
+| Spark (Blue-Ringed) | Speedster / 5-hit chains, Air Dash & 3-stack Venom Burst | 880 |
+| Mirage (Mimic Octopus) | Trickster / Shadow Ambush stealth, long whips & Ink Decoy | 980 |
+| Cloud (Dumbo Octopus) | Aerial Mage / Hover, Glide, Triple Air-Flap & Overpressure Orbs | 920 |
+| Zephyr (Air) | Air Element / Tailwind air-speed stacks & jump-cancels | 910 |
+| Terra (Earth) | Earth Element / Crystal reflect block, armor & spires | 1180 |
+| Blaze (Fire) | Fire Element / Magma Heat gauge, Burn DoT & free EX specials | 1000 |
+| Aqua (Water) | Water Element / Low shot-evading slide & Tidal Flow heal | 1020 |
+| Abyssos (Boss) | 2-phase Primordial Kraken / Void orbs & rising floor tentacles | 1420 |
+
+## Controls
+
+### Single Player Keyboard (1P vs CPU / Arcade / Training)
+
+| Action | Key |
+| :--- | :--- |
+| Move / Crouch / Jump | `W A S D` + `Space` (or Arrow Keys) |
+| Jet Dash | `Shift` (or double-tap Left/Right) |
+| Light Attack | `J` |
+| Heavy Attack | `K` |
+| Special / Down+Special | `L` / `S + L` |
+| Grapple (Guard Break) | `I` |
+| Block | Hold Back (or `U`) |
+| 8-Arm Super (100% Ink) | `J + K` or `O` |
+| Ink Burst / Taunt | `B` / `V` |
+
+### Local 2 Players (Same Keyboard)
+
+| Action | Player 1 (Left) | Player 2 (Right) |
+| :--- | :--- | :--- |
+| Move / Jump | `W A S D` + `Space` | `Arrow Keys` |
+| Jet Dash | `Left Shift` | `Right Shift` / `Right Ctrl` / `Numpad 0` |
+| Light / Heavy | `F` / `G` | `J` (`Numpad 1`) / `K` (`Numpad 2`) |
+| Special / Grapple | `R` / `T` | `U` (`Numpad 4`) / `I` (`Numpad 5`) |
+| Block | Hold Back (or `C`) | Hold Back (or `M` / `Numpad 6`) |
+| 8-Arm Super | `F + G` or `Y` | `J + K` or `O` (`Numpad 3`) |
+| Ink Burst | `B` | `N` |
+
+### Gamepad (Xbox / PlayStation) & Mobile Touch
+
+- **Gamepad:** Left Stick / D-Pad to move, `X`/`Square` Light, `Y`/`Triangle` Heavy, `B`/`Circle` Special, `A`/`Cross` or `LB`/`L1` Grapple, `LT`/`L2` Block, `RB`/`R1` Jet Dash, `RT`/`R2` Super, `L3` Burst, `Start` Pause.
+- **Touchscreens:** On-screen virtual joystick and action buttons appear automatically on touch devices.
+
+## Running Locally
+
+1. Install **Godot 4.7+** (Standard).
+2. Import `project.godot`.
+3. Press `F5` to run.
+
+### Updating the Web Export
+
+Export a Release build for `Web` targeting `docs/index.html` (or run the helper script from PowerShell):
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\export_web.ps1
 ```
-ולאחר מכן עשו `git add docs && git commit -m "Update web build" && git push`.
 
----
+## Project Structure
 
-## 💻 הרצה מקומית במחשב (Godot 4.7+)
-
-1. פתחו את **Godot 4.7.2** (Standard) ← **Import** ← בחרו `project.godot`.
-2. לחצו **F5** (או ▶ Play).
-
-> 💡 הפרויקט כולל פסקול אדפטיבי דו-ערוצי מובנה (16 רצועות ב-`assets/music/`), אפקטים קוליים, ושליטה מלאה בעברית (RTL) ובאנגלית (LTR).
-
----
-
-## 🏆 מצבי המשחק
-- **טורניר ארקייד (8 שלבים):** מסלול רציף המגריל את **כל 7 התמנונים האחרים** (ללא חזרות, כולל זירות אתגר מיוחדות, יריב מושבע בשלב 6 ושומר-שער בשלב 7), בחירת **ברכות מעמקים (Relics)** בין קרבות, סיפור רקע לפני כל קרב, וקרב בוס דו-שלבי מול **אביסוס** בזירת **כס הקראקן** + 8 סיומות ייחודיות ודירוג `S / A / B / C`.
-- **1P vs CPU / 2P מקומי:** קרבות "הטוב מ-3" ב-4 זירות תת-ימיות עם 3 רמות קושי (`קל` לילדים, `בינוני`, `קשה`).
-- **מצב אימון (Training Mode):** אימון חופשי מול בובה, תצוגת קלטים ואתגרי קומבו (3 אתגרים לכל דמות).
-
----
-
-## 🐙 הלוחמים (8 תמנונים + בוס סופי)
-
-| תמנון | סגנון וטרייט ייחודי | חיים | מהלך מיוחד (25 דיו) / למטה+מיוחד | סופר 8 זרועות (100 דיו) |
-| :--- | :--- | :---: | :--- | :--- |
-| **טיטאן הפסיפי** | טנק כבד · כוח גאות + שריון + טווח לפיתה ×1.4 | 1220 | גל הדף סייסמי / משיכת גאות משוריינת | מערבולת הקראקן |
-| **ספארק כחול-טבעות** | בזק · רצף 5 מכות + הילוך ברק + פיצוץ 3 ארס | 880 | כדור וולט / פריצת חשמל | ברק הטבעות |
-| **מיראז' החקיין** | נינג'ה · הסוואת צל + טווח ענק + סילון חוצה | 980 | להב-צל / שיגור ומלכודת דיו | שמונה הצורות |
-| **קלאוד הדמבו** | מרחף · 3 קפיצות + גלישה + בועות לחץ | 920 | ענן דיו / גייזרים כפולים | סופרנובת המעמקים |
-| **זפיר הסופה** | אוויר · רוח גבית + ביטול קפיצה | 910 | טורנדו מרים / זרם עולה | הוריקן שמונה הרוחות |
-| **טרה הסלע** | אדמה · שריון קריסטל והחזרת נזק | 1180 | סלע מתגלגל / חוד אזמרגד | רעידת האדמה האדירה |
-| **בלייז הלהבה** | אש · מד חום געשי + EX חינם + כווייה | 1000 | כדור אש / אפרקאט דרקון | סופר-נובה של להבות |
-| **אקווה הצונאמי** | מים · חמיקת גלישה + הדיפה מרפאת + זרימת גאות | 1020 | גל צונאמי / גלישת סילון | צונאמי שמונה הימים |
-| **אביסוס** *(בוס)* | קראקן 3 עיניים · 2 שלבים + זעם התהום | 1420 | כדורי ריק / זרועות תהום מהרצפה | אפוקליפסת התהום |
-
----
-
-## 🎮 שליטה (מקלדת, בקר Xbox/PlayStation ומסך מגע)
-
-### מקלדת — שחקן יחיד (`1P vs AI` / `Arcade`):
-- תזוזה וקפיצה: `W A S D` + `Space` | סילון: `Shift` (או הקשה כפולה)
-- **קלה:** `J` | **חזקה:** `K` | **מיוחד:** `L` (`S+L` מיוחד טקטי) | **לפיתה:** `I`
-- **הגנה:** החזקת "אחורה" (או `U`) | **סופר:** `J + K` או `O` | **פיצוץ חילוץ:** `B` | **התגרות:** `V`
-
-### מקלדת — שני שחקנים על אותו מחשב (`2P`):
-- **שחקן 1 (שמאל):** `W A S D` + `Space`, `F` קלה, `G` חזקה, `R` מיוחד, `T` לפיתה, `F+G` / `Y` סופר, `Shift` שמאלי סילון, `B` חילוץ
-- **שחקן 2 (ימין):** `חצים`, `J` (`Num1`) קלה, `K` (`Num2`) חזקה, `U` (`Num4`) מיוחד, `I` (`Num5`) לפיתה, `J+K` / `O` סופר, `Shift/Ctrl` ימני סילון, `N` חילוץ
-
-### בקר משחק (Xbox / PlayStation):
-סטיק/חצים תזוזה · `X`/`ריבוע` קלה · `Y`/`משולש` חזקה · `B`/`עיגול` מיוחד · `A`/`איקס` או `LB`/`L1` לפיתה · `LT`/`L2` הגנה · `RB`/`R1` סילון · `RT`/`R2` סופר · `L3` חילוץ · `Start` הפסקה
+- `scenes/` - Main entry scene (`Main.tscn`).
+- `scripts/` - Game state, fighter physics, procedural arm kinematics, AI, HUD, audio, and Arcade campaign logic.
+- `shaders/` - GLSL shaders for fighter silhouettes, liquid ink meters, and underwater caustics.
+- `assets/` - Fighter portraits, stage backgrounds, UI fonts, and soundtrack WAV tracks.
+- `tools/` - Soundtrack synthesis script and Web export helper.
+- `docs/` - Compiled HTML5 / WebAssembly build served via GitHub Pages.
