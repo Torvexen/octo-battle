@@ -8,6 +8,7 @@ var rings: Array[Dictionary] = []
 var starbursts: Array[Dictionary] = []
 var crescents: Array[Dictionary] = []
 var callouts: Array[Dictionary] = []
+var _was_non_empty: bool = false
 
 
 func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
@@ -279,7 +280,8 @@ func _process(dt: float) -> void:
 			if m_str == "shard" or m_str == "droplet":
 				p["vel"] = Vector2(p["vel"]) + Vector2(0.0, 920.0 * dt)
 			p["pos"] = Vector2(p["pos"]) + Vector2(p["vel"]) * dt
-			p["vel"] = Vector2(p["vel"]) * pow(0.08 if m_str not in ["shard", "droplet"] else 0.45, dt)
+			var damp: float = maxf(0.0, 1.0 - (0.8 if m_str in ["shard", "droplet"] else 2.4) * dt)
+			p["vel"] = Vector2(p["vel"]) * damp
 		i -= 1
 
 	var cr_idx: int = crescents.size() - 1
@@ -316,7 +318,10 @@ func _process(dt: float) -> void:
 			callouts.remove_at(c_idx)
 		c_idx -= 1
 
-	queue_redraw()
+	var has_any: bool = not (particles.is_empty() and rings.is_empty() and starbursts.is_empty() and crescents.is_empty() and callouts.is_empty())
+	if has_any or _was_non_empty:
+		queue_redraw()
+		_was_non_empty = has_any
 
 
 func _draw() -> void:
@@ -360,9 +365,12 @@ func _draw() -> void:
 		var mode: String = str(p["mode"])
 		if mode == "bubble":
 			var a: float = 0.85 * (1.0 - t)
-			draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.22))
-			draw_arc(pos, rad, 0.0, TAU, 14, Color(0.88, 0.98, 1.0, a), 2.0, true)
-			draw_circle(pos + Vector2(-rad * 0.3, -rad * 0.3), rad * 0.25, Color(1.0, 1.0, 1.0, a))
+			if GameState.tex_bubble != null:
+				draw_texture_rect(GameState.tex_bubble, Rect2(pos.x - rad, pos.y - rad, rad * 2.0, rad * 2.0), false, Color(c.r, c.g, c.b, a))
+			else:
+				draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.22))
+				draw_arc(pos, rad, 0.0, TAU, 14, Color(0.88, 0.98, 1.0, a), 2.0, true)
+				draw_circle(pos + Vector2(-rad * 0.3, -rad * 0.3), rad * 0.25, Color(1.0, 1.0, 1.0, a))
 		elif mode == "ink":
 			var a: float = 1.0 - t
 			draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.92))
@@ -374,8 +382,12 @@ func _draw() -> void:
 			draw_circle(pos + Vector2(-rad * 0.25, -rad * 0.25), rad * 0.3, Color(1.0, 1.0, 1.0, a))
 		elif mode == "flame":
 			var a: float = 1.0 - t
-			draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.75))
-			draw_circle(pos, rad * 0.45, Color(1.0, 0.96, 0.7, a * 0.9))
+			if GameState.tex_glow != null:
+				var gr: float = rad * 1.45
+				draw_texture_rect(GameState.tex_glow, Rect2(pos.x - gr, pos.y - gr, gr * 2.0, gr * 2.0), false, Color(c.r, c.g, c.b, a * 0.92))
+			else:
+				draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.75))
+				draw_circle(pos, rad * 0.45, Color(1.0, 0.96, 0.7, a * 0.9))
 		elif mode == "shard":
 			var a: float = 1.0 - t
 			var rot_s: float = float(p.get("rot", 0.0)) + t * 8.0
