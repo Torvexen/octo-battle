@@ -16,6 +16,7 @@ var super_flash_alpha: float = 0.0
 var super_flash_color: Color = Color("#00e5ff")
 var boss_phase2_active: bool = false
 var _embers: Array[Dictionary] = []
+var _is_web: bool = false
 
 
 func set_boss_phase2(active: bool) -> void:
@@ -43,6 +44,7 @@ func add_floor_decal(x_pos: float, kind: String, col: Color) -> void:
 
 
 func setup(p_stage_id: int) -> void:
+	_is_web = OS.has_feature("web")
 	stage_id = p_stage_id
 	boss_phase2_active = false
 	_embers.clear()
@@ -58,7 +60,8 @@ func setup(p_stage_id: int) -> void:
 	critters.clear()
 	kelp_strands.clear()
 	decals.clear()
-	for i in range(38):
+	var bub_count: int = 14 if _is_web else 38
+	for i in range(bub_count):
 		bubbles.append({
 			"x": randf_range(20.0, 1260.0),
 			"y": randf_range(40.0, 620.0),
@@ -110,7 +113,8 @@ func setup(p_stage_id: int) -> void:
 				"p": randf_range(0.0, TAU),
 			})
 		if stage_id == GameState.StageId.KRAKEN_THRONE:
-			for e_i in range(22):
+			var emb_count: int = 10 if _is_web else 22
+			for e_i in range(emb_count):
 				_embers.append({
 					"x": randf_range(60.0, 1220.0),
 					"y": randf_range(220.0, 650.0),
@@ -217,13 +221,14 @@ func _draw() -> void:
 
 		# Subtle vignette & contrast floor grounding so fighters pop crisply!
 		draw_rect(Rect2(-120.0, Fighter.FLOOR_Y - 6.0, 1520.0, 220.0), Color(0.02, 0.06, 0.14, 0.22))
-		# Animated caustic light-shimmer patches across the seafloor
-		for sh_i in range(5):
-			var sh_x: float = 140.0 + float(sh_i) * 250.0 + sin(time * 1.3 + float(sh_i) * 1.9) * 38.0 - px * 0.25
-			var sh_w: float = 64.0 + sin(time * 2.1 + float(sh_i)) * 18.0
-			draw_set_transform(Vector2(sh_x, Fighter.FLOOR_Y + 18.0), 0.0, Vector2(sh_w / 32.0, 0.22))
-			draw_circle(Vector2.ZERO, 32.0, Color(ray_col.r, ray_col.g, ray_col.b, ray_col.a * 1.6))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# Animated caustic light-shimmer patches across the seafloor (desktop only)
+		if not _is_web:
+			for sh_i in range(5):
+				var sh_x: float = 140.0 + float(sh_i) * 250.0 + sin(time * 1.3 + float(sh_i) * 1.9) * 38.0 - px * 0.25
+				var sh_w: float = 64.0 + sin(time * 2.1 + float(sh_i)) * 18.0
+				draw_set_transform(Vector2(sh_x, Fighter.FLOOR_Y + 18.0), 0.0, Vector2(sh_w / 32.0, 0.22))
+				draw_circle(Vector2.ZERO, 32.0, Color(ray_col.r, ray_col.g, ray_col.b, ray_col.a * 1.6))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		draw_line(Vector2(-120.0, Fighter.FLOOR_Y), Vector2(1400.0, Fighter.FLOOR_Y), Color(0.75, 0.98, 1.0, 0.28), 3.0)
 	else:
 		# Graceful fallback gradient if texture is unavailable
@@ -281,6 +286,7 @@ func _draw() -> void:
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 1d. Swaying Edge Seaweed Kelp (Foreground Parallax)
+	var aa: bool = not _is_web
 	for kp in kelp_strands:
 		var kx: float = float(kp["x"]) - px * 0.40
 		var kh: float = float(kp["h"])
@@ -289,8 +295,8 @@ func _draw() -> void:
 		var base := Vector2(kx, Fighter.FLOOR_Y + 8.0)
 		var mid := Vector2(kx + sw * 0.5, Fighter.FLOOR_Y - kh * 0.5)
 		var top := Vector2(kx + sw, Fighter.FLOOR_Y - kh)
-		draw_line(base, mid, Color(k_col.r, k_col.g, k_col.b, 0.42), 11.0, true)
-		draw_line(mid, top, Color(k_col.r, k_col.g, k_col.b, 0.36), 6.5, true)
+		draw_line(base, mid, Color(k_col.r, k_col.g, k_col.b, 0.42), 11.0, aa)
+		draw_line(mid, top, Color(k_col.r, k_col.g, k_col.b, 0.36), 6.5, aa)
 
 	# 2. Ambient underwater volumetric bubbles rising across the stage
 	for em in _embers:
@@ -304,8 +310,9 @@ func _draw() -> void:
 		var bx: float = float(b["x"]) + sin(time * 2.2 + float(b["phase"])) * 10.0
 		var by: float = float(b["y"])
 		var br: float = float(b["r"])
-		draw_circle(Vector2(bx, by), br, Color(0.75, 0.96, 1.0, 0.18))
-		draw_arc(Vector2(bx, by), br, 0.0, TAU, 14, Color(0.88, 0.99, 1.0, 0.44), 1.5, true)
+		draw_circle(Vector2(bx, by), br, Color(0.75, 0.96, 1.0, 0.22 if _is_web else 0.18))
+		if not _is_web:
+			draw_arc(Vector2(bx, by), br, 0.0, TAU, 14, Color(0.88, 0.99, 1.0, 0.44), 1.5, true)
 		draw_circle(Vector2(bx - br * 0.3, by - br * 0.3), br * 0.26, Color(1.0, 1.0, 1.0, 0.65))
 
 	# 3. Dramatic anime radial speed-lines backdrop during 8-Arm Super!

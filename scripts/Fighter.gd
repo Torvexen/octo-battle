@@ -596,7 +596,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		af_i -= 1
 
 	var codename: String = str(data.get("codename", ""))
-	if codename == "spark" and state in [State.JET_DASH, State.WALK, State.AIRBORNE, State.ATTACK_ACTIVE] and absf(velocity.x) > 260.0:
+	if (not _use_web_fast_render) and codename == "spark" and state in [State.JET_DASH, State.WALK, State.AIRBORNE, State.ATTACK_ACTIVE] and absf(velocity.x) > 260.0:
 		afterimage_timer -= dt
 		if afterimage_timer <= 0.0:
 			afterimage_timer = 0.045
@@ -3243,16 +3243,18 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 	canvas.draw_colored_polygon(contour_poly, Color(outline_col.r, outline_col.g, outline_col.b, out_a))
 	canvas.draw_colored_polygon(body_poly, body_col)
 
-	# 3-tone painterly shading: rear core shadow + warm bounce light + upper sunlit dome
-	var shadow_poly: PackedVector2Array = _build_sculpted_mantle(dome_off + Vector2(-f * 3.0 * s, 5.0 * s), rx * 0.93, ry * 0.88, style, f)
-	canvas.draw_colored_polygon(shadow_poly, Color(sh_col.r, sh_col.g, sh_col.b, 0.42 * alpha_mult))
+	# 3-tone painterly shading (Web fast path skips 2 extra full-mantle polygons while keeping specular & bounce highlight)
+	if not _use_web_fast_render:
+		var shadow_poly: PackedVector2Array = _build_sculpted_mantle(dome_off + Vector2(-f * 3.0 * s, 5.0 * s), rx * 0.93, ry * 0.88, style, f)
+		canvas.draw_colored_polygon(shadow_poly, Color(sh_col.r, sh_col.g, sh_col.b, 0.42 * alpha_mult))
 	var bounce_col: Color = hi_col.lerp(acc_col, 0.24)
 	_draw_ellipse(canvas, dome_off + Vector2(f * 5.0 * s, ry * 0.46), rx * 0.54, ry * 0.22, Color(bounce_col.r, bounce_col.g, bounce_col.b, 0.18 * alpha_mult))
-	var lit_poly: PackedVector2Array = _build_sculpted_mantle(dome_off + Vector2(f * 2.5 * s, -4.0 * s), rx * 0.84, ry * 0.78, style, f)
-	canvas.draw_colored_polygon(lit_poly, body_col)
+	if not _use_web_fast_render:
+		var lit_poly: PackedVector2Array = _build_sculpted_mantle(dome_off + Vector2(f * 2.5 * s, -4.0 * s), rx * 0.84, ry * 0.78, style, f)
+		canvas.draw_colored_polygon(lit_poly, body_col)
 
 	# Glossy wet anime rim & soft top-edge specular sheen
-	canvas.draw_arc(dome_off + Vector2(-f * 2.0 * s, -3.5 * s), minf(rx, ry) * 0.88, PI * 1.16, PI * 1.82, 18, Color(0.84, 0.99, 1.0, 0.46 * alpha_mult), 2.4 * s, true)
+	canvas.draw_arc(dome_off + Vector2(-f * 2.0 * s, -3.5 * s), minf(rx, ry) * 0.88, PI * 1.16, PI * 1.82, 12 if _use_web_fast_render else 18, Color(0.84, 0.99, 1.0, 0.46 * alpha_mult), 2.4 * s, not _use_web_fast_render)
 	_draw_ellipse(canvas, dome_off + Vector2(-f * 9.0 * s, -ry * 0.44), rx * 0.36, ry * 0.21, Color(hi_col.r, hi_col.g, hi_col.b, 0.56 * alpha_mult))
 	_draw_ellipse(canvas, dome_off + Vector2(-f * 13.5 * s, -ry * 0.55), rx * 0.12, ry * 0.08, Color(1.0, 1.0, 1.0, 0.82 * alpha_mult))
 
@@ -3685,7 +3687,7 @@ func _get_mantle_dims(style: String, s: float) -> Vector2:
 
 func _build_sculpted_mantle(center: Vector2, rx: float, ry: float, style: String, f: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()
-	var segs: int = 36
+	var segs: int = 18 if _use_web_fast_render else 36
 	pts.resize(segs)
 	for i in range(segs):
 		var a: float = float(i) * (TAU / float(segs))
@@ -3822,7 +3824,7 @@ func _expand_poly(pts: PackedVector2Array, center: Vector2, pad: float) -> Packe
 
 func _draw_ellipse(canvas: CanvasItem, center: Vector2, rx: float, ry: float, col: Color) -> void:
 	var pts := PackedVector2Array()
-	var segs: int = 24
+	var segs: int = 14 if _use_web_fast_render else 24
 	pts.resize(segs)
 	for i in range(segs):
 		var a: float = float(i) * (TAU / float(segs))

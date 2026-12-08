@@ -74,9 +74,12 @@ var train_trial_btn: Button
 var touch_controls: TouchControls
 var _suppress_focus_sfx: bool = false
 var _last_touch_layout: bool = false
+var _is_web: bool = false
+var _web_redraw_tick: int = 0
 
 
 func _ready() -> void:
+	_is_web = OS.has_feature("web")
 	# Liquid-Ink GLSL Shader Bars behind the HUD overlay canvas
 	_build_ink_shader_bars()
 
@@ -318,7 +321,12 @@ func _process(dt: float) -> void:
 		p2_hp_trail = lerpf(p2_hp_trail, r2, clampf(dt * 4.5, 0.0, 1.0)) if p2_hp_trail > r2 else r2
 		if ink_bar_p2.material is ShaderMaterial:
 			(ink_bar_p2.material as ShaderMaterial).set_shader_parameter("fill_ratio", clampf(p2.ink / Fighter.INK_MAX, 0.0, 1.0))
-	hud_canvas.queue_redraw()
+	if _is_web and banner_timer <= 0.0 and cutin_timer <= 0.0:
+		_web_redraw_tick = 1 - _web_redraw_tick
+		if _web_redraw_tick == 0:
+			hud_canvas.queue_redraw()
+	else:
+		hud_canvas.queue_redraw()
 
 
 func _refresh_move_lists() -> void:

@@ -51,6 +51,7 @@ var arcade_high_score: int = 0
 var ui_font: Font
 var ui_font_bold: Font
 var _tex_cache: Dictionary = {}
+var _text_line_cache: Dictionary = {}
 var _draw_sb: StyleBoxFlat = null
 
 # Mobile / Multi-Touch input state
@@ -482,6 +483,7 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	_draw_sb = null
 	_tex_cache.clear()
+	_text_line_cache.clear()
 
 
 func load_save() -> void:
@@ -696,8 +698,23 @@ func draw_ui_text(
 	modulate: Color,
 	dir_override: int = -1
 ) -> void:
+	if font == null or text == "":
+		return
 	var d: TextServer.Direction = (dir_override as TextServer.Direction) if dir_override >= 0 else text_dir()
-	canvas.draw_string(font, pos, text, alignment, width, font_size, modulate, TextServer.JUSTIFICATION_NONE, d)
+	var w_i: int = int(roundf(width))
+	var key: String = "%d|%d|%d|%d|%d|%s" % [font.get_instance_id(), font_size, int(d), int(alignment), w_i, text]
+	var tl: TextLine = _text_line_cache.get(key, null) as TextLine
+	if tl == null:
+		if _text_line_cache.size() >= 220:
+			_text_line_cache.clear()
+		tl = TextLine.new()
+		tl.direction = d
+		tl.alignment = alignment
+		tl.add_string(text, font, font_size)
+		if width > 0.0:
+			tl.width = width
+		_text_line_cache[key] = tl
+	tl.draw(canvas.get_canvas_item(), Vector2(pos.x, pos.y - tl.get_line_ascent()), modulate)
 
 
 func draw_ui_multiline(

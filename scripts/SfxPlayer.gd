@@ -102,7 +102,8 @@ func _make_music_player(node_name: String) -> AudioStreamPlayer:
 	p.name = node_name
 	p.bus = _music_bus_name
 	if _is_web:
-		p.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+		# Hardware browser WebAudio Sample prevents battle-frame CPU dips from stuttering BGM.
+		p.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
 	p.volume_db = -80.0
 	add_child(p)
 	return p
@@ -166,9 +167,11 @@ func _process(dt: float) -> void:
 	var out_fade_gain: float = cos(_xfade_t * PI * 0.5)
 
 	if bgm_player != null and bgm_player.playing:
-		var base_trim_db: float = -1.8 * _intensity_current
+		var base_trim_db: float = 0.0 if _is_web else (-1.8 * _intensity_current)
 		var gain: float = maxf(in_fade_gain * duck_gain, 0.0005)
-		bgm_player.volume_db = BASE_BGM_DB + muffle_db + base_trim_db + linear_to_db(gain)
+		var target_db: float = BASE_BGM_DB + muffle_db + base_trim_db + linear_to_db(gain)
+		if (not _is_web) or absf(target_db - bgm_player.volume_db) >= 0.4:
+			bgm_player.volume_db = target_db
 
 	if bgm_intense_player != null and bgm_intense_player.playing:
 		var int_gain: float = maxf(_intensity_current * 0.95 * in_fade_gain * duck_gain, 0.0005)
@@ -233,6 +236,22 @@ func play_bgm(track_name: String) -> void:
 	var base_st: AudioStream = _load_bgm_stream(str(info.get("base", "")))
 	if base_st == null:
 		return
+
+	if _is_web:
+		# Single clean hardware WebAudio track (no dual-layer stereo or crossfade overlap on Web).
+		for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
+			if p != null:
+				p.stop()
+		_xfade_t = 1.0
+		_fade_old_intensity = 0.0
+		_intensity_current = 0.0
+		bgm_player.stream = base_st
+		bgm_player.pitch_scale = 1.0
+		bgm_player.volume_db = BASE_BGM_DB + (-6.5 if _muffled_target else 0.0)
+		bgm_player.play(0.0)
+		bgm_intense_player.stream = null
+		return
+
 	var int_st: AudioStream = _load_bgm_stream(str(info.get("intense", "")))
 
 	# Swap active and fade decks so outgoing track fades out from its exact playback position!
@@ -292,9 +311,9 @@ func refresh_bgm_mute() -> void:
 			if base_st != null:
 				bgm_player.stream = base_st
 				bgm_player.pitch_scale = 1.0
-				bgm_player.volume_db = BASE_BGM_DB
+				bgm_player.volume_db = BASE_BGM_DB + (-6.5 if (_is_web and _muffled_target) else 0.0)
 				bgm_player.play(0.0)
-				if int_st != null and bgm_intense_player != null:
+				if (not _is_web) and int_st != null and bgm_intense_player != null:
 					bgm_intense_player.stream = int_st
 					bgm_intense_player.pitch_scale = 1.0
 					bgm_intense_player.volume_db = -80.0
