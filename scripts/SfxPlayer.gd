@@ -1,0 +1,460 @@
+extends Node
+## Studio-grade procedural SFX + adaptive stereo multi-layer soundtrack engine.
+
+const SAMPLE_RATE: int = 22050
+const BASE_BGM_DB: float = -9.5
+const BGM_TRACKS: Dictionary = {
+	"menu": {"base": "res://assets/music/menu_title.wav", "intense": ""},
+	"menu_title": {"base": "res://assets/music/menu_title.wav", "intense": ""},
+	"menu_select": {"base": "res://assets/music/menu_select.wav", "intense": ""},
+	"stage_0": {"base": "res://assets/music/stage_0_base.wav", "intense": "res://assets/music/stage_0_intense.wav"},
+	"stage_1": {"base": "res://assets/music/stage_1_base.wav", "intense": "res://assets/music/stage_1_intense.wav"},
+	"stage_2": {"base": "res://assets/music/stage_2_base.wav", "intense": "res://assets/music/stage_2_intense.wav"},
+	"boss": {"base": "res://assets/music/boss_base.wav", "intense": "res://assets/music/boss_intense.wav"},
+	"arcade_map": {"base": "res://assets/music/arcade_map.wav", "intense": ""},
+	"arcade_rival": {"base": "res://assets/music/arcade_rival_base.wav", "intense": "res://assets/music/arcade_rival_intense.wav"},
+	"arcade_ending": {"base": "res://assets/music/arcade_ending.wav", "intense": ""},
+	"bonus": {"base": "res://assets/music/bonus.wav", "intense": ""},
+	"victory": {"base": "res://assets/music/victory.wav", "intense": ""},
+}
+
+var _streams: Dictionary = {}
+var _bgm_streams: Dictionary = {}
+var _players: Array[AudioStreamPlayer] = []
+var _next_player: int = 0
+
+var bgm_player: AudioStreamPlayer
+var bgm_intense_player: AudioStreamPlayer
+var _fade_base_player: AudioStreamPlayer
+var _fade_intense_player: AudioStreamPlayer
+var _music_bus_name: StringName = &"Master"
+var _music_lpf: AudioEffectLowPassFilter = null
+
+var _current_bgm: String = ""
+var _climax_active: bool = false
+var _intensity_target: float = 0.0
+var _intensity_current: float = 0.0
+var _muffled_target: bool = false
+var _xfade_t: float = 1.0
+var _fade_old_intensity: float = 0.0
+var _duck_timer: float = 0.0
+var _web_audio_unlocked: bool = false
+
+
+func _input(event: InputEvent) -> void:
+	if _web_audio_unlocked or not OS.has_feature("web"):
+		return
+	var is_press: bool = false
+	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
+		is_press = true
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		is_press = true
+	elif event is InputEventKey and (event as InputEventKey).pressed:
+		is_press = true
+	if is_press:
+		_web_audio_unlocked = true
+		if GameState.music_enabled and _current_bgm != "" and bgm_player != null and not bgm_player.playing:
+			refresh_bgm_mute()
+
+
+func _ensure_music_bus() -> void:
+	var idx: int = AudioServer.get_bus_index("Music")
+	if idx == -1:
+		idx = AudioServer.bus_count
+		AudioServer.add_bus(idx)
+		AudioServer.set_bus_name(idx, "Music")
+		AudioServer.set_bus_send(idx, &"Master")
+	_music_bus_name = &"Music"
+	for e_i in range(AudioServer.get_bus_effect_count(idx)):
+		var eff: AudioEffect = AudioServer.get_bus_effect(idx, e_i)
+		if eff is AudioEffectLowPassFilter:
+			_music_lpf = eff as AudioEffectLowPassFilter
+			break
+	if _music_lpf == null:
+		_music_lpf = AudioEffectLowPassFilter.new()
+		_music_lpf.cutoff_hz = 20500.0
+		_music_lpf.resonance = 0.52
+		AudioServer.add_bus_effect(idx, _music_lpf, 0)
+
+
+func _make_music_player(node_name: String) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.name = node_name
+	p.bus = _music_bus_name
+	p.volume_db = -80.0
+	add_child(p)
+	return p
+
+
+func _ready() -> void:
+	_ensure_music_bus()
+	for i in range(10):
+		var p := AudioStreamPlayer.new()
+		p.volume_db = -6.0
+		add_child(p)
+		_players.append(p)
+	bgm_player = _make_music_player("BgmBase")
+	bgm_intense_player = _make_music_player("BgmIntense")
+	_fade_base_player = _make_music_player("BgmFadeBase")
+	_fade_intense_player = _make_music_player("BgmFadeIntense")
+	_generate_all_sfx()
+
+
+func _exit_tree() -> void:
+	stop_bgm()
+	_bgm_streams.clear()
+	_streams.clear()
+	_music_lpf = null
+
+
+func _process(dt: float) -> void:
+	if _duck_timer > 0.0:
+		_duck_timer = maxf(0.0, _duck_timer - dt)
+
+	# Smooth live underwater low-pass sweep for pause screens & dossier/guide modals
+	if _music_lpf != null:
+		var target_hz: float = 720.0 if _muffled_target else 20500.0
+		var log_cur: float = log(maxf(_music_lpf.cutoff_hz, 80.0))
+		var log_tgt: float = log(target_hz)
+		_music_lpf.cutoff_hz = exp(lerpf(log_cur, log_tgt, clampf(dt * 7.5, 0.0, 1.0)))
+
+	if not GameState.music_enabled or _current_bgm == "":
+		return
+
+	var eff_target: float = 1.0 if _climax_active else _intensity_target
+	var rate: float = (dt * 2.2) if eff_target >= _intensity_current else (dt * 0.9)
+	_intensity_current = move_toward(_intensity_current, eff_target, rate)
+
+	if _xfade_t < 1.0:
+		_xfade_t = minf(1.0, _xfade_t + dt / 0.45)
+
+	var duck_gain: float = 0.44 if _duck_timer > 0.0 else 1.0
+	var in_fade_gain: float = sin(_xfade_t * PI * 0.5)
+	var out_fade_gain: float = cos(_xfade_t * PI * 0.5)
+
+	if bgm_player != null and bgm_player.playing:
+		var base_trim_db: float = -1.8 * _intensity_current
+		var gain: float = maxf(in_fade_gain * duck_gain, 0.0005)
+		bgm_player.volume_db = BASE_BGM_DB + base_trim_db + linear_to_db(gain)
+
+	if bgm_intense_player != null and bgm_intense_player.playing:
+		var int_gain: float = maxf(_intensity_current * 0.95 * in_fade_gain * duck_gain, 0.0005)
+		bgm_intense_player.volume_db = BASE_BGM_DB + linear_to_db(int_gain)
+
+	if _fade_base_player != null and _fade_base_player.playing:
+		if _xfade_t >= 1.0:
+			_fade_base_player.stop()
+		else:
+			var ob_gain: float = maxf(out_fade_gain * duck_gain, 0.0005)
+			_fade_base_player.volume_db = BASE_BGM_DB - 1.8 * _fade_old_intensity + linear_to_db(ob_gain)
+
+	if _fade_intense_player != null and _fade_intense_player.playing:
+		if _xfade_t >= 1.0:
+			_fade_intense_player.stop()
+		else:
+			var oi_gain: float = maxf(_fade_old_intensity * 0.95 * out_fade_gain * duck_gain, 0.0005)
+			_fade_intense_player.volume_db = BASE_BGM_DB + linear_to_db(oi_gain)
+
+
+func _load_bgm_stream(res_path: String) -> AudioStream:
+	if res_path == "":
+		return null
+	if _bgm_streams.has(res_path):
+		return _bgm_streams[res_path]
+	if not ResourceLoader.exists(res_path):
+		return null
+	var st: AudioStream = load(res_path) as AudioStream
+	if st != null:
+		_bgm_streams[res_path] = st
+	return st
+
+
+func play_bgm(track_name: String) -> void:
+	var canonical: String = "menu_title" if track_name == "menu" else track_name
+	if _current_bgm == canonical and bgm_player != null and bgm_player.playing:
+		return
+
+	var info: Dictionary = BGM_TRACKS.get(canonical, {})
+	if info.is_empty():
+		stop_bgm()
+		return
+
+	_current_bgm = canonical
+	_climax_active = false
+	_intensity_target = 0.0
+
+	if not GameState.music_enabled:
+		if bgm_player != null:
+			bgm_player.stop()
+		if bgm_intense_player != null:
+			bgm_intense_player.stop()
+		if _fade_base_player != null:
+			_fade_base_player.stop()
+		if _fade_intense_player != null:
+			_fade_intense_player.stop()
+		return
+
+	var base_st: AudioStream = _load_bgm_stream(str(info.get("base", "")))
+	if base_st == null:
+		return
+	var int_st: AudioStream = _load_bgm_stream(str(info.get("intense", "")))
+
+	# Swap active and fade decks so outgoing track fades out from its exact playback position!
+	var had_old: bool = (bgm_player != null and bgm_player.playing)
+	if had_old:
+		if _fade_base_player != null:
+			_fade_base_player.stop()
+		if _fade_intense_player != null:
+			_fade_intense_player.stop()
+		var tmp_b: AudioStreamPlayer = _fade_base_player
+		_fade_base_player = bgm_player
+		bgm_player = tmp_b
+		var tmp_i: AudioStreamPlayer = _fade_intense_player
+		_fade_intense_player = bgm_intense_player
+		bgm_intense_player = tmp_i
+		_fade_old_intensity = _intensity_current
+		_xfade_t = 0.0
+	else:
+		_xfade_t = 1.0
+		_fade_old_intensity = 0.0
+
+	_intensity_current = 0.0
+	bgm_player.stream = base_st
+	bgm_player.pitch_scale = 1.0
+	bgm_player.volume_db = BASE_BGM_DB if _xfade_t >= 1.0 else -60.0
+	bgm_player.play(0.0)
+
+	if int_st != null:
+		bgm_intense_player.stream = int_st
+		bgm_intense_player.pitch_scale = 1.0
+		bgm_intense_player.volume_db = -80.0
+		bgm_intense_player.play(0.0)
+	else:
+		bgm_intense_player.stop()
+		bgm_intense_player.stream = null
+
+
+func stop_bgm() -> void:
+	_current_bgm = ""
+	_climax_active = false
+	_intensity_target = 0.0
+	_intensity_current = 0.0
+	_muffled_target = false
+	for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
+		if p != null:
+			p.stop()
+
+
+func refresh_bgm_mute() -> void:
+	if bgm_player == null:
+		return
+	if GameState.music_enabled:
+		if _current_bgm != "" and not bgm_player.playing:
+			var info: Dictionary = BGM_TRACKS.get(_current_bgm, {})
+			var base_st: AudioStream = _load_bgm_stream(str(info.get("base", "")))
+			var int_st: AudioStream = _load_bgm_stream(str(info.get("intense", "")))
+			if base_st != null:
+				bgm_player.stream = base_st
+				bgm_player.pitch_scale = 1.0
+				bgm_player.volume_db = BASE_BGM_DB
+				bgm_player.play(0.0)
+				if int_st != null and bgm_intense_player != null:
+					bgm_intense_player.stream = int_st
+					bgm_intense_player.pitch_scale = 1.0
+					bgm_intense_player.volume_db = -80.0
+					bgm_intense_player.play(0.0)
+	else:
+		for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
+			if p != null:
+				p.stop()
+
+
+func set_combat_intensity(target: float) -> void:
+	_intensity_target = clampf(target, 0.0, 1.0)
+
+
+func set_music_climax(active: bool) -> void:
+	_climax_active = active
+
+
+func set_music_muffled(muffled: bool) -> void:
+	_muffled_target = muffled
+
+
+func duck_music(dur: float = 0.55) -> void:
+	_duck_timer = maxf(_duck_timer, dur)
+
+
+func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
+	var pads: Array[int] = Input.get_connected_joypads()
+	if pads.is_empty():
+		return
+	var dev: int = -1
+	if player_idx == 0:
+		dev = pads[0]
+	elif GameState.game_mode == GameState.GameMode.VS_PLAYER and pads.size() > 1:
+		dev = pads[1]
+	if dev >= 0:
+		Input.start_joy_vibration(dev, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), clampf(dur, 0.05, 1.0))
+
+
+func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0) -> void:
+	if not GameState.sound_enabled:
+		return
+	if not _streams.has(sfx_name):
+		return
+	var p: AudioStreamPlayer = _players[_next_player]
+	_next_player = (_next_player + 1) % _players.size()
+	p.stream = _streams[sfx_name]
+	p.volume_db = vol_db
+	if pitch_override > 0.0:
+		p.pitch_scale = pitch_override
+	else:
+		p.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
+	p.play()
+
+
+func _generate_all_sfx() -> void:
+	_streams["ui_move"] = _make_tone(0.06, 520.0, 680.0, 0.35, false, 0.0)
+	_streams["ui_confirm"] = _make_chord(0.16, [440.0, 554.0, 659.0], 0.4)
+	_streams["whiff"] = _make_noise_sweep(0.10, 480.0, 180.0, 0.25)
+	_streams["light_hit"] = _make_impact(0.11, 260.0, 90.0, 0.55, 0.45)
+	_streams["heavy_hit"] = _make_impact(0.22, 160.0, 48.0, 0.85, 0.6)
+	_streams["block"] = _make_tone(0.09, 320.0, 140.0, 0.45, true, 0.2)
+	_streams["grapple"] = _make_suction_pop(0.18)
+	_streams["jet_dash"] = _make_noise_sweep(0.18, 220.0, 680.0, 0.38)
+	_streams["ink_splat"] = _make_impact(0.20, 210.0, 70.0, 0.5, 0.7)
+	_streams["bubble"] = _make_tone(0.14, 340.0, 780.0, 0.4, false, 0.05)
+	_streams["super_burst"] = _make_super_fanfare(0.45)
+	_streams["round_bell"] = _make_chord(0.45, [523.25, 659.25, 783.99, 1046.5], 0.45)
+	_streams["ko"] = _make_ko_blast(0.55)
+	_streams["parry"] = _make_chord(0.24, [880.0, 1174.66, 1567.98], 0.52)
+	_streams["clash"] = _make_impact(0.26, 420.0, 140.0, 0.78, 0.72)
+	_streams["wall_bounce"] = _make_impact(0.20, 130.0, 42.0, 0.72, 0.45)
+	_streams["burst"] = _make_super_fanfare(0.30)
+	_streams["rage"] = _make_tone(0.32, 180.0, 740.0, 0.52, true, 0.15)
+	_streams["taunt"] = _make_suction_pop(0.14)
+	_streams["trophy"] = _make_chord(0.36, [523.25, 659.25, 783.99, 1046.50, 1318.51], 0.50)
+	_streams["chest_hit"] = _make_impact(0.14, 310.0, 110.0, 0.65, 0.35)
+	_streams["chest_break"] = _make_chord(0.45, [587.33, 739.99, 880.0, 1174.66, 1479.98], 0.55)
+
+
+func _build_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
+	var bytes := PackedByteArray()
+	bytes.resize(samples.size() * 2)
+	for i in range(samples.size()):
+		var v: int = clampi(int(samples[i] * 32767.0), -32767, 32767)
+		bytes.encode_s16(i * 2, v)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.stereo = false
+	wav.data = bytes
+	return wav
+
+
+func _make_tone(dur: float, f0: float, f1: float, amp: float, square: bool, noise_mix: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var phase: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(n)
+		var freq: float = lerpf(f0, f1, t)
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var env: float = pow(1.0 - t, 1.5)
+		var wave: float = (1.0 if sin(phase) >= 0.0 else -1.0) if square else sin(phase)
+		if noise_mix > 0.0:
+			wave = lerpf(wave, randf_range(-1.0, 1.0), noise_mix)
+		buf[i] = wave * env * amp
+	return _build_wav(buf)
+
+
+func _make_chord(dur: float, freqs: Array, amp: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i in range(n):
+		var t: float = float(i) / float(n)
+		var env: float = minf(1.0, t * 25.0) * pow(1.0 - t, 1.6)
+		var s: float = 0.0
+		for f in freqs:
+			s += sin(TAU * float(f) * float(i) / float(SAMPLE_RATE))
+		buf[i] = (s / float(freqs.size())) * env * amp
+	return _build_wav(buf)
+
+
+func _make_impact(dur: float, f0: float, f1: float, amp: float, noise_amt: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var phase: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(n)
+		var freq: float = lerpf(f0, f1, pow(t, 0.5))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var env: float = pow(1.0 - t, 2.0)
+		var body: float = sin(phase)
+		var crack: float = randf_range(-1.0, 1.0) * pow(1.0 - t, 3.0) * noise_amt
+		buf[i] = clampf((body + crack) * env * amp, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_noise_sweep(dur: float, f0: float, f1: float, amp: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(n)
+		var cutoff: float = clampf(lerpf(f0, f1, t) / float(SAMPLE_RATE) * 4.0, 0.02, 0.9)
+		lp = lerpf(lp, randf_range(-1.0, 1.0), cutoff)
+		var env: float = sin(PI * t)
+		buf[i] = lp * env * amp
+	return _build_wav(buf)
+
+
+func _make_suction_pop(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var phase: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(n)
+		var freq: float = 160.0 + 620.0 * pow(t, 2.2)
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var env: float = sin(PI * t) * (1.0 - t * 0.4)
+		buf[i] = sin(phase) * env * 0.65
+	return _build_wav(buf)
+
+
+func _make_super_fanfare(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var phase1: float = 0.0
+	var phase2: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(n)
+		var f1: float = lerpf(220.0, 880.0, pow(t, 0.7))
+		var f2: float = f1 * 1.5
+		phase1 += TAU * f1 / float(SAMPLE_RATE)
+		phase2 += TAU * f2 / float(SAMPLE_RATE)
+		var env: float = minf(1.0, t * 15.0) * pow(1.0 - t, 0.9)
+		buf[i] = clampf((sin(phase1) * 0.5 + sin(phase2) * 0.35 + randf_range(-0.2, 0.2) * (1.0 - t)) * env * 0.65, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_ko_blast(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var phase: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(n)
+		var freq: float = lerpf(190.0, 38.0, pow(t, 0.6))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var env: float = pow(1.0 - t, 1.4)
+		var rumble: float = sin(phase) * 0.7 + randf_range(-0.5, 0.5) * pow(1.0 - t, 2.2)
+		buf[i] = clampf(rumble * env * 0.85, -1.0, 1.0)
+	return _build_wav(buf)

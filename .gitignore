@@ -1,0 +1,16 @@
+# Godot 4 cache & local editor artifacts
+.godot/
+*.translation
+export_credentials.cfg
+override.cfg
+.import/
+
+# Old manual local export folder (live GitHub Pages build lives in docs/)
+Expot-Web/
+
+# OS / temporary files
+*.tmp
+*.log
+_tmp_*
+.DS_Store
+Thumbs.db

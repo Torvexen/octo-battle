@@ -1,0 +1,1296 @@
+class_name ArmSystem
+extends RefCounted
+## High-polish anime cel-shaded 8-arm system with seamless mantle webbing,
+## world-space foot-planting walking IK, wave-propagated chain physics,
+## anti-clumping fan layout, and 3-phase airborne & projectile-cast poses.
+
+enum Role {
+	LOCOMOTION, # Gripping/walking on seafloor
+	IDLE,       # Free floating martial-arts guard/ready
+	ATTACK,     # Actively winding up or whipping in an attack
+	GUARD,      # Curled in front of head/body as tentacle shield
+	GRAPPLE,    # Latched onto opponent with suction cups
+}
+
+const ARM_COUNT: int = 8
+const POINTS_PER_ARM: int = 14
+
+# Arm state arrays (size 8)
+var roles: Array[int] = []
+var points: Array = [] # Array of PackedVector2Array (each length POINTS_PER_ARM)
+var tip_history: Array = [] # Array of Array[Vector2] (last 7 tip positions for anime slash smears)
+var mid_history: Array = [] # Array of Array[Vector2] (mid-arm points for filled smear ribbons)
+var walk_phase: float = 0.0
+var anim_time: float = 0.0
+
+# World-space IK foot-planting state (prevents foot sliding & syncs steps to terrain)
+var planted_world: Array[Vector2] = []
+var step_start_world: Array[Vector2] = []
+var step_target_world: Array[Vector2] = []
+var step_t: Array[float] = []
+var step_initialized: Array[bool] = []
+var prev_world_pos: Vector2 = Vector2.ZERO
+var has_prev_world: bool = false
+var step_dust_events: Array[Vector2] = []
+
+# Cached mantle transform for seamless webbing skirt rendering
+var cached_roots: Array[Vector2] = []
+var cached_mantle_pos: Vector2 = Vector2(0.0, -58.0)
+var cached_mantle_tilt: float = 0.0
+var cached_mantle_squash: Vector2 = Vector2.ONE
+
+# Allocation summary counts for HUD display
+var count_move: int = 4
+var count_free: int = 4
+var count_atk: int = 0
+var count_grd: int = 0
+var count_grp: int = 0
+
+# Recessed base attachment offsets tucked cleanly inside lower mantle (below eyes)
+const ATTACH_OFFSETS: Array[Vector2] = [
+	Vector2(-26.0, 17.0), # 0: back outer rear
+	Vector2(-10.0, 20.0), # 1: back inner rear
+	Vector2(10.0, 20.0),  # 2: back inner front
+	Vector2(26.0, 17.0),  # 3: back outer front
+	Vector2(-21.0, 19.0), # 4: front outer rear
+	Vector2(-7.0, 22.0),  # 5: front inner rear
+	Vector2(7.0, 22.0),   # 6: front inner front
+	Vector2(21.0, 19.0),  # 7: front outer front
+]
+
+# Natural left-to-right ground slot X offset per arm index so legs never cross under the belly
+const GROUND_SLOT_BY_ARM: Array[float] = [
+	-74.0, # 0: far rear
+	-34.0, # 1: inner rear
+	26.0,  # 2: inner front
+	66.0,  # 3: outer front
+	-52.0, # 4: outer-mid rear
+	-16.0, # 5: center rear
+	42.0,  # 6: mid front
+	80.0,  # 7: far front
+]
+
+
+func _init() -> void:
+	roles.resize(ARM_COUNT)
+	points.resize(ARM_COUNT)
+	tip_history.resize(ARM_COUNT)
+	mid_history.resize(ARM_COUNT)
+	planted_world.resize(ARM_COUNT)
+	step_start_world.resize(ARM_COUNT)
+	step_target_world.resize(ARM_COUNT)
+	step_t.resize(ARM_COUNT)
+	step_initialized.resize(ARM_COUNT)
+	cached_roots.resize(ARM_COUNT)
+	for i in range(ARM_COUNT):
+		roles[i] = Role.LOCOMOTION if i in [0, 4, 2, 6] else Role.IDLE
+		var arr := PackedVector2Array()
+		arr.resize(POINTS_PER_ARM)
+		for j in range(POINTS_PER_ARM):
+			arr[j] = Vector2(ATTACH_OFFSETS[i].x, -34.0 + float(j) * 3.0)
+		points[i] = arr
+		tip_history[i] = []
+		mid_history[i] = []
+		planted_world[i] = Vector2.ZERO
+		step_start_world[i] = Vector2.ZERO
+		step_target_world[i] = Vector2.ZERO
+		step_t[i] = 1.0
+		step_initialized[i] = false
+		cached_roots[i] = ATTACH_OFFSETS[i]
+
+
+func update_arms(
+	dt: float,
+	facing: int,
+	body_offset: Vector2,
+	vel: Vector2,
+	grounded: bool,
+	height_above_floor: float,
+	is_anchored: bool,
+	is_guarding: bool,
+	is_hit: bool,
+	is_ko: bool,
+	attack_info: Dictionary,
+	grapple_target_local: Vector2,
+	grapple_arms: int,
+	reach_mult: float,
+	body_scale: float,
+	hover_mode: bool = false,
+	is_taunting: bool = false,
+	style: String = "",
+	world_pos: Vector2 = Vector2.ZERO,
+	mantle_tilt: float = 0.0,
+	mantle_squash: Vector2 = Vector2.ONE,
+	is_dashing: bool = false,
+	dash_dir: int = 1
+) -> void:
+	anim_time += dt
+	step_dust_events.clear()
+
+	if grounded and absf(vel.x) > 12.0:
+		var walk_spd_mult: float = 1.28 if style in ["blue_ringed", "fire"] else (0.78 if style in ["titan", "earth"] else 1.0)
+		walk_phase += dt * clampf(absf(vel.x) * 0.032, 3.0, 14.0) * walk_spd_mult * signf(vel.x * float(facing))
+	else:
+		walk_phase += dt * (2.0 if style in ["fire", "blue_ringed"] else 1.4)
+
+	# Detect abrupt teleport/reset so world-space feet re-plant cleanly without snapping across screen
+	var world_delta := Vector2.ZERO
+	if has_prev_world:
+		var raw_d: Vector2 = world_pos - prev_world_pos
+		if raw_d.length() > 135.0:
+			for k in range(ARM_COUNT):
+				step_initialized[k] = false
+				step_t[k] = 1.0
+		else:
+			world_delta = raw_d
+	prev_world_pos = world_pos
+	has_prev_world = true
+
+	# 1. Allocate arm roles cleanly according to current fighter state
+	var atk_arms: int = int(attack_info.get("arms_used", 0))
+	var atk_phase: String = str(attack_info.get("phase", ""))
+	var atk_prog: float = float(attack_info.get("progress", 0.0))
+	var atk_tag: String = str(attack_info.get("tag", ""))
+	var atk_proj: String = str(attack_info.get("spawn_proj", ""))
+
+	var desired_ground: int = 0
+	if is_ko or is_dashing:
+		desired_ground = 0
+	elif not grounded:
+		desired_ground = 0
+	elif hover_mode and not is_anchored and not is_guarding:
+		desired_ground = 2 # Cloud hovers gracefully with 2 rear/front stabilizer arms
+	elif is_taunting:
+		desired_ground = 2
+	elif is_anchored or is_guarding:
+		desired_ground = 6 if is_anchored else 4
+	else:
+		desired_ground = 4
+
+	var combat_needed: int = maxi(atk_arms, grapple_arms)
+	if combat_needed > 0:
+		desired_ground = mini(desired_ground, ARM_COUNT - combat_needed)
+
+	var desired_guard: int = 0
+	if is_guarding and combat_needed == 0 and not is_ko:
+		desired_guard = ARM_COUNT - desired_ground
+
+	for i in range(ARM_COUNT):
+		roles[i] = Role.IDLE
+
+	# Alternating back/front left/right ground order avoids under-belly crossing and preserves fighting front arms (7, 3)!
+	var ground_order: Array[int] = [0, 6, 4, 2, 1, 5, 3, 7]
+	var combat_order: Array[int] = [7, 3, 6, 2, 5, 1, 4, 0]
+
+	var assigned_ground: int = 0
+	for idx in ground_order:
+		if assigned_ground >= desired_ground:
+			break
+		roles[idx] = Role.LOCOMOTION
+		assigned_ground += 1
+
+	var assigned_atk: int = 0
+	if atk_arms > 0:
+		for idx in combat_order:
+			if assigned_atk >= atk_arms:
+				break
+			roles[idx] = Role.ATTACK
+			assigned_atk += 1
+	elif grapple_arms > 0:
+		var assigned_grp: int = 0
+		for idx in combat_order:
+			if assigned_grp >= grapple_arms:
+				break
+			roles[idx] = Role.GRAPPLE
+			assigned_grp += 1
+	elif desired_guard > 0:
+		var assigned_grd: int = 0
+		for idx in combat_order:
+			if assigned_grd >= desired_guard:
+				break
+			if roles[idx] == Role.IDLE:
+				roles[idx] = Role.GUARD
+				assigned_grd += 1
+
+	count_move = 0
+	count_free = 0
+	count_atk = 0
+	count_grd = 0
+	count_grp = 0
+	for r in roles:
+		match r:
+			Role.LOCOMOTION: count_move += 1
+			Role.IDLE: count_free += 1
+			Role.ATTACK: count_atk += 1
+			Role.GUARD: count_grd += 1
+			Role.GRAPPLE: count_grp += 1
+
+	# 2. Compute mantle-synced root points & target curves for all 8 arms
+	var mantle_center := Vector2(0.0, -58.0 * body_scale) + body_offset
+	cached_mantle_pos = mantle_center
+	cached_mantle_tilt = mantle_tilt
+	cached_mantle_squash = mantle_squash
+	var f: float = float(facing)
+
+	# Pre-count currently stepping locomotion arms to keep an organic alternating gait (max 2 lifted at once)
+	var stepping_count: int = 0
+	for k in range(ARM_COUNT):
+		if roles[k] == Role.LOCOMOTION and step_t[k] < 1.0:
+			stepping_count += 1
+
+	var target_curves: Array = []
+	target_curves.resize(ARM_COUNT)
+
+	var ground_slot: int = 0
+	var atk_slot: int = 0
+	var idle_slot: int = 0
+	var guard_slot: int = 0
+	var grp_slot: int = 0
+
+	for i in range(ARM_COUNT):
+		var base_off: Vector2 = ATTACH_OFFSETS[i] * body_scale
+		base_off.x *= f
+		base_off *= mantle_squash
+		base_off = base_off.rotated(mantle_tilt)
+		var root: Vector2 = mantle_center + base_off
+		cached_roots[i] = root
+
+		var role: int = roles[i]
+		if role != Role.LOCOMOTION:
+			step_initialized[i] = false
+			step_t[i] = 1.0
+
+		var target_pts: PackedVector2Array
+		if is_ko:
+			target_pts = _curve_ko(root, i, f, height_above_floor, body_scale)
+		elif is_hit:
+			target_pts = _curve_hit(root, i, f, body_scale)
+		elif role == Role.LOCOMOTION:
+			if hover_mode and not is_anchored:
+				target_pts = _curve_hover_bell(root, ground_slot, f, vel, body_scale)
+			else:
+				var res_pair: Array = _step_and_curve_locomotion(
+					i, root, f, vel, is_anchored, height_above_floor, body_scale, style, world_pos, dt, stepping_count
+				)
+				target_pts = res_pair[0]
+				if bool(res_pair[1]):
+					stepping_count += 1
+			ground_slot += 1
+		elif role == Role.ATTACK:
+			target_pts = _curve_attack(root, atk_slot, maxi(count_atk, 1), f, atk_tag, atk_phase, atk_prog, reach_mult, body_scale, style, atk_proj)
+			atk_slot += 1
+		elif role == Role.GRAPPLE:
+			target_pts = _curve_grapple(root, grp_slot, maxi(count_grp, 1), grapple_target_local, body_scale)
+			grp_slot += 1
+		elif role == Role.GUARD:
+			target_pts = _curve_guard(root, guard_slot, maxi(count_grd, 1), f, body_scale)
+			guard_slot += 1
+		elif is_taunting:
+			target_pts = _curve_taunt(root, idle_slot, maxi(count_free, 1), f, body_scale)
+			idle_slot += 1
+		else:
+			target_pts = _curve_idle(root, idle_slot, maxi(count_free, 1), f, grounded, height_above_floor, vel, body_scale, style, is_dashing, dash_dir)
+			idle_slot += 1
+
+		target_curves[i] = target_pts
+
+	# 3. Anti-clumping separation pass on IDLE arms so free tentacles keep distinct readable silhouettes
+	var idle_indices: Array[int] = []
+	for i in range(ARM_COUNT):
+		if roles[i] == Role.IDLE and not is_hit and not is_ko and not is_taunting:
+			idle_indices.append(i)
+	var min_sep: float = 28.0 * body_scale
+	for a_idx in range(idle_indices.size()):
+		for b_idx in range(a_idx + 1, idle_indices.size()):
+			var ia: int = idle_indices[a_idx]
+			var ib: int = idle_indices[b_idx]
+			var pa: PackedVector2Array = target_curves[ia]
+			var pb: PackedVector2Array = target_curves[ib]
+			var ta: Vector2 = pa[POINTS_PER_ARM - 1]
+			var tb: Vector2 = pb[POINTS_PER_ARM - 1]
+			var diff: Vector2 = ta - tb
+			var dist: float = diff.length()
+			if dist < min_sep:
+				var push_dir: Vector2 = (diff / dist) if dist > 0.01 else Vector2(0.0, -1.0 if ia < ib else 1.0)
+				var push: Vector2 = push_dir * ((min_sep - dist) * 0.52)
+				pa = _nudge_curve_tip(pa, push)
+				pb = _nudge_curve_tip(pb, -push)
+				target_curves[ia] = pa
+				target_curves[ib] = pb
+
+	# 4. Wave-propagated chain follow-through + soft segment-length preservation
+	for i in range(ARM_COUNT):
+		var role: int = roles[i]
+		var target_pts: PackedVector2Array = target_curves[i]
+		var cur: PackedVector2Array = points[i]
+
+		# Slash smear history
+		var hist: Array = tip_history[i]
+		var m_hist: Array = mid_history[i]
+		if role == Role.ATTACK and atk_phase == "active":
+			hist.push_front(cur[POINTS_PER_ARM - 1])
+			m_hist.push_front(cur[int(POINTS_PER_ARM * 0.55)])
+			if hist.size() > 7:
+				hist.pop_back()
+			if m_hist.size() > 7:
+				m_hist.pop_back()
+		else:
+			hist.clear()
+			m_hist.clear()
+
+		# Compute total curve length for biological non-stretchy segment constraints
+		var target_len: float = 0.0
+		for j in range(POINTS_PER_ARM - 1):
+			target_len += target_pts[j].distance_to(target_pts[j + 1])
+		var seg_len: float = maxf(4.2 * body_scale, target_len / float(POINTS_PER_ARM - 1))
+
+		cur[0] = target_pts[0]
+		var is_free_wave: bool = (role == Role.IDLE or (role == Role.LOCOMOTION and hover_mode and not is_anchored)) and not is_ko
+
+		for j in range(1, POINTS_PER_ARM):
+			var t_seg: float = float(j) / float(POINTS_PER_ARM - 1)
+			# Underwater drag lag opposite fighter velocity (except planted tips!)
+			var drag_fac: float = 0.0
+			if role == Role.LOCOMOTION and not hover_mode:
+				drag_fac = 0.10 * sin(t_seg * PI)
+			elif not grounded or is_dashing:
+				drag_fac = 0.34 * t_seg
+			elif role == Role.IDLE:
+				drag_fac = 0.14 * t_seg
+			cur[j] -= world_delta * drag_fac
+
+			var stiff_j: float = 18.0
+			if is_hit or is_ko:
+				stiff_j = 26.0 - t_seg * 6.0
+			elif role == Role.LOCOMOTION:
+				if j == POINTS_PER_ARM - 1:
+					stiff_j = 38.0
+				else:
+					stiff_j = lerpf(28.0, 22.0, sin(t_seg * PI))
+			elif role == Role.ATTACK or role == Role.GRAPPLE:
+				if atk_phase == "startup":
+					stiff_j = lerpf(26.0, 14.0, t_seg)
+				elif atk_phase == "active":
+					stiff_j = lerpf(36.0, 28.0, t_seg)
+				else:
+					stiff_j = lerpf(21.0, 12.0, t_seg)
+			else:
+				# Root reacts fast, tip trails smoothly like a real octopus arm in water
+				stiff_j = lerpf(23.0, 11.5, pow(t_seg, 0.85))
+
+			var alpha: float = clampf(dt * stiff_j, 0.12, 0.94)
+			var goal_pt: Vector2 = target_pts[j]
+			if is_free_wave and j >= 2:
+				var tang: Vector2 = (target_pts[j] - target_pts[j - 1])
+				if tang.length_squared() > 0.01:
+					tang = tang.normalized()
+					var norm_v := Vector2(-tang.y, tang.x)
+					var wave_amp: float = (2.8 if not grounded else 2.2) * body_scale * t_seg
+					goal_pt += norm_v * sin(anim_time * 4.8 - t_seg * 5.2 + float(i) * 1.45) * wave_amp
+
+			cur[j] = cur[j].lerp(goal_pt, alpha)
+
+		# Soft distance constraints preserve arm volume without rubber-banding
+		var planted_tip: Vector2 = target_pts[POINTS_PER_ARM - 1]
+		var pin_foot: bool = (role == Role.LOCOMOTION and not hover_mode and not is_hit and not is_ko)
+		for _pass_idx in range(2):
+			cur[0] = target_pts[0]
+			for j in range(1, POINTS_PER_ARM):
+				var seg_v: Vector2 = cur[j] - cur[j - 1]
+				var d: float = seg_v.length()
+				if d > 0.001:
+					var clamped_d: float = clampf(d, seg_len * 0.84, seg_len * 1.16)
+					cur[j] = cur[j].lerp(cur[j - 1] + (seg_v / d) * clamped_d, 0.65)
+			if pin_foot:
+				cur[POINTS_PER_ARM - 1] = planted_tip
+				for j in range(POINTS_PER_ARM - 2, 0, -1):
+					var seg_b: Vector2 = cur[j] - cur[j + 1]
+					var db: float = seg_b.length()
+					if db > 0.001:
+						var clamped_db: float = clampf(db, seg_len * 0.84, seg_len * 1.16)
+						cur[j] = cur[j].lerp(cur[j + 1] + (seg_b / db) * clamped_db, 0.55)
+				cur[0] = target_pts[0]
+
+		points[i] = cur
+
+
+func _nudge_curve_tip(pts: PackedVector2Array, delta: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(POINTS_PER_ARM)
+	for j in range(POINTS_PER_ARM):
+		var t: float = float(j) / float(POINTS_PER_ARM - 1)
+		out[j] = pts[j] + delta * (t * t)
+	return out
+
+
+func _build_bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2) -> PackedVector2Array:
+	var arr := PackedVector2Array()
+	arr.resize(POINTS_PER_ARM)
+	for j in range(POINTS_PER_ARM):
+		var t: float = float(j) / float(POINTS_PER_ARM - 1)
+		var omt: float = 1.0 - t
+		arr[j] = (
+			p0 * (omt * omt * omt)
+			+ p1 * (3.0 * omt * omt * t)
+			+ p2 * (3.0 * omt * t * t)
+			+ p3 * (t * t * t)
+		)
+	return arr
+
+
+func _step_and_curve_locomotion(
+	arm_idx: int,
+	root: Vector2,
+	f: float,
+	vel: Vector2,
+	anchored: bool,
+	height_above_floor: float,
+	s: float,
+	style: String,
+	world_pos: Vector2,
+	dt: float,
+	stepping_count: int
+) -> Array:
+	var stance_w: float = 1.16 if style in ["titan", "earth"] else (0.94 if style in ["blue_ringed", "mimic"] else 1.0)
+	var slot_x: float = GROUND_SLOT_BY_ARM[arm_idx] * stance_w * s * f
+	if anchored:
+		slot_x *= 1.24
+
+	var floor_world_y: float = world_pos.y + height_above_floor
+	var lead_x: float = clampf(vel.x * 0.14, -32.0 * s, 32.0 * s)
+	var ideal_world_x: float = world_pos.x + slot_x + lead_x
+	var started_new_step: bool = false
+
+	if anchored or not step_initialized[arm_idx]:
+		planted_world[arm_idx] = Vector2(world_pos.x + slot_x, floor_world_y)
+		step_start_world[arm_idx] = planted_world[arm_idx]
+		step_target_world[arm_idx] = planted_world[arm_idx]
+		step_t[arm_idx] = 1.0
+		step_initialized[arm_idx] = true
+	else:
+		# Prevent unrealistic over-stretching if fighter is launched horizontally before losing ground
+		planted_world[arm_idx].x = clampf(planted_world[arm_idx].x, world_pos.x - 135.0 * s, world_pos.x + 135.0 * s)
+		planted_world[arm_idx].y = floor_world_y
+
+		var is_moving: bool = absf(vel.x) > 14.0
+		var step_thresh: float = (26.0 if style in ["blue_ringed", "fire"] else 33.0) * s if is_moving else (44.0 * s)
+		if step_t[arm_idx] >= 1.0 and stepping_count < 2 and absf(planted_world[arm_idx].x - ideal_world_x) > step_thresh:
+			var next_lead: float = clampf(vel.x * 0.20, -40.0 * s, 40.0 * s)
+			step_start_world[arm_idx] = planted_world[arm_idx]
+			step_target_world[arm_idx] = Vector2(world_pos.x + slot_x + next_lead, floor_world_y)
+			step_t[arm_idx] = 0.0
+			started_new_step = true
+
+	var foot_world: Vector2 = Vector2(planted_world[arm_idx].x, floor_world_y)
+	if step_t[arm_idx] < 1.0:
+		var spd_mult: float = 1.24 if style in ["blue_ringed", "fire"] else (0.85 if style in ["titan", "earth"] else 1.0)
+		var step_rate: float = clampf(absf(vel.x) * 0.022, 5.4, 10.5) * spd_mult
+		step_t[arm_idx] = minf(1.0, step_t[arm_idx] + dt * step_rate)
+		var t_raw: float = step_t[arm_idx]
+		var t_smooth: float = t_raw * t_raw * (3.0 - 2.0 * t_raw)
+		var lift_amp: float = (26.0 if style in ["titan", "earth"] else (15.0 if style in ["water", "mimic"] else 21.0)) * s
+		foot_world = Vector2(
+			lerpf(step_start_world[arm_idx].x, step_target_world[arm_idx].x, t_smooth),
+			floor_world_y - sin(t_raw * PI) * lift_amp
+		)
+		if step_t[arm_idx] >= 1.0:
+			planted_world[arm_idx] = Vector2(step_target_world[arm_idx].x, floor_world_y)
+			foot_world = planted_world[arm_idx]
+			step_dust_events.append(foot_world)
+
+	var tip: Vector2 = foot_world - world_pos
+	var lift_cur: float = maxf(0.0, floor_world_y - foot_world.y)
+	var out_dir: float = signf(tip.x - root.x)
+	if out_dir == 0.0:
+		out_dir = signf(slot_x)
+	var arch_y: float = 18.0 * s if style in ["water", "mimic"] else 13.0 * s
+	var mid1 := root + Vector2(out_dir * 18.0 * s + (tip.x - root.x) * 0.28, arch_y)
+	var mid2 := tip + Vector2(-out_dir * 22.0 * s, (-25.0 if style in ["titan", "earth"] else -19.0) * s - lift_cur * 0.45)
+	return [_build_bezier(root, mid1, mid2, tip), started_new_step]
+
+
+func _curve_hover_bell(root: Vector2, slot: int, f: float, vel: Vector2, s: float) -> PackedVector2Array:
+	var side: float = -1.0 if slot % 2 == 0 else 1.0
+	var drift: float = clampf(-vel.x * 0.08, -28.0 * s, 28.0 * s)
+	var wave: float = sin(anim_time * 4.4 + float(slot) * 1.9) * 11.0 * s
+	var tip := root + Vector2(side * (40.0 + float(slot) * 14.0) * s * f + drift + wave, 44.0 * s + cos(anim_time * 3.2 + float(slot)) * 7.0 * s)
+	var mid1 := root + Vector2(side * 22.0 * s * f, 18.0 * s)
+	var mid2 := tip + Vector2(wave * 0.5, -16.0 * s)
+	return _build_bezier(root, mid1, mid2, tip)
+
+
+func _curve_idle(
+	root: Vector2,
+	slot: int,
+	total: int,
+	f: float,
+	grounded: bool,
+	height_above_floor: float,
+	vel: Vector2,
+	s: float,
+	style: String = "",
+	is_dashing: bool = false,
+	dash_dir: int = 1
+) -> PackedVector2Array:
+	var wave: float = sin(anim_time * 3.8 + float(slot) * 1.55)
+	var wave2: float = cos(anim_time * 2.9 + float(slot) * 1.15)
+	var ratio: float = (float(slot) / float(maxi(total - 1, 1))) - 0.5
+
+	# Jet Dash: streamlined hydro-torpedo trail behind dash vector
+	if is_dashing:
+		var back_d: float = -float(dash_dir)
+		var fan_y: float = ratio * 64.0 * s + sin(anim_time * 26.0 + float(slot) * 1.2) * 8.0 * s
+		var tip_d := root + Vector2(back_d * (86.0 - absf(ratio) * 20.0) * s, fan_y)
+		var p1_d := root + Vector2(back_d * 28.0 * s, fan_y * 0.35)
+		var p2_d := root + Vector2(back_d * 60.0 * s, fan_y * 0.9 - wave * 5.0 * s)
+		return _build_bezier(root, p1_d, p2_d, tip_d)
+
+	# Airborne 3-phase biomechanics: Jump Jet Rise -> Umbrella Apex -> Landing Brace Fall
+	if not grounded:
+		if vel.y < -95.0:
+			# Rising: streamlined trailing jet cone opposite climb direction
+			var drag_dir: Vector2 = (-vel).normalized() if vel.length_squared() > 25.0 else Vector2.DOWN
+			var perp := Vector2(-drag_dir.y, drag_dir.x)
+			var cone_off: float = ratio * 76.0 * s
+			var reach_d: float = (76.0 - absf(ratio) * 16.0) * s
+			var tip_r := root + drag_dir * reach_d + perp * (cone_off + wave * 6.0 * s)
+			var p1_r := root + drag_dir * (26.0 * s) + perp * (cone_off * 0.35)
+			var p2_r := root + drag_dir * (54.0 * s) + perp * (cone_off * 0.85 - wave * 4.0 * s)
+			return _build_bezier(root, p1_r, p2_r, tip_r)
+		elif absf(vel.y) <= 95.0:
+			# Apex: graceful wide octopus parachute/bloom across bottom hemisphere
+			var bloom_ang: float = PI * 0.5 + ratio * (PI * 1.48)
+			var bloom_r: float = 68.0 * s
+			var tip_a := root + Vector2(cos(bloom_ang) * bloom_r, sin(bloom_ang) * bloom_r * 0.72 + wave2 * 6.0 * s)
+			var p1_a := root + Vector2(cos(bloom_ang) * 24.0 * s, 18.0 * s)
+			var p2_a := tip_a + Vector2(-cos(bloom_ang) * 16.0 * s, -16.0 * s)
+			return _build_bezier(root, p1_a, p2_a, tip_a)
+		else:
+			# Falling: lower half reach down toward floor to absorb landing, outer half flare up with water drag
+			var reach_down: bool = (slot >= total / 2 - 1 and slot <= total / 2 + 2)
+			if reach_down:
+				var span_x: float = ratio * 108.0 * s - clampf(vel.x * 0.06, -18.0, 18.0) * s
+				var reach_y: float = minf(height_above_floor * 0.85, 68.0 * s)
+				var tip_f := root + Vector2(span_x, reach_y + wave * 5.0 * s)
+				var p1_f := root + Vector2(span_x * 0.35, 18.0 * s)
+				var p2_f := tip_f + Vector2(-signf(span_x) * 10.0 * s, -18.0 * s)
+				return _build_bezier(root, p1_f, p2_f, tip_f)
+			else:
+				var flare_x: float = signf(ratio if absf(ratio) > 0.05 else (-1.0 if slot % 2 == 0 else 1.0)) * (56.0 + absf(ratio) * 26.0) * s - vel.x * 0.05
+				var tip_u := root + Vector2(flare_x, -26.0 * s + absf(ratio) * 18.0 * s + wave2 * 6.0 * s)
+				var p1_u := root + Vector2(flare_x * 0.4, 8.0 * s)
+				var p2_u := tip_u + Vector2(-signf(flare_x) * 14.0 * s, 14.0 * s)
+				return _build_bezier(root, p1_u, p2_u, tip_u)
+
+	# Grounded free arms: spread across 4 clearly separated spatial quadrants (no overlapping tips!)
+	var idx4: int = slot % 4
+	var tier: float = float(slot / 4)
+	match style:
+		"titan":
+			# Sumo/brawler twin coiled guards framing face + braced rear counterbalance
+			var targets_t: Array[Vector2] = [
+				Vector2(-f * 52.0 * s, -6.0 * s + wave * 5.0 * s),
+				Vector2(-f * 36.0 * s, -32.0 * s + wave2 * 5.0 * s),
+				Vector2(f * 64.0 * s, -8.0 * s + wave * 5.0 * s),
+				Vector2(f * 56.0 * s, -38.0 * s + wave2 * 5.0 * s),
+			]
+			var off_t: Vector2 = targets_t[idx4] + Vector2(tier * f * 12.0 * s, tier * 10.0 * s)
+			var tip_t := root + off_t
+			return _build_bezier(root, root + Vector2(off_t.x * 0.48, 18.0 * s), tip_t + Vector2(signf(off_t.x) * 14.0 * s, 12.0 * s), tip_t)
+		"blue_ringed":
+			# Low crouched electric dagger fan with crisp micro-tremor
+			var vib: float = sin(anim_time * 16.0 + float(slot) * 2.1) * 4.0 * s
+			var targets_b: Array[Vector2] = [
+				Vector2(-f * 64.0 * s, -14.0 * s + vib),
+				Vector2(-f * 46.0 * s, 10.0 * s - vib),
+				Vector2(f * 70.0 * s, 8.0 * s + vib),
+				Vector2(f * 60.0 * s, -20.0 * s - vib),
+			]
+			var off_b: Vector2 = targets_b[idx4] + Vector2(tier * f * 10.0 * s, 0.0)
+			var tip_b := root + off_b
+			return _build_bezier(root, root + Vector2(off_b.x * 0.45, 16.0 * s), tip_b + Vector2(-signf(off_b.x) * 14.0 * s, -8.0 * s + vib), tip_b)
+		"mimic":
+			# Sleek asymmetric shinobi S-curves fanning rear and front
+			var targets_m: Array[Vector2] = [
+				Vector2(-f * 66.0 * s, -26.0 * s + wave * 6.0 * s),
+				Vector2(-f * 52.0 * s, 12.0 * s + wave2 * 6.0 * s),
+				Vector2(f * 48.0 * s, -32.0 * s + wave * 6.0 * s),
+				Vector2(f * 60.0 * s, 2.0 * s + wave2 * 6.0 * s),
+			]
+			var off_m: Vector2 = targets_m[idx4]
+			var tip_m := root + off_m
+			return _build_bezier(root, root + Vector2(off_m.x * 0.3, -12.0 * s), tip_m + Vector2(signf(off_m.x) * 16.0 * s, 18.0 * s), tip_m)
+		"dumbo":
+			# Graceful spaced bell-drape fan underneath
+			var spread_d: float = ratio * 96.0 * s
+			var w_d: float = sin(anim_time * 4.2 + float(slot) * 1.4) * 8.0 * s
+			var tip_du := root + Vector2(spread_d + w_d, (28.0 + absf(ratio) * 18.0) * s + wave2 * 4.0 * s)
+			return _build_bezier(root, root + Vector2(spread_d * 0.45, 16.0 * s), tip_du + Vector2(-w_d * 0.6, -14.0 * s), tip_du)
+		"air":
+			# Aerodynamic swept-back wind ribbons at distinct altitudes
+			var drift_a: float = clampf(-vel.x * 0.08, -26.0, 26.0) * s
+			var fan_h: Array[float] = [-38.0, -14.0, 10.0, -26.0]
+			var fan_len: Array[float] = [68.0, 80.0, 62.0, 50.0]
+			var stream_y: float = fan_h[idx4] * s + sin(anim_time * 6.4 + float(slot) * 1.5) * 9.0 * s
+			var bx_a: float = (-f if idx4 < 3 else f * 0.55) * fan_len[idx4] * s + drift_a
+			var tip_air := root + Vector2(bx_a, stream_y)
+			return _build_bezier(root, root + Vector2(bx_a * 0.35, 12.0 * s), root + Vector2(bx_a * 0.72, stream_y - 16.0 * s), tip_air)
+		"earth":
+			# Heavy Fortress Bastion: angled shield slabs framing body clearly
+			var targets_e: Array[Vector2] = [
+				Vector2(-f * 54.0 * s, 8.0 * s + wave * 3.0 * s),
+				Vector2(-f * 44.0 * s, -26.0 * s - wave * 3.0 * s),
+				Vector2(f * 62.0 * s, -26.0 * s + wave2 * 3.0 * s),
+				Vector2(f * 54.0 * s, 6.0 * s - wave2 * 3.0 * s),
+			]
+			var off_e: Vector2 = targets_e[idx4]
+			var tip_e := root + off_e
+			return _build_bezier(root, root + Vector2(off_e.x * 0.48, 20.0 * s), tip_e + Vector2(f * 12.0 * s, -14.0 * s if idx4 % 2 == 0 else 14.0 * s), tip_e)
+		"fire":
+			# Flame-Boxer bouncing guard: 2 staggered front fists + 2 trailing flame tails
+			var jab_bob: float = sin(anim_time * 9.5 + float(slot) * 1.8) * 8.0 * s
+			var targets_f: Array[Vector2] = [
+				Vector2(-f * 58.0 * s, -16.0 * s - jab_bob * 0.6),
+				Vector2(-f * 44.0 * s, 10.0 * s + jab_bob * 0.5),
+				Vector2(f * 66.0 * s, -10.0 * s + jab_bob),
+				Vector2(f * 56.0 * s, -38.0 * s - jab_bob * 0.7),
+			]
+			var off_f: Vector2 = targets_f[idx4]
+			var tip_f := root + off_f
+			return _build_bezier(root, root + Vector2(off_f.x * 0.50, 18.0 * s), tip_f + Vector2(signf(off_f.x) * 14.0 * s, 14.0 * s if idx4 >= 2 else -14.0 * s), tip_f)
+		"water":
+			# Flowing Wushu continuous figure-8 curves spread cleanly around face
+			var phase8: float = anim_time * 3.6 + float(slot) * 1.65
+			var fig_x: float = cos(phase8) * 14.0 * s
+			var fig_y: float = sin(phase8 * 2.0) * 11.0 * s
+			var targets_w: Array[Vector2] = [
+				Vector2(-f * 58.0 * s, -20.0 * s),
+				Vector2(-f * 46.0 * s, 12.0 * s),
+				Vector2(f * 64.0 * s, 6.0 * s),
+				Vector2(f * 54.0 * s, -24.0 * s),
+			]
+			var off_w: Vector2 = targets_w[idx4] + Vector2(fig_x, fig_y)
+			var tip_w := root + off_w
+			return _build_bezier(root, root + Vector2(off_w.x * 0.45, 18.0 * s), tip_w + Vector2(-signf(off_w.x) * 14.0 * s, -18.0 * s), tip_w)
+
+	var gen_ang: float = ratio * PI * 1.15
+	var gen_tip := root + Vector2(sin(gen_ang) * 58.0 * s * f + wave * 7.0, -cos(gen_ang) * 28.0 * s + wave2 * 6.0)
+	return _build_bezier(root, root + Vector2((gen_tip.x - root.x) * 0.4, 14.0 * s), gen_tip + Vector2(-f * 10.0 * s, -18.0 * s), gen_tip)
+
+
+func _curve_taunt(root: Vector2, slot: int, total: int, f: float, s: float) -> PackedVector2Array:
+	var spread: float = (float(slot) - float(maxi(total - 1, 1)) * 0.5) * 24.0 * s
+	var dance: float = sin(anim_time * 16.0 + float(slot) * 0.9) * 26.0 * s
+	var tip := root + Vector2(f * 36.0 * s + spread * 0.7, (-78.0 + dance) * s)
+	var p1 := root + Vector2(spread * 0.4, -28.0 * s)
+	var p2 := tip + Vector2(-dance * 0.5, 20.0 * s)
+	return _build_bezier(root, p1, p2, tip)
+
+
+func _curve_guard(root: Vector2, slot: int, total: int, f: float, s: float) -> PackedVector2Array:
+	var ratio: float = float(slot) / float(maxi(total - 1, 1)) - 0.5
+	var shield_x: float = f * 44.0 * s
+	var shield_y: float = root.y - 20.0 * s + ratio * 52.0 * s
+	var p1 := root + Vector2(f * 26.0 * s, 10.0 * s)
+	var p2 := Vector2(shield_x + f * 14.0 * s, shield_y + 12.0 * s)
+	var tip := Vector2(shield_x - f * 6.0 * s, shield_y - 16.0 * s)
+	return _build_bezier(root, p1, p2, tip)
+
+
+func _curve_grapple(root: Vector2, slot: int, total: int, target_local: Vector2, s: float) -> PackedVector2Array:
+	var spread: float = (float(slot) - float(total - 1) * 0.5) * 26.0 * s
+	var wrap_angle: float = anim_time * 9.0 + float(slot) * 2.1
+	var tip := target_local + Vector2(cos(wrap_angle) * 24.0 * s, spread + sin(wrap_angle) * 16.0 * s)
+	var mid := root.lerp(target_local, 0.5) + Vector2(0.0, spread * 0.65)
+	return _build_bezier(root, mid, target_local + Vector2(0.0, spread * 0.9), tip)
+
+
+func _curve_hit(root: Vector2, idx: int, f: float, s: float) -> PackedVector2Array:
+	var a: float = -2.2 + float(idx) * 0.55 + sin(anim_time * 22.0 + float(idx)) * 0.35
+	var dir := Vector2(cos(a) * -f, sin(a))
+	var tip := root + dir * 72.0 * s
+	var p1 := root + dir * 28.0 * s + Vector2(0.0, -16.0)
+	var p2 := root + dir * 56.0 * s + Vector2(0.0, 14.0)
+	return _build_bezier(root, p1, p2, tip)
+
+
+func _curve_ko(root: Vector2, idx: int, f: float, height_above_floor: float, s: float) -> PackedVector2Array:
+	var side: float = -1.0 if idx < 4 else 1.0
+	var spread: float = (float(idx % 4) + 0.6) * 26.0 * s * side * f
+	var tip := Vector2(root.x + spread, height_above_floor - 4.0)
+	var p1 := root + Vector2(spread * 0.35, 16.0 * s)
+	var p2 := Vector2(root.x + spread * 0.75, height_above_floor - 10.0)
+	return _build_bezier(root, p1, p2, tip)
+
+
+func _curve_attack(
+	root: Vector2,
+	slot: int,
+	total: int,
+	f: float,
+	tag: String,
+	phase: String,
+	prog: float,
+	reach: float,
+	s: float,
+	style: String = "",
+	proj_kind: String = ""
+) -> PackedVector2Array:
+	var r: float = reach * s
+	var spread: float = (float(slot) - float(total - 1) * 0.5)
+
+	if phase == "startup":
+		var coil: float = sin(prog * PI * 0.5)
+		if proj_kind in ["boulder", "earth_spire"]:
+			# Reach down to scoop rock out of the seafloor!
+			var tip_ec := root + Vector2(f * (34.0 + spread * 14.0) * r, (30.0 * coil) * s)
+			return _build_bezier(root, root + Vector2(f * 26.0 * r, 24.0 * s), tip_ec + Vector2(-f * 12.0 * s, -16.0 * s), tip_ec)
+		var back := Vector2(-f * (40.0 + absf(spread) * 10.0) * r * coil, (-28.0 + spread * 16.0) * s)
+		var tip := root + back
+		var p1 := root + Vector2(-f * 18.0 * r, 14.0 * s)
+		var p2 := tip + Vector2(f * 16.0 * s, -24.0 * s)
+		return _build_bezier(root, p1, p2, tip)
+
+	var ext: float = 1.0 if phase == "active" else (1.0 - prog * 0.72)
+
+	match tag:
+		"light", "air_light":
+			if style == "fire":
+				var f_ang: float = 0.25 - prog * 0.95 + spread * 0.15
+				var f_len: float = 118.0 * r * ext
+				var tip := root + Vector2(cos(f_ang) * f_len * f, sin(f_ang) * f_len - 10.0 * s)
+				return _build_bezier(root, root + Vector2(f * 32.0 * r, 18.0 * s), root + Vector2(f * 76.0 * r * ext, sin(f_ang) * f_len * 0.4), tip)
+			elif style == "water":
+				var wx: float = f * (124.0 * r * ext)
+				var wy: float = (-18.0 + sin(prog * PI * 2.5 + float(slot) * 0.9) * 32.0 + spread * 16.0) * s
+				var tip := root + Vector2(wx, wy)
+				return _build_bezier(root, root + Vector2(wx * 0.35, -34.0 * s), root + Vector2(wx * 0.72, wy + 24.0 * s), tip)
+			elif style == "earth":
+				var ex: float = f * (118.0 * r * ext)
+				var ey: float = lerpf(-58.0 * s, 22.0 * s, prog) + spread * 14.0 * s
+				var tip := root + Vector2(ex, ey)
+				return _build_bezier(root, root + Vector2(f * 36.0 * r, -54.0 * s), root + Vector2(ex * 0.8, ey - 24.0 * s), tip)
+			elif style == "air":
+				var a_ang: float = -0.85 + prog * 1.45 + spread * 0.18
+				var a_len: float = 128.0 * r * ext
+				var tip := root + Vector2(cos(a_ang) * a_len * f, sin(a_ang) * a_len * 0.78 - 10.0 * s)
+				return _build_bezier(root, root + Vector2(f * 40.0 * r, -30.0 * s), root + Vector2(cos(a_ang - 0.25) * a_len * 0.7 * f, sin(a_ang - 0.25) * a_len * 0.5), tip)
+			elif style == "blue_ringed":
+				var nx: float = f * (126.0 * r * ext)
+				var ny: float = (-12.0 + spread * 10.0) * s
+				var tip := root + Vector2(nx, ny)
+				return _build_bezier(root, root + Vector2(nx * 0.4, ny * 0.4), root + Vector2(nx * 0.78, ny * 0.9), tip)
+			var punch_x: float = f * (114.0 * r * ext)
+			var punch_y: float = (-16.0 + spread * 24.0 + sin(prog * PI * 3.0 + float(slot)) * 14.0) * s
+			var tip := root + Vector2(punch_x, punch_y)
+			var p1 := root + Vector2(f * 36.0 * r * ext, -18.0 * s + spread * 12.0)
+			var p2 := root + Vector2(f * 84.0 * r * ext, punch_y + 10.0 * s)
+			return _build_bezier(root, p1, p2, tip)
+		"light2":
+			if style == "fire":
+				var f2_x: float = f * 128.0 * r * ext
+				var f2_y: float = lerpf(16.0 * s, -48.0 * s, prog) + spread * 14.0 * s
+				var tip := root + Vector2(f2_x, f2_y)
+				return _build_bezier(root, root + Vector2(f * 32.0 * r, 22.0 * s), root + Vector2(f2_x * 0.78, f2_y + 18.0 * s), tip)
+			elif style == "water":
+				var w2_ang: float = 0.7 - prog * 1.4 + spread * 0.2
+				var w2_len: float = 136.0 * r * ext
+				var tip := root + Vector2(cos(w2_ang) * w2_len * f, sin(w2_ang) * w2_len * 0.75 - 12.0 * s)
+				return _build_bezier(root, root + Vector2(f * 36.0 * r, 24.0 * s), root + Vector2(cos(w2_ang + 0.25) * w2_len * 0.7 * f, sin(w2_ang + 0.25) * w2_len * 0.5), tip)
+			elif style == "mimic":
+				var m2_x: float = f * 148.0 * r * ext
+				var m2_y: float = (-18.0 + sin(prog * PI * 4.0 + float(slot)) * 24.0) * s
+				var tip := root + Vector2(m2_x, m2_y)
+				return _build_bezier(root, root + Vector2(m2_x * 0.3, -38.0 * s), root + Vector2(m2_x * 0.72, m2_y + 28.0 * s), tip)
+			var cross_x: float = f * (126.0 * r * ext)
+			var cross_y: float = (-26.0 + spread * 34.0 + cos(prog * PI * 2.5 + float(slot)) * 18.0) * s
+			var tip := root + Vector2(cross_x, cross_y)
+			var p1 := root + Vector2(f * 30.0 * r, 24.0 * s - spread * 20.0)
+			var p2 := root + Vector2(f * 92.0 * r * ext, cross_y - 16.0 * s)
+			return _build_bezier(root, p1, p2, tip)
+		"light3":
+			var fin_ang: float = -0.55 + prog * 1.15 + spread * 0.25
+			var fin_len: float = 144.0 * r * ext
+			var tip := root + Vector2(cos(fin_ang) * fin_len * f, sin(fin_ang) * fin_len * 0.72 - 14.0 * s)
+			var p1 := root + Vector2(f * 42.0 * r, -32.0 * s + spread * 14.0)
+			var p2 := root + Vector2(cos(fin_ang - 0.25) * fin_len * 0.72 * f, sin(fin_ang - 0.25) * fin_len * 0.45)
+			return _build_bezier(root, p1, p2, tip)
+		"light4":
+			var up_slash_y: float = (-42.0 + spread * 26.0 + sin(prog * PI * 4.0 + float(slot)) * 18.0) * s
+			var tip := root + Vector2(f * 136.0 * r * ext, up_slash_y)
+			return _build_bezier(root, root + Vector2(f * 36.0 * r, 20.0 * s), root + Vector2(f * 96.0 * r * ext, up_slash_y * 1.2), tip)
+		"light5":
+			var blitz_ang: float = -0.65 + prog * 1.35 + spread * 0.22
+			var blitz_len: float = 154.0 * r * ext
+			var tip := root + Vector2(cos(blitz_ang) * blitz_len * f, sin(blitz_ang) * blitz_len * 0.65 - 8.0 * s)
+			return _build_bezier(root, root + Vector2(f * 44.0 * r, -24.0 * s), root + Vector2(cos(blitz_ang - 0.2) * blitz_len * 0.7 * f, sin(blitz_ang - 0.2) * blitz_len * 0.45), tip)
+		"titan_slam":
+			var smash_x: float = f * (132.0 + spread * 18.0) * r * ext
+			var smash_y: float = lerpf(-95.0 * s, 32.0 * s, clampf(prog * 1.4, 0.0, 1.0))
+			var tip := root + Vector2(smash_x, smash_y)
+			var p1 := root + Vector2(f * 48.0 * r, -85.0 * s * (1.0 - prog))
+			var p2 := root + Vector2(smash_x * 0.85, smash_y - 34.0 * s)
+			return _build_bezier(root, p1, p2, tip)
+		"mimic_snake":
+			var sn_x: float = f * (186.0 * r * ext)
+			var wave_y: float = sin(prog * PI * 3.0 + float(slot) * 0.7) * 14.0 * s
+			var tip := Vector2(root.x + sn_x, -10.0 + spread * 6.0)
+			var p1 := root + Vector2(sn_x * 0.35, -24.0 * s + wave_y)
+			var p2 := Vector2(root.x + sn_x * 0.72, -4.0 - wave_y)
+			return _build_bezier(root, p1, p2, tip)
+		"mimic_manta":
+			var fan_ang: float = -1.65 + spread * 0.42
+			var fan_len: float = 150.0 * r * ext
+			var tip := root + Vector2(cos(fan_ang) * fan_len * f * 0.85 + f * 36.0 * r, sin(fan_ang) * fan_len)
+			var p1 := root + Vector2(f * 42.0 * r, -16.0 * s + spread * 12.0)
+			var p2 := root.lerp(tip, 0.65) + Vector2(f * 20.0 * r, -18.0 * s)
+			return _build_bezier(root, p1, p2, tip)
+		"low":
+			var sweep_x: float = f * (124.0 * r * ext)
+			var tip := Vector2(root.x + sweep_x, -6.0 + spread * 6.0)
+			var p1 := root + Vector2(f * 32.0 * r, 24.0 * s)
+			var p2 := Vector2(root.x + sweep_x * 0.65, -2.0)
+			return _build_bezier(root, p1, p2, tip)
+		"anti_air":
+			var up_x: float = f * (68.0 + spread * 18.0) * r * ext
+			var up_y: float = -132.0 * r * ext
+			var tip := root + Vector2(up_x, up_y)
+			var p1 := root + Vector2(f * 38.0 * r, -16.0 * s)
+			var p2 := root + Vector2(up_x * 0.9, up_y * 0.55)
+			return _build_bezier(root, p1, p2, tip)
+		"meteor":
+			var dn_x: float = f * (96.0 + spread * 16.0) * r * ext
+			var dn_y: float = 84.0 * r * ext
+			var tip := root + Vector2(dn_x, dn_y)
+			var p1 := root + Vector2(f * 45.0 * r, -26.0 * s)
+			var p2 := root + Vector2(dn_x * 0.8, dn_y * 0.4)
+			return _build_bezier(root, p1, p2, tip)
+		"heavy":
+			if proj_kind == "bubble_spread" or proj_kind == "bubble":
+				var b_ang: float = -0.35 + spread * 0.34
+				var b_len: float = 110.0 * r * ext
+				var tip_bh := root + Vector2(cos(b_ang) * b_len * f, sin(b_ang) * b_len * 0.65)
+				return _build_bezier(root, root + Vector2(f * 36.0 * r, -22.0 * s), tip_bh + Vector2(-f * 20.0 * s, 14.0 * s), tip_bh)
+			var slam_x: float = f * (142.0 * r * ext)
+			var arc_y: float = (-55.0 * (1.0 - prog) + 26.0 * prog + spread * 16.0) * s
+			var tip := root + Vector2(slam_x, arc_y)
+			var p1 := root + Vector2(f * 40.0 * r, -64.0 * s)
+			var p2 := root + Vector2(f * 105.0 * r * ext, arc_y - 28.0 * s)
+			return _build_bezier(root, p1, p2, tip)
+		"special_pull":
+			var pull_x: float = f * (218.0 * r * ext)
+			var tip := root + Vector2(pull_x, (-10.0 + spread * 18.0) * s)
+			var p1 := root + Vector2(pull_x * 0.35, spread * 24.0 * s)
+			var p2 := root + Vector2(pull_x * 0.72, -spread * 16.0 * s)
+			return _build_bezier(root, p1, p2, tip)
+		"special_dash":
+			var trail_x: float = -f * (95.0 * r * ext)
+			var tip := root + Vector2(trail_x, (spread * 16.0 + sin(anim_time * 30.0 + float(slot)) * 12.0) * s)
+			var p1 := root + Vector2(-f * 32.0 * r, spread * 10.0 * s)
+			var p2 := tip + Vector2(f * 26.0 * r, -spread * 8.0 * s)
+			return _build_bezier(root, p1, p2, tip)
+		"special_cast", "special_blink":
+			if proj_kind == "boulder" or proj_kind == "earth_spire":
+				# Earth throw/erupt: heave boulders upward from low ground
+				var eb_y: float = lerpf(32.0 * s, -48.0 * s, prog) + spread * 14.0 * s
+				var tip_er := root + Vector2(f * 116.0 * r * ext, eb_y)
+				return _build_bezier(root, root + Vector2(f * 36.0 * r, 24.0 * s), root + Vector2(f * 84.0 * r * ext, eb_y + 20.0 * s), tip_er)
+			elif proj_kind == "fireball":
+				# Twin dragon-flame funnel arms thrusting forward
+				var spread_fb: float = spread * (26.0 - prog * 10.0) * s
+				var tip_fb := root + Vector2(f * 124.0 * r * ext, -18.0 * s + spread_fb)
+				return _build_bezier(root, root + Vector2(f * 38.0 * r, spread_fb * 1.4), tip_fb + Vector2(-f * 24.0 * r, -spread_fb * 0.6), tip_fb)
+			elif proj_kind == "tidal_wave" or proj_kind == "geyser":
+				# Wide graceful water-parting sweep
+				var w_ang: float = lerpf(-0.9, 0.45, prog) + spread * 0.24
+				var w_len: float = 122.0 * r * ext
+				var tip_wa := root + Vector2(cos(w_ang) * w_len * f, sin(w_ang) * w_len * 0.72)
+				return _build_bezier(root, root + Vector2(f * 38.0 * r, -24.0 * s), root + Vector2(cos(w_ang) * w_len * 0.7 * f, sin(w_ang) * w_len * 0.42), tip_wa)
+			elif proj_kind == "tornado":
+				# Counter-rotating cyclone spiral funnel
+				var cy_a: float = anim_time * 20.0 + float(slot) * 2.1
+				var tip_to := root + Vector2(f * 110.0 * r * ext, -20.0 * s + sin(cy_a) * 32.0 * s)
+				return _build_bezier(root, root + Vector2(f * 34.0 * r, cos(cy_a) * 30.0 * s), tip_to + Vector2(-f * 26.0 * r, -sin(cy_a) * 24.0 * s), tip_to)
+			var cast_x: float = f * (116.0 * r * ext)
+			var tip := root + Vector2(cast_x, (-20.0 + spread * 28.0) * s)
+			var p1 := root + Vector2(f * 38.0 * r, spread * 32.0 * s)
+			var p2 := tip + Vector2(-f * 24.0 * r, -spread * 16.0 * s)
+			return _build_bezier(root, p1, p2, tip)
+		"special_updraft":
+			var up_ang: float = anim_time * 22.0 + float(slot) * (TAU / float(maxi(total, 1)))
+			var up_rad: float = (94.0 + sin(prog * PI) * 42.0) * r * ext
+			var up_h: float = (-46.0 - float(slot) * 10.0) * s
+			var tip := root + Vector2(cos(up_ang) * up_rad, up_h + sin(up_ang) * 28.0 * s)
+			var p1 := root + Vector2(cos(up_ang - 0.65) * up_rad * 0.45, up_h * 0.35)
+			var p2 := root + Vector2(cos(up_ang - 0.30) * up_rad * 0.85, up_h * 0.75)
+			return _build_bezier(root, p1, p2, tip)
+		"special_quake":
+			var q_side: float = -1.0 if slot % 2 == 0 else 1.0
+			var q_x: float = q_side * (56.0 + absf(spread) * 24.0) * r * ext
+			var q_y: float = lerpf(-78.0 * s, 28.0 * s, clampf(prog * 1.35, 0.0, 1.0))
+			var tip := root + Vector2(q_x, q_y)
+			return _build_bezier(root, root + Vector2(q_x * 0.35, -52.0 * s), root + Vector2(q_x * 0.78, q_y - 24.0 * s), tip)
+		"super_vortex":
+			var ang: float = anim_time * 18.0 + float(slot) * (TAU / float(maxi(total, 1)))
+			var rad: float = 156.0 * r * ext
+			var tip := root + Vector2(cos(ang) * rad, sin(ang) * rad * 0.75 - 12.0 * s)
+			var p1 := root + Vector2(cos(ang - 0.7) * rad * 0.45, sin(ang - 0.7) * rad * 0.35)
+			var p2 := root + Vector2(cos(ang - 0.35) * rad * 0.85, sin(ang - 0.35) * rad * 0.6)
+			return _build_bezier(root, p1, p2, tip)
+		"super_blitz":
+			var flurry_x: float = f * (158.0 + sin(anim_time * 42.0 + float(slot) * 1.4) * 38.0) * r * ext
+			var flurry_y: float = (spread * 22.0 + cos(anim_time * 36.0 + float(slot)) * 18.0) * s
+			var tip := root + Vector2(flurry_x, flurry_y)
+			var p1 := root + Vector2(f * 50.0 * r, flurry_y * 0.4)
+			var p2 := root + Vector2(flurry_x * 0.72, flurry_y * 1.2)
+			return _build_bezier(root, p1, p2, tip)
+		"super_sweep":
+			var wave_ang: float = -0.75 + prog * 1.55 + spread * 0.16
+			var len_s: float = 198.0 * r * ext
+			var tip := root + Vector2(cos(wave_ang) * len_s * f, sin(wave_ang) * len_s * 0.75)
+			var p1 := root + Vector2(f * 52.0 * r, -35.0 * s + spread * 14.0)
+			var p2 := root + Vector2(cos(wave_ang - 0.25) * len_s * 0.7 * f, sin(wave_ang - 0.25) * len_s * 0.5)
+			return _build_bezier(root, p1, p2, tip)
+		"super_nova":
+			var star_ang: float = float(slot) * (TAU / 8.0) + anim_time * 4.5
+			var star_r: float = 138.0 * r * ext
+			var tip := root + Vector2(cos(star_ang) * star_r, sin(star_ang) * star_r)
+			var p1 := root + Vector2(cos(star_ang) * star_r * 0.45, sin(star_ang) * star_r * 0.45)
+			var p2 := root + Vector2(cos(star_ang + 0.3) * star_r * 0.8, sin(star_ang + 0.3) * star_r * 0.8)
+			return _build_bezier(root, p1, p2, tip)
+		"air_cutter":
+			var ac_ang: float = -0.9 + prog * 1.85 + spread * 0.22
+			var ac_len: float = 165.0 * r * ext
+			var tip := root + Vector2(cos(ac_ang) * ac_len * f, sin(ac_ang) * ac_len * 0.65 - 12.0 * s)
+			return _build_bezier(root, root + Vector2(f * 42.0 * r, -32.0 * s), root + Vector2(cos(ac_ang - 0.2) * ac_len * 0.7 * f, sin(ac_ang - 0.2) * ac_len * 0.45), tip)
+		"earth_boulder":
+			var eb_x: float = f * (135.0 + spread * 14.0) * r * ext
+			var eb_y: float = lerpf(-90.0 * s, 28.0 * s, clampf(prog * 1.4, 0.0, 1.0))
+			var tip := root + Vector2(eb_x, eb_y)
+			return _build_bezier(root, root + Vector2(f * 48.0 * r, -80.0 * s), root + Vector2(eb_x * 0.85, eb_y - 30.0 * s), tip)
+		"fire_whip":
+			var fw_x: float = f * 162.0 * r * ext
+			var fw_y: float = (-24.0 + sin(prog * PI * 3.0 + float(slot)) * 28.0 + spread * 14.0) * s
+			var tip := root + Vector2(fw_x, fw_y)
+			return _build_bezier(root, root + Vector2(fw_x * 0.38, -28.0 * s), root + Vector2(fw_x * 0.75, fw_y + 18.0 * s), tip)
+		"fire_upper":
+			var fu_x: float = f * (74.0 + spread * 14.0) * r * ext
+			var fu_y: float = -148.0 * r * ext
+			var tip := root + Vector2(fu_x, fu_y)
+			return _build_bezier(root, root + Vector2(f * 36.0 * r, -24.0 * s), root + Vector2(fu_x * 0.85, fu_y * 0.55), tip)
+		"water_lash":
+			var wl_x: float = f * 176.0 * r * ext
+			var wave_w: float = sin(prog * PI * 3.5 + float(slot) * 0.8) * 18.0 * s
+			var tip := root + Vector2(wl_x, -12.0 * s + wave_w)
+			return _build_bezier(root, root + Vector2(wl_x * 0.35, -30.0 * s + wave_w), root + Vector2(wl_x * 0.72, 8.0 - wave_w), tip)
+		"water_slide":
+			var ws_x: float = -f * 85.0 * r * ext
+			var tip := root + Vector2(ws_x, (18.0 + spread * 12.0) * s)
+			return _build_bezier(root, root + Vector2(-f * 28.0 * r, 22.0 * s), tip + Vector2(f * 20.0 * r, 4.0 * s), tip)
+		"super_hurricane":
+			var h_ang: float = anim_time * 22.0 + float(slot) * (TAU / float(maxi(total, 1)))
+			var h_rad: float = 166.0 * r * ext
+			var tip := root + Vector2(cos(h_ang) * h_rad, sin(h_ang) * h_rad * 0.8 - 22.0 * s)
+			return _build_bezier(root, root + Vector2(cos(h_ang - 0.6) * h_rad * 0.45, sin(h_ang - 0.6) * h_rad * 0.35), root + Vector2(cos(h_ang - 0.3) * h_rad * 0.85, sin(h_ang - 0.3) * h_rad * 0.6), tip)
+		"super_inferno":
+			var f_x: float = f * (170.0 + sin(anim_time * 38.0 + float(slot)) * 34.0) * r * ext
+			var f_y: float = (spread * 24.0 + cos(anim_time * 30.0 + float(slot)) * 20.0) * s
+			var tip := root + Vector2(f_x, f_y)
+			return _build_bezier(root, root + Vector2(f * 50.0 * r, f_y * 0.4), root + Vector2(f_x * 0.72, f_y * 1.15), tip)
+		_:
+			var def_x: float = f * (115.0 * r * ext)
+			var tip := root + Vector2(def_x, spread * 20.0 * s)
+			return _build_bezier(root, root.lerp(tip, 0.35), root.lerp(tip, 0.7), tip)
+
+
+func get_active_strike_tip_local() -> Vector2:
+	for i in [7, 3, 6, 2, 5, 1, 4, 0]:
+		if roles[i] == Role.ATTACK:
+			var pts: PackedVector2Array = points[i]
+			return pts[POINTS_PER_ARM - 1]
+	return Vector2(0.0, -56.0)
+
+
+func _compute_normals(pts: PackedVector2Array) -> PackedVector2Array:
+	var norms := PackedVector2Array()
+	var n: int = pts.size()
+	norms.resize(n)
+	for j in range(n):
+		var tangent: Vector2
+		if j == 0:
+			tangent = pts[1] - pts[0]
+		elif j == n - 1:
+			tangent = pts[n - 1] - pts[n - 2]
+		else:
+			tangent = pts[j + 1] - pts[j - 1]
+		if tangent.length_squared() < 0.001:
+			tangent = Vector2.RIGHT
+		else:
+			tangent = tangent.normalized()
+		norms[j] = Vector2(-tangent.y, tangent.x)
+	return norms
+
+
+func _draw_tapered_capsule_chain(
+	canvas: CanvasItem,
+	pts: PackedVector2Array,
+	r_base: float,
+	r_tip: float,
+	col: Color,
+	start_j: int = 0,
+	end_cap: bool = true,
+	start_cap: bool = true
+) -> void:
+	## Draws each segment as a strictly convex quad + circular joint so bent tentacles NEVER drop or self-intersect.
+	var n: int = pts.size()
+	if n < 2 or start_j >= n - 1:
+		return
+	var t_start: float = float(start_j) / float(n - 1)
+	var r0: float = lerpf(r_base, r_tip, pow(t_start, 0.85)) * (0.76 if (start_j == 0 and not start_cap) else 1.0)
+	if start_cap:
+		canvas.draw_circle(pts[start_j], r0, col)
+	for j in range(start_j, n - 1):
+		var t1: float = float(j + 1) / float(n - 1)
+		var r1: float = lerpf(r_base, r_tip, pow(t1, 0.85))
+		var seg_v: Vector2 = pts[j + 1] - pts[j]
+		if seg_v.length_squared() > 0.0025:
+			var seg_n := Vector2(-seg_v.y, seg_v.x).normalized()
+			var quad := PackedVector2Array([
+				pts[j] + seg_n * r0,
+				pts[j + 1] + seg_n * r1,
+				pts[j + 1] - seg_n * r1,
+				pts[j] - seg_n * r0,
+			])
+			canvas.draw_colored_polygon(quad, col)
+		if end_cap or j < n - 2:
+			canvas.draw_circle(pts[j + 1], r1, col)
+		r0 = r1
+
+
+func _draw_shifted_accent_chain(
+	canvas: CanvasItem,
+	pts: PackedVector2Array,
+	r_base: float,
+	r_tip: float,
+	width_ratio: float,
+	shift_ratio: float,
+	col: Color,
+	prefer_top: bool
+) -> void:
+	var n: int = pts.size()
+	if n < 2:
+		return
+	for j in range(0, n - 1):
+		var t0: float = float(j) / float(n - 1)
+		var t1: float = float(j + 1) / float(n - 1)
+		var r0: float = lerpf(r_base, r_tip, pow(t0, 0.85))
+		var r1: float = lerpf(r_base, r_tip, pow(t1, 0.85))
+		var seg_v: Vector2 = pts[j + 1] - pts[j]
+		if seg_v.length_squared() <= 0.01:
+			continue
+		var seg_n := Vector2(-seg_v.y, seg_v.x).normalized()
+		if (prefer_top and seg_n.y > 0.0) or ((not prefer_top) and seg_n.y < 0.0):
+			seg_n = -seg_n
+		var p_a: Vector2 = pts[j] + seg_n * (r0 * shift_ratio)
+		var p_b: Vector2 = pts[j + 1] + seg_n * (r1 * shift_ratio)
+		var w: float = maxf(1.5, (r0 + r1) * 0.5 * width_ratio)
+		canvas.draw_line(p_a, p_b, col, w, true)
+
+
+func draw_arm_layer(
+	canvas: CanvasItem,
+	pass_mode: int,
+	colors: Dictionary,
+	style: String,
+	body_scale: float,
+	is_active_attack: bool,
+	is_anchored: bool,
+	arm_thickness: float = 1.0,
+	alpha_mult: float = 1.0,
+	is_all_free_air: bool = false
+) -> void:
+	# pass_mode: 0 = BACK (0..3 behind mantle), 1 = FRONT_PASSIVE (4..7 locomotion/idle behind mantle rim), 2 = FRONT_ACTIVE (4..7 attack/guard/grapple in front)
+	var is_front_layer: bool = (pass_mode != 0)
+	var start_idx: int = 4 if is_front_layer else 0
+	var end_idx: int = 8 if is_front_layer else 4
+
+	var base_col: Color = colors["body"] if is_front_layer else colors["body"].darkened(0.26)
+	base_col.a *= alpha_mult
+	var hi_col: Color = colors["highlight"] if is_front_layer else colors["highlight"].darkened(0.24)
+	hi_col.a *= alpha_mult
+	var shadow_col: Color = colors["shadow"]
+	shadow_col.a *= alpha_mult
+	var outline_col: Color = colors["shadow"].darkened(0.46)
+	outline_col.a *= alpha_mult
+	var sucker_col: Color = colors["sucker"] if is_front_layer else colors["sucker"].darkened(0.20)
+	sucker_col.a *= alpha_mult
+	var accent_col: Color = colors["accent"]
+	accent_col.a *= alpha_mult
+
+	var depth_thick: float = 1.0 if is_front_layer else 0.88
+
+	for i in range(start_idx, end_idx):
+		var pts: PackedVector2Array = points[i]
+		var role: int = roles[i]
+		var is_combat_front: bool = role in [Role.ATTACK, Role.GUARD, Role.GRAPPLE]
+		if pass_mode == 1 and is_combat_front:
+			continue
+		if pass_mode == 2 and not is_combat_front:
+			continue
+		var norms: PackedVector2Array = _compute_normals(pts)
+		var arm_col: Color = base_col
+		if role == Role.ATTACK and is_active_attack:
+			arm_col = base_col.lightened(0.14)
+		elif role == Role.GRAPPLE:
+			arm_col = base_col.lerp(accent_col, 0.25)
+
+		# 1. Convex capsule-chain inner depth separation, base fill, cel shadow, and wet rim highlight
+		var thick: float = body_scale * arm_thickness * depth_thick
+		var r_base: float = 9.8 * thick
+		var r_tip: float = 2.6 * thick
+		var out_start: int = 1 if pass_mode == 2 else 0
+		var use_start_cap: bool = (pass_mode != 2)
+		var inner_arm_out := Color(outline_col.r, outline_col.g, outline_col.b, (0.72 if is_front_layer else 0.44) * alpha_mult)
+
+		_draw_tapered_capsule_chain(canvas, pts, r_base + 1.45 * thick, r_tip + 1.15 * thick, inner_arm_out, out_start, true, use_start_cap)
+		_draw_tapered_capsule_chain(canvas, pts, r_base, r_tip, arm_col, 0, true, use_start_cap)
+		_draw_shifted_accent_chain(canvas, pts, r_base, r_tip, 0.72, 0.42, Color(shadow_col.r, shadow_col.g, shadow_col.b, 0.48 * alpha_mult), false)
+		_draw_shifted_accent_chain(canvas, pts, r_base, r_tip, 0.42, 0.48, Color(hi_col.r, hi_col.g, hi_col.b, (0.58 if is_front_layer else 0.26) * alpha_mult), true)
+
+		# 2. Species-specific anime arm markings & refined suction cups
+		for j in range(1, POINTS_PER_ARM - 1):
+			var t0: float = float(j) / float(POINTS_PER_ARM - 1)
+			var rad: float = lerpf(r_base, r_tip, pow(t0, 0.85))
+			var pt: Vector2 = pts[j]
+			var nm: Vector2 = norms[j]
+
+			if style == "mimic" and j % 2 == 1:
+				var band_a: Vector2 = pt + nm * (rad * 0.90)
+				var band_b: Vector2 = pt - nm * (rad * 0.90)
+				canvas.draw_line(band_a, band_b, shadow_col, maxf(2.8, rad * 0.62), true)
+
+			if style == "dumbo" and j >= POINTS_PER_ARM - 4:
+				var g_a: float = 0.45 + 0.35 * sin(anim_time * 7.0 + float(i))
+				canvas.draw_circle(pt, rad * 1.12, Color(accent_col.r, accent_col.g, accent_col.b, g_a * 0.45))
+				canvas.draw_circle(pt, rad * 0.70, accent_col)
+
+			if style == "blue_ringed" and (j == 2 or j == 5 or j == 8):
+				var pulse: float = 0.72 + 0.28 * sin(anim_time * 10.0 + float(i) + float(j))
+				canvas.draw_circle(pt, rad * 0.70, Color(0.02, 0.08, 0.18, 0.8))
+				canvas.draw_arc(pt, rad * 0.54, 0.0, TAU, 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse), 2.3 * body_scale, true)
+				canvas.draw_arc(pt, rad * 0.78, 0.0, TAU, 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse * 0.35), 2.0 * body_scale, true)
+
+			if style == "air" and j >= 4 and j % 3 == 1:
+				var sw_a: float = anim_time * 7.0 + float(i) + float(j) * 0.5
+				canvas.draw_arc(pt, rad * 1.20, sw_a, sw_a + PI * 1.25, 10, Color(0.88, 0.99, 1.0, 0.72 * alpha_mult), 2.1 * body_scale, true)
+				canvas.draw_arc(pt, rad * 0.85, sw_a + PI, sw_a + PI * 1.85, 8, Color(accent_col.r, accent_col.g, accent_col.b, 0.68 * alpha_mult), 1.8 * body_scale, true)
+			elif style == "earth" and (j == 3 or j == 6 or j == 9):
+				# Organic contoured granite ridge band + glowing emerald vein (replaces boxy rectangle stickers)
+				var tangent_v := Vector2(-nm.y, nm.x)
+				var up_n: Vector2 = nm if nm.y <= 0.0 else -nm
+				var pr: float = rad * 0.88
+				var ridge_poly := PackedVector2Array([
+					pt - tangent_v * (pr * 0.82) - up_n * (pr * 0.12),
+					pt - tangent_v * (pr * 0.50) + up_n * (pr * 0.84),
+					pt + tangent_v * (pr * 0.50) + up_n * (pr * 0.84),
+					pt + tangent_v * (pr * 0.82) - up_n * (pr * 0.12),
+					pt + tangent_v * (pr * 0.46) - up_n * (pr * 0.42),
+					pt - tangent_v * (pr * 0.46) - up_n * (pr * 0.42),
+				])
+				canvas.draw_colored_polygon(ridge_poly, base_col.darkened(0.24))
+				canvas.draw_line(
+					pt - tangent_v * (pr * 0.44) + up_n * (pr * 0.72),
+					pt + tangent_v * (pr * 0.44) + up_n * (pr * 0.72),
+					Color(hi_col.r, hi_col.g, hi_col.b, 0.42 * alpha_mult),
+					1.4 * body_scale,
+					true
+				)
+				canvas.draw_line(
+					pt - tangent_v * (pr * 0.48) + up_n * (pr * 0.18),
+					pt + tangent_v * (pr * 0.48) + up_n * (pr * 0.18),
+					Color(accent_col.r, accent_col.g, accent_col.b, 0.86 * alpha_mult),
+					1.6 * body_scale,
+					true
+				)
+			elif style == "fire" and j >= 4 and j % 2 == 0:
+				var f_p: float = 0.72 + 0.28 * sin(anim_time * 15.0 + float(j) + float(i))
+				var fl_h: float = rad * (1.30 + 0.42 * sin(anim_time * 12.0 + float(j)))
+				var fl_tip: Vector2 = pt + Vector2(sin(anim_time * 10.0 + float(j)) * 3.5 * body_scale, -fl_h)
+				var fl_mid: Vector2 = pt.lerp(fl_tip, 0.42)
+				var fl_w: float = rad * 0.58
+				var fl_poly := PackedVector2Array([
+					pt + Vector2(-fl_w, 0.0),
+					fl_mid + Vector2(-fl_w * 0.75, 0.0),
+					fl_tip,
+					fl_mid + Vector2(fl_w * 0.75, 0.0),
+					pt + Vector2(fl_w, 0.0),
+				])
+				canvas.draw_colored_polygon(fl_poly, Color(1.0, 0.42, 0.06, 0.84 * f_p * alpha_mult))
+				canvas.draw_circle(fl_mid, rad * 0.32, Color(1.0, 0.94, 0.48, f_p * alpha_mult))
+			elif style == "water" and j >= 4 and j % 2 == 0:
+				canvas.draw_arc(pt, rad * 0.92, -PI * 0.8, 0.2, 8, Color(0.84, 0.99, 1.0, 0.72 * alpha_mult), 2.1 * body_scale, true)
+				canvas.draw_circle(pt + nm * (rad * 0.48), rad * 0.32, Color(1.0, 1.0, 1.0, 0.78 * alpha_mult))
+
+			if j >= 3 and j % 2 == 1:
+				var down_n: Vector2 = nm if nm.y >= 0.0 else -nm
+				var cup_pos: Vector2 = pt + down_n * (rad * 0.78)
+				var cup_r: float = clampf(rad * 0.28, 1.6, 3.1 * body_scale)
+				canvas.draw_circle(cup_pos, cup_r + 0.65, Color(outline_col.r, outline_col.g, outline_col.b, 0.65 * alpha_mult))
+				var c_col: Color = accent_col if role == Role.GRAPPLE else sucker_col
+				canvas.draw_circle(cup_pos, cup_r, c_col)
+				canvas.draw_circle(cup_pos + down_n * (cup_r * 0.15), cup_r * 0.48, shadow_col.lerp(c_col, 0.55))
+				canvas.draw_circle(cup_pos - down_n * (cup_r * 0.30), cup_r * 0.22, Color(1.0, 1.0, 1.0, 0.82 * alpha_mult))
+
+
+func draw_arm_vfx_overlay(
+	canvas: CanvasItem,
+	colors: Dictionary,
+	body_scale: float,
+	is_active_attack: bool,
+	is_anchored: bool,
+	is_all_free_air: bool = false
+) -> void:
+	## Draws glowing attack slash smears & stance rings OUTSIDE CanvasGroup silhouette outline.
+	var accent_col: Color = colors["accent"]
+	for i in range(ARM_COUNT):
+		var pts: PackedVector2Array = points[i]
+		var role: int = roles[i]
+		var hist: Array = tip_history[i]
+		var m_hist: Array = mid_history[i]
+		if role == Role.ATTACK and is_active_attack and hist.size() >= 2:
+			if m_hist.size() >= hist.size():
+				for k in range(hist.size() - 1):
+					var q_a: float = (1.0 - float(k) / float(hist.size())) * 0.34
+					var q_col := Color(accent_col.r, accent_col.g, accent_col.b, q_a)
+					var a: Vector2 = hist[k]
+					var b: Vector2 = hist[k + 1]
+					var c: Vector2 = m_hist[k + 1]
+					var d: Vector2 = m_hist[k]
+					if absf((b - a).cross(c - a)) > 2.0:
+						canvas.draw_colored_polygon(PackedVector2Array([a, b, c]), q_col)
+					if absf((c - a).cross(d - a)) > 2.0:
+						canvas.draw_colored_polygon(PackedVector2Array([a, c, d]), q_col)
+			var trail_pts := PackedVector2Array()
+			trail_pts.append(pts[POINTS_PER_ARM - 1])
+			for hp in hist:
+				trail_pts.append(hp)
+			for k in range(trail_pts.size() - 1):
+				var alpha: float = (1.0 - float(k) / float(trail_pts.size())) * 0.75
+				var w: float = lerpf(20.0, 4.0, float(k) / float(trail_pts.size())) * body_scale
+				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(accent_col.r, accent_col.g, accent_col.b, alpha * 0.68), w + 6.0, true)
+				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(1.0, 1.0, 1.0, alpha * 0.92), w * 0.45, true)
+			canvas.draw_circle(pts[POINTS_PER_ARM - 1], 11.0 * body_scale, Color(accent_col.r, accent_col.g, accent_col.b, 0.55))
+			canvas.draw_circle(pts[POINTS_PER_ARM - 1], 6.0 * body_scale, Color(1.0, 1.0, 1.0, 0.85))
+
+		if is_anchored and role == Role.LOCOMOTION:
+			var tip_pt: Vector2 = pts[POINTS_PER_ARM - 1]
+			canvas.draw_circle(tip_pt, 8.5 * body_scale, Color(1.0, 0.84, 0.2, 0.35))
+			canvas.draw_arc(tip_pt, 7.5 * body_scale, 0.0, TAU, 14, Color(1.0, 0.9, 0.35, 0.85), 2.2, true)
+		elif role == Role.GUARD:
+			var g_pt: Vector2 = pts[POINTS_PER_ARM - 3]
+			canvas.draw_arc(g_pt, 11.0 * body_scale, 0.0, TAU, 14, Color(0.35, 0.96, 1.0, 0.55), 2.4, true)
+		elif is_all_free_air and role == Role.IDLE:
+			var air_pt: Vector2 = pts[POINTS_PER_ARM - 1]
+			var sp_a: float = 0.45 + 0.35 * sin(anim_time * 12.0 + float(i))
+			canvas.draw_circle(air_pt, 6.5 * body_scale, Color(1.0, 0.88, 0.35, sp_a * 0.55))
+			canvas.draw_circle(air_pt, 3.0 * body_scale, Color(1.0, 1.0, 1.0, sp_a))
