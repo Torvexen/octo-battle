@@ -13,6 +13,7 @@ var guide_overlay: ColorRect
 var pad_label: Label
 var _menu_card: PanelContainer
 var _pad_panel: PanelContainer
+var _guide_panel: PanelContainer = null
 var _initializing: bool = false
 var _btn_guide_ref: Button
 var _btn_guide_close: Button
@@ -21,7 +22,6 @@ var _focus_map: Dictionary = {}
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
-	position = Vector2.ZERO
 	size = Vector2(1280.0, 720.0)
 	_intro_t = 0.0
 	bg_tex = GameState.load_texture("res://assets/bg_main_menu.jpg")
@@ -34,8 +34,25 @@ func _ready() -> void:
 			"p": randf_range(0.0, TAU),
 		})
 	_rebuild_ui("arcade")
+	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
+		get_viewport().size_changed.connect(_sync_viewport_layout)
+	_sync_viewport_layout()
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.play_bgm("menu_title")
+
+
+func _sync_viewport_layout() -> void:
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x < 100.0:
+		vp = Vector2(1280.0, 720.0)
+	position = GameState.get_viewport_offset(vp)
+	size = Vector2(1280.0, 720.0)
+	if guide_overlay != null:
+		guide_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		guide_overlay.position = -position
+		guide_overlay.size = vp
+	if _guide_panel != null:
+		_guide_panel.position = Vector2(120.0, 52.0) + position
 
 
 func _rebuild_ui(focus_key: String = "arcade") -> void:
@@ -223,7 +240,8 @@ func _rebuild_ui(focus_key: String = "arcade") -> void:
 	util_row2.add_child(btn_touch)
 	_focus_map["touch"] = btn_touch
 
-	var btn_fs := _make_menu_btn(GameState.t("fullscreen_btn"), Color("#475569"), 35.0, false, 15)
+	var fs_lbl: String = GameState.t("fullscreen_btn_touch") if GameState.is_touch_active() else GameState.t("fullscreen_btn")
+	var btn_fs := _make_menu_btn(fs_lbl, Color("#475569"), 35.0, false, 15)
 	btn_fs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_fs.pressed.connect(func():
 		SfxPlayer.play("ui_move", 0.04, -6.0)
@@ -254,6 +272,7 @@ func _rebuild_ui(focus_key: String = "arcade") -> void:
 	_update_pad_label()
 
 	_build_guide_modal()
+	_sync_viewport_layout()
 
 	var target_btn: Button = _focus_map.get(focus_key, btn_arcade)
 	if target_btn != null:
@@ -269,6 +288,7 @@ func _build_guide_modal() -> void:
 	add_child(guide_overlay)
 
 	var panel := PanelContainer.new()
+	_guide_panel = panel
 	panel.position = Vector2(120.0, 52.0)
 	panel.size = Vector2(1040.0, 616.0)
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 22, 26))
@@ -393,21 +413,27 @@ func _process(dt: float) -> void:
 
 
 func _draw() -> void:
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x < 100.0:
+		vp = Vector2(1280.0, 720.0)
+	var full_rect := Rect2(-position.x, -position.y, vp.x, vp.y)
+
 	# High-res painted anime key art with calm underwater breathing zoom
 	if bg_tex != null:
 		var z: float = 1.015 + sin(anim_t * 0.45) * 0.008
-		var w: float = 1280.0 * z
-		var h: float = 720.0 * z
-		draw_texture_rect(bg_tex, Rect2((1280.0 - w) * 0.5, (720.0 - h) * 0.5, w, h), false)
-		draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.015, 0.055, 0.13, 0.38))
+		draw_texture_rect(bg_tex, GameState.get_cover_bg_rect(vp, position, bg_tex, z), false)
+		draw_rect(full_rect, Color(0.015, 0.055, 0.13, 0.38))
 	else:
+		var step_h: float = ceilf(vp.y / 20.0) + 2.0
 		for i in range(20):
 			var t: float = float(i) / 19.0
 			var c: Color = Color("#0c4a6e").lerp(Color("#041526"), t)
-			draw_rect(Rect2(0.0, float(i) * 37.0, 1280.0, 38.0), c)
+			draw_rect(Rect2(full_rect.position.x, full_rect.position.y + float(i) * step_h, vp.x, step_h), c)
 
-	# Sunlit volumetric light shafts & calm drifting plankton motes
-	GameState.draw_ocean_atmosphere(self, Vector2(1280.0, 720.0), anim_t)
+	# Sunlit volumetric light shafts & calm drifting plankton motes across full expanded viewport
+	draw_set_transform(-position, 0.0, Vector2.ONE)
+	GameState.draw_ocean_atmosphere(self, vp, anim_t)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Soft translucent rising bubbles
 	for b in bubbles:

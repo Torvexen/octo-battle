@@ -49,8 +49,10 @@ var dossier_close_btn: Button
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
-	position = Vector2.ZERO
 	size = Vector2(1280.0, 720.0)
+	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
+		get_viewport().size_changed.connect(_sync_viewport_layout)
+	_sync_viewport_layout()
 	roster = FighterRoster.get_all()
 	portraits.clear()
 	for fdata in roster:
@@ -76,6 +78,14 @@ func _ready() -> void:
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.play_bgm("menu_select")
 	_build_ui()
+
+
+func _sync_viewport_layout() -> void:
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x < 100.0:
+		vp = Vector2(1280.0, 720.0)
+	position = GameState.get_viewport_offset(vp)
+	size = Vector2(1280.0, 720.0)
 
 
 func _build_ui() -> void:
@@ -504,29 +514,36 @@ func _process(dt: float) -> void:
 
 
 func _draw() -> void:
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x < 100.0:
+		vp = Vector2(1280.0, 720.0)
+	var full_rect := Rect2(-position.x, -position.y, vp.x, vp.y)
+
 	# Selected Stage live atmospheric backdrop with smooth crossfade
 	var z: float = 1.015 + sin(anim_t * 0.4) * 0.008
-	var bg_rect := Rect2((1280.0 - 1280.0 * z) * 0.5, (720.0 - 720.0 * z) * 0.5, 1280.0 * z, 720.0 * z)
 	var cur_stage_tex: Texture2D = stage_bgs[clampi(stage_id, 0, stage_bgs.size() - 1)] if not stage_bgs.is_empty() else null
 	var prev_stage_tex: Texture2D = stage_bgs[clampi(_prev_stage_id, 0, stage_bgs.size() - 1)] if not stage_bgs.is_empty() else null
 	if cur_stage_tex != null:
 		if _stage_fade_t < 1.0 and prev_stage_tex != null:
-			draw_texture_rect(prev_stage_tex, bg_rect, false)
-			draw_texture_rect(cur_stage_tex, bg_rect, false, Color(1.0, 1.0, 1.0, _stage_fade_t))
+			draw_texture_rect(prev_stage_tex, GameState.get_cover_bg_rect(vp, position, prev_stage_tex, z), false)
+			draw_texture_rect(cur_stage_tex, GameState.get_cover_bg_rect(vp, position, cur_stage_tex, z), false, Color(1.0, 1.0, 1.0, _stage_fade_t))
 		else:
-			draw_texture_rect(cur_stage_tex, bg_rect, false)
-		draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.015, 0.055, 0.135, 0.64))
+			draw_texture_rect(cur_stage_tex, GameState.get_cover_bg_rect(vp, position, cur_stage_tex, z), false)
+		draw_rect(full_rect, Color(0.015, 0.055, 0.135, 0.64))
 	else:
+		var step_h: float = ceilf(vp.y / 16.0) + 2.0
 		for i in range(16):
 			var c: Color = Color("#0b3b5c").lerp(Color("#041426"), float(i) / 15.0)
-			draw_rect(Rect2(0.0, float(i) * 46.0, 1280.0, 48.0), c)
+			draw_rect(Rect2(full_rect.position.x, full_rect.position.y + float(i) * step_h, vp.x, step_h), c)
 
 	var ray_col := Color(0.28, 0.88, 1.0, 0.045)
 	if stage_id == 1:
 		ray_col = Color(0.72, 0.86, 0.52, 0.04)
 	elif stage_id == 2:
 		ray_col = Color(0.45, 0.52, 1.0, 0.04)
-	GameState.draw_ocean_atmosphere(self, Vector2(1280.0, 720.0), anim_t, ray_col)
+	draw_set_transform(-position, 0.0, Vector2.ONE)
+	GameState.draw_ocean_atmosphere(self, vp, anim_t, ray_col)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	var f_bold: Font = GameState.ui_font_bold
 	var f_reg: Font = GameState.ui_font
@@ -635,8 +652,9 @@ func _draw() -> void:
 		if target_ctrl != null:
 			GameState.draw_ocean_card(self, Rect2(target_ctrl.position, target_ctrl.size).grow(5.0), Color(0, 0, 0, 0), focus_col, 15, 3, 0)
 
-	var nav_hint: String = "ניווט: חצים / WASD / סטיק  |  מידע דמות: Y / I  |  צבע: X  |  זירה: LB / RB  |  חזרה: B / ESC  |  קרב: Start" if is_he else "Nav: Stick / Arrows  |  Info: Y / I  |  Color: X  |  Stage: LB / RB  |  Back: B / ESC  |  Start Fight!"
-	GameState.draw_ui_text(self, f_reg, Vector2(0.0, 708.0), nav_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 13, Color(0.85, 0.95, 1.0, 0.88))
+	if not GameState.is_touch_active():
+		var nav_hint: String = "ניווט: חצים / WASD / סטיק  |  מידע דמות: Y / I  |  צבע: X  |  זירה: LB / RB  |  חזרה: B / ESC  |  קרב: Start" if is_he else "Nav: Stick / Arrows  |  Info: Y / I  |  Color: X  |  Stage: LB / RB  |  Back: B / ESC  |  Start Fight!"
+		GameState.draw_ui_text(self, f_reg, Vector2(0.0, 708.0), nav_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 13, Color(0.85, 0.95, 1.0, 0.88))
 
 
 func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, f_bold: Font, f_reg: Font, is_he: bool, is_hovered: bool = false) -> void:
@@ -844,7 +862,10 @@ class _DossierDrawCanvas extends Control:
 		var f_reg: Font = GameState.ui_font
 
 		# 1. Deep ocean backdrop + rounded abyssal card surface themed per octopus!
-		draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.01, 0.025, 0.08, 0.86))
+		var vp: Vector2 = get_viewport_rect().size
+		if vp.x < 100.0:
+			vp = Vector2(1280.0, 720.0)
+		draw_rect(Rect2(-sel.position.x, -sel.position.y, vp.x, vp.y), Color(0.01, 0.025, 0.08, 0.86))
 		var card := Rect2(105.0, 58.0, 1070.0, 604.0)
 		var card_bg: Color = _theme_bg_color(style, body_c)
 		GameState.draw_ocean_card(self, card, card_bg, acc, 22, 3, 20)

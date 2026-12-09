@@ -63,7 +63,7 @@ func setup(p_stage_id: int) -> void:
 	decals.clear()
 	for i in range(38):
 		bubbles.append({
-			"x": randf_range(20.0, 1260.0),
+			"x": randf_range(-160.0, 1440.0),
 			"y": randf_range(40.0, 620.0),
 			"r": randf_range(2.5, 9.0),
 			"spd": randf_range(24.0, 70.0),
@@ -135,8 +135,8 @@ func _setup_caustics_shader() -> void:
 	if sh_res == null:
 		return
 	caustics_rect = ColorRect.new()
-	caustics_rect.position = Vector2(-120.0, -60.0)
-	caustics_rect.size = Vector2(1520.0, 840.0)
+	caustics_rect.position = Vector2(-360.0, -120.0)
+	caustics_rect.size = Vector2(2000.0, 980.0)
 	caustics_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mat := ShaderMaterial.new()
 	mat.shader = sh_res
@@ -174,13 +174,13 @@ func _process(dt: float) -> void:
 		b["y"] = float(b["y"]) - float(b["spd"]) * dt
 		if float(b["y"]) < -20.0:
 			b["y"] = Fighter.FLOOR_Y + 25.0
-			b["x"] = randf_range(20.0, 1260.0)
+			b["x"] = randf_range(-160.0, 1440.0)
 	for c in critters:
 		c["x"] = float(c["x"]) + float(c["vx"]) * dt
-		if float(c["x"]) < -60.0:
-			c["x"] = 1340.0
-		elif float(c["x"]) > 1340.0:
-			c["x"] = -60.0
+		if float(c["x"]) < -220.0:
+			c["x"] = 1500.0
+		elif float(c["x"]) > 1500.0:
+			c["x"] = -220.0
 	for em in _embers:
 		em["y"] = float(em["y"]) - float(em["spd"]) * (1.45 if boss_phase2_active else 1.0) * dt
 		if float(em["y"]) < -20.0:
@@ -199,18 +199,18 @@ func _draw() -> void:
 	var px: float = cam_x - 640.0
 	# 1. Painted high-res anime underwater background with subtle Parallax depth!
 	if bg_tex != null:
-		draw_texture_rect(bg_tex, Rect2(-120.0 - px * 0.08, -60.0, 1520.0, 840.0), false)
+		draw_texture_rect(bg_tex, Rect2(-360.0 - px * 0.08, -120.0, 2000.0, 980.0), false)
 		# Soft diagonal volumetric underwater sunlit god-rays!
 		var ray_col := Color(0.55, 0.98, 1.0, 0.065) if stage_id == GameState.StageId.CORAL_REEF else (Color(0.28, 0.95, 0.85, 0.055) if stage_id == GameState.StageId.SUNKEN_TEMPLE else Color(0.45, 0.68, 1.0, 0.045))
 		if stage_id == GameState.StageId.KRAKEN_THRONE:
 			ray_col = Color(0.96, 0.36, 0.42, 0.075) if boss_phase2_active else Color(0.68, 0.48, 1.0, 0.055)
 		if stage_id == GameState.StageId.KRAKEN_THRONE and boss_phase2_active:
-			draw_rect(Rect2(-120.0, -60.0, 1520.0, 840.0), Color(0.32, 0.04, 0.10, 0.24))
+			draw_rect(Rect2(-360.0, -120.0, 2000.0, 980.0), Color(0.32, 0.04, 0.10, 0.24))
 		# On Web, tile the pre-baked seamless caustic texture across the stage (fast 1-quad underwater shimmer!)
 		if _is_web and GameState.tex_caustics != null:
 			var c_tint := Color(ray_col.r, ray_col.g, ray_col.b, 0.65)
 			var c_off := Vector2(time * 24.0 - px * 0.12, -time * 16.0)
-			draw_texture_rect_region(GameState.tex_caustics, Rect2(-120.0, -60.0, 1520.0, 840.0), Rect2(c_off, Vector2(960.0, 520.0)), c_tint)
+			draw_texture_rect_region(GameState.tex_caustics, Rect2(-360.0, -120.0, 2000.0, 980.0), Rect2(c_off, Vector2(1260.0, 620.0)), c_tint)
 		for r_i in range(4):
 			var base_rx: float = 160.0 + float(r_i) * 310.0 - px * 0.14 + sin(time * 0.6 + float(r_i) * 1.4) * 35.0
 			var rw: float = 88.0 + float(r_i % 2) * 36.0
@@ -224,7 +224,7 @@ func _draw() -> void:
 			draw_colored_polygon(ray_poly, ray_col)
 
 		# Subtle vignette & contrast floor grounding so fighters pop crisply!
-		draw_rect(Rect2(-120.0, Fighter.FLOOR_Y - 6.0, 1520.0, 220.0), Color(0.02, 0.06, 0.14, 0.22))
+		draw_rect(Rect2(-360.0, Fighter.FLOOR_Y - 6.0, 2000.0, 260.0), Color(0.02, 0.06, 0.14, 0.22))
 		# Animated caustic light-shimmer patches across the seafloor (desktop only)
 		if not _is_web:
 			for sh_i in range(5):
@@ -233,11 +233,11 @@ func _draw() -> void:
 				draw_set_transform(Vector2(sh_x, Fighter.FLOOR_Y + 18.0), 0.0, Vector2(sh_w / 32.0, 0.22))
 				draw_circle(Vector2.ZERO, 32.0, Color(ray_col.r, ray_col.g, ray_col.b, ray_col.a * 1.6))
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		draw_line(Vector2(-120.0, Fighter.FLOOR_Y), Vector2(1400.0, Fighter.FLOOR_Y), Color(0.75, 0.98, 1.0, 0.28), 3.0)
+		draw_line(Vector2(-360.0, Fighter.FLOOR_Y), Vector2(1640.0, Fighter.FLOOR_Y), Color(0.75, 0.98, 1.0, 0.28), 3.0)
 	else:
 		# Graceful fallback gradient if texture is unavailable
-		draw_rect(Rect2(-120.0, -60.0, 1520.0, 840.0), Color("#083344"))
-		draw_rect(Rect2(-120.0, Fighter.FLOOR_Y, 1520.0, 220.0), Color("#264653"))
+		draw_rect(Rect2(-360.0, -120.0, 2000.0, 980.0), Color("#083344"))
+		draw_rect(Rect2(-360.0, Fighter.FLOOR_Y, 2000.0, 260.0), Color("#264653"))
 
 	# 1b. Mid-ground Ambient Underwater Wildlife (Fish / Jellyfish / Mantas)
 	for c in critters:
@@ -327,7 +327,7 @@ func _draw() -> void:
 
 	# 3. Dramatic anime radial speed-lines backdrop during 8-Arm Super!
 	if super_flash_alpha > 0.01:
-		draw_rect(Rect2(-140.0, -100.0, 1560.0, 920.0), Color(0.01, 0.02, 0.08, super_flash_alpha * 0.85))
+		draw_rect(Rect2(-360.0, -120.0, 2000.0, 980.0), Color(0.01, 0.02, 0.08, super_flash_alpha * 0.85))
 		var center := Vector2(640.0, 360.0)
 		for i in range(24):
 			var a: float = float(i) * (TAU / 24.0) + time * 3.0

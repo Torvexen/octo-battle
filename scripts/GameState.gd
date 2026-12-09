@@ -188,6 +188,7 @@ const STRINGS: Dictionary = {
 		"resume": "המשך קרב",
 		"paused": "הפסקה ורשימת מהלכים",
 		"moves_btn": "מהלכים [ESC]",
+		"moves_btn_touch": "⏸  תפריט",
 		"ink_ready": "סופר 8 זרועות מוכן!",
 		"ink_meter": "דיו",
 		"arms_move": "תזוזה",
@@ -235,6 +236,7 @@ const STRINGS: Dictionary = {
 		"touch_on": "מגע: פעיל",
 		"touch_off": "מגע: כבוי",
 		"fullscreen_btn": "מסך מלא [F11]",
+		"fullscreen_btn_touch": "מסך מלא",
 		"t_light": "קלה",
 		"t_heavy": "חזקה",
 		"t_special": "מיוחד",
@@ -393,6 +395,7 @@ const STRINGS: Dictionary = {
 		"resume": "Resume",
 		"paused": "PAUSED & MOVE LIST",
 		"moves_btn": "Moves [ESC]",
+		"moves_btn_touch": "⏸  Menu",
 		"ink_ready": "8-ARM SUPER READY!",
 		"ink_meter": "INK",
 		"arms_move": "Move",
@@ -440,6 +443,7 @@ const STRINGS: Dictionary = {
 		"touch_on": "Touch: ON",
 		"touch_off": "Touch: OFF",
 		"fullscreen_btn": "Fullscreen [F11]",
+		"fullscreen_btn_touch": "Fullscreen",
 		"t_light": "LIGHT",
 		"t_heavy": "HEAVY",
 		"t_special": "SPEC",
@@ -740,10 +744,34 @@ func clear_touch_actions() -> void:
 
 
 func toggle_fullscreen() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.octoToggleFullscreen && window.octoToggleFullscreen()")
+		return
 	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
+func get_viewport_offset(vp_size: Vector2) -> Vector2:
+	return Vector2(maxf(0.0, (vp_size.x - 1280.0) * 0.5), maxf(0.0, (vp_size.y - 720.0) * 0.5))
+
+
+func get_cover_bg_rect(vp_size: Vector2, origin_offset: Vector2, tex: Texture2D, zoom: float = 1.0) -> Rect2:
+	var full_w: float = maxf(vp_size.x, 1280.0)
+	var full_h: float = maxf(vp_size.y, 720.0)
+	var tex_aspect: float = 16.0 / 9.0
+	if tex != null and tex.get_height() > 0:
+		tex_aspect = float(tex.get_width()) / float(tex.get_height())
+	var draw_w: float = full_w
+	var draw_h: float = full_w / tex_aspect
+	if draw_h < full_h:
+		draw_h = full_h
+		draw_w = full_h * tex_aspect
+	draw_w *= zoom
+	draw_h *= zoom
+	var center := Vector2(full_w * 0.5 - origin_offset.x, full_h * 0.5 - origin_offset.y)
+	return Rect2(center.x - draw_w * 0.5, center.y - draw_h * 0.5, draw_w, draw_h)
 
 
 func t(key: String) -> String:

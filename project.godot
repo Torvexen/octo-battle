@@ -20,6 +20,10 @@ run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[audio]
+
+driver/output_latency.web=64
+
 [autoload]
 
 GameState="*res://scripts/GameState.gd"
@@ -30,11 +34,8 @@ SfxPlayer="*res://scripts/SfxPlayer.gd"
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
-window/dpi/allow_hidpi.web=false
-
-[audio]
-
-driver/output_latency.web=64
+window/stretch/aspect="expand"
+window/dpi/allow_hidpi.web=true
 
 [rendering]
 
