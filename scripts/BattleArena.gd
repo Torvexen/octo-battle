@@ -329,6 +329,10 @@ func _on_rematch() -> void:
 
 
 func _process(raw_dt: float) -> void:
+	if hud != null and hud.is_confirm_open():
+		if Input.is_action_just_pressed("ui_cancel") or Input.is_action_just_pressed("game_pause"):
+			hud.close_confirm()
+		return
 	if Input.is_action_just_pressed("game_pause"):
 		_toggle_pause()
 	elif paused and Input.is_action_just_pressed("ui_cancel"):
@@ -607,6 +611,9 @@ func _present_match_over() -> void:
 
 	var show_next: bool = false
 	var allow_rematch: bool = true
+	var allow_chars: bool = true
+	var allow_menu: bool = true
+	var confirm_exit: bool = false
 	var next_lbl: String = ""
 	var rematch_lbl: String = ""
 	var extra: String = ""
@@ -618,11 +625,13 @@ func _present_match_over() -> void:
 			GameState.arcade_run_max_combo = maxi(GameState.arcade_run_max_combo, p1.stat_max_combo)
 			GameState.arcade_run_parries += p1.stat_parries
 			GameState.arcade_run_total_dmg += p1.stat_total_dmg
+			allow_chars = false
 			if is_boss_fight:
 				var rank: String = ArcadeData.compute_rank(GameState.arcade_score, GameState.arcade_continues_used, GameState.ai_difficulty)
 				GameState.record_arcade_clear(GameState.p1_fighter_id, rank, GameState.arcade_score)
 				GameState.arcade_pending_ending = true
 				show_next = true
+				allow_menu = false
 				next_lbl = GameState.t("to_ending")
 				SfxPlayer.play("trophy", 0.02, -3.0)
 				extra = "%s  |  %s: %s  |  %s: %d" % [GameState.t("arcade_champion"), GameState.t("ending_rank"), rank, GameState.t("score"), GameState.arcade_score]
@@ -630,6 +639,7 @@ func _present_match_over() -> void:
 				GameState.record_win(false)
 				GameState.arcade_pending_relic = true
 				show_next = true
+				confirm_exit = true
 				next_lbl = GameState.t("to_relics")
 				extra = "%s %d/%d  |  %s: %d" % [GameState.t("arcade_banner"), GameState.arcade_stage + 1, ArcadeData.TOTAL_STAGES, GameState.t("score"), GameState.arcade_score]
 		elif GameState.game_mode == GameState.GameMode.VS_AI:
@@ -638,6 +648,8 @@ func _present_match_over() -> void:
 		if is_arcade:
 			GameState.record_loss()
 			if GameState.arcade_continues > 0:
+				allow_chars = false
+				confirm_exit = true
 				rematch_lbl = "%s (%d)" % [GameState.t("continue_btn"), GameState.arcade_continues]
 				extra = "%s: %d" % [GameState.t("continues_left"), GameState.arcade_continues]
 			else:
@@ -661,7 +673,7 @@ func _present_match_over() -> void:
 		GameState.t("max_combo"), p2.stat_max_combo,
 		GameState.t("stat_parries"), p2.stat_parries,
 	]
-	hud.show_match_over(champ, st_txt, show_next, extra, next_lbl, rematch_lbl, allow_rematch)
+	hud.show_match_over(champ, st_txt, show_next, extra, next_lbl, rematch_lbl, allow_rematch, allow_chars, allow_menu, confirm_exit)
 
 
 func _has_incoming_projectile(target: Fighter) -> bool:

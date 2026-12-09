@@ -40,6 +40,10 @@ var _action_bar: HBoxContainer
 var _btn_primary: Button
 var _btn_secondary: Button
 var _btn_tertiary: Button
+var _confirm_overlay: ColorRect = null
+var _confirm_panel: PanelContainer = null
+var _confirm_stay_btn: Button = null
+var _confirm_leave_btn: Button = null
 
 
 func _ready() -> void:
@@ -60,7 +64,89 @@ func _ready() -> void:
 
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_combat_intensity(0.0)
+	_build_confirm_modal()
 	_switch_mode(initial_mode)
+	_sync_viewport_layout()
+
+
+func _is_run_in_progress() -> bool:
+	return GameState.arcade_stage > 0 or not GameState.arcade_relics.is_empty()
+
+
+func _build_confirm_modal() -> void:
+	_confirm_overlay = ColorRect.new()
+	_confirm_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_confirm_overlay.color = Color(0.005, 0.02, 0.06, 0.86)
+	_confirm_overlay.visible = false
+	add_child(_confirm_overlay)
+
+	var panel := PanelContainer.new()
+	_confirm_panel = panel
+	panel.position = Vector2(360.0, 225.0)
+	panel.size = Vector2(560.0, 270.0)
+	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#f59e0b"), 22, 26))
+	_confirm_overlay.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 16)
+	panel.add_child(vbox)
+
+	var title := Label.new()
+	title.text = GameState.t("confirm_quit_title")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	GameState.apply_font(title, 26, true)
+	title.add_theme_color_override("font_color", Color("#ffd166"))
+	vbox.add_child(title)
+
+	var body := Label.new()
+	body.text = GameState.t("confirm_quit_body")
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	GameState.apply_font(body, 17, false)
+	body.add_theme_color_override("font_color", Color("#e0f2fe"))
+	vbox.add_child(body)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 18)
+	GameState.apply_row_dir(btn_row)
+	vbox.add_child(btn_row)
+
+	_confirm_stay_btn = _make_btn(GameState.t("confirm_stay"), Color("#0284c7"), true, 200.0)
+	_confirm_stay_btn.focus_mode = Control.FOCUS_ALL
+	_confirm_stay_btn.pressed.connect(func():
+		SfxPlayer.play("ui_move", 0.04, -7.0)
+		_close_quit_confirm()
+	)
+	btn_row.add_child(_confirm_stay_btn)
+
+	_confirm_leave_btn = _make_btn(GameState.t("confirm_leave"), Color("#dc2626"), false, 200.0)
+	_confirm_leave_btn.focus_mode = Control.FOCUS_ALL
+	_confirm_leave_btn.pressed.connect(func():
+		SfxPlayer.play("ui_confirm", 0.04, -6.0)
+		GameState.arcade_tree.clear()
+		GameState.arcade_current_node = {}
+		_confirm_overlay.visible = false
+		back_to_main_menu.emit()
+	)
+	btn_row.add_child(_confirm_leave_btn)
+
+
+func _open_quit_confirm() -> void:
+	if _confirm_overlay == null:
+		return
+	_confirm_overlay.visible = true
+	move_child(_confirm_overlay, -1)
+	SfxPlayer.play("ui_move", 0.04, -7.0)
+	if _confirm_stay_btn != null:
+		_confirm_stay_btn.grab_focus()
+
+
+func _close_quit_confirm() -> void:
+	if _confirm_overlay != null:
+		_confirm_overlay.visible = false
 
 
 func _switch_mode(new_mode: int) -> void:
@@ -92,7 +178,8 @@ func _switch_mode(new_mode: int) -> void:
 
 func _rebuild_buttons() -> void:
 	for c in get_children():
-		c.queue_free()
+		if c != _confirm_overlay:
+			c.queue_free()
 
 	_action_bar = HBoxContainer.new()
 	_action_bar.position = Vector2(180.0, 646.0)
@@ -108,11 +195,15 @@ func _rebuild_buttons() -> void:
 			SfxPlayer.play("ui_confirm", 0.04, -5.0)
 			_switch_mode(Mode.DIALOGUE)
 		)
-		_btn_secondary = _make_btn(GameState.t("back"), Color("#475569"), false, 160.0)
-		_btn_secondary.pressed.connect(func():
-			SfxPlayer.play("ui_move", 0.04, -6.0)
-			back_to_char_select.emit()
-		)
+		if _is_run_in_progress():
+			_btn_secondary = _make_btn(GameState.t("quit_arcade_btn"), Color("#475569"), false, 180.0)
+			_btn_secondary.pressed.connect(_open_quit_confirm)
+		else:
+			_btn_secondary = _make_btn(GameState.t("back"), Color("#475569"), false, 160.0)
+			_btn_secondary.pressed.connect(func():
+				SfxPlayer.play("ui_move", 0.04, -6.0)
+				back_to_char_select.emit()
+			)
 		_action_bar.add_child(_btn_primary)
 		_action_bar.add_child(_btn_secondary)
 	elif mode == Mode.DIALOGUE:
@@ -151,6 +242,8 @@ func _rebuild_buttons() -> void:
 		_action_bar.add_child(_btn_primary)
 		_action_bar.add_child(_btn_secondary)
 		_action_bar.add_child(_btn_tertiary)
+	if _confirm_overlay != null:
+		move_child(_confirm_overlay, -1)
 
 
 func _make_btn(txt: String, col: Color, is_primary: bool, min_w: float) -> Button:
@@ -188,6 +281,8 @@ func _pick_relic(idx: int) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if _confirm_overlay != null and _confirm_overlay.visible:
+		return
 	if event is InputEventMouseMotion:
 		var mp: Vector2 = event.position
 		if mode == Mode.MAP:
@@ -220,13 +315,22 @@ func _gui_input(event: InputEvent) -> void:
 
 func _process(dt: float) -> void:
 	anim_t += dt
+	if _confirm_overlay != null and _confirm_overlay.visible:
+		if Input.is_action_just_pressed("ui_cancel"):
+			SfxPlayer.play("ui_move", 0.04, -7.0)
+			_close_quit_confirm()
+		queue_redraw()
+		return
 	if mode == Mode.MAP:
 		if Input.is_action_just_pressed("ui_accept") or Input.is_action_just_pressed("menu_start"):
 			SfxPlayer.play("ui_confirm", 0.04, -5.0)
 			_switch_mode(Mode.DIALOGUE)
 		elif Input.is_action_just_pressed("ui_cancel"):
-			SfxPlayer.play("ui_move", 0.04, -6.0)
-			back_to_char_select.emit()
+			if _is_run_in_progress():
+				_open_quit_confirm()
+			else:
+				SfxPlayer.play("ui_move", 0.04, -6.0)
+				back_to_char_select.emit()
 	elif mode == Mode.DIALOGUE:
 		if Input.is_action_just_pressed("ui_accept") or Input.is_action_just_pressed("menu_start"):
 			_advance_dialogue()
@@ -261,6 +365,12 @@ func _sync_viewport_layout() -> void:
 		vp = Vector2(1280.0, 720.0)
 	position = GameState.get_viewport_offset(vp)
 	size = Vector2(1280.0, 720.0)
+	if _confirm_overlay != null:
+		_confirm_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_confirm_overlay.position = -position
+		_confirm_overlay.size = vp
+	if _confirm_panel != null:
+		_confirm_panel.position = Vector2(maxf(12.0, (vp.x - _confirm_panel.size.x) * 0.5), maxf(12.0, (vp.y - _confirm_panel.size.y) * 0.5))
 
 
 func _draw() -> void:

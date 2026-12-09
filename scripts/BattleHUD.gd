@@ -69,8 +69,19 @@ var match_stats_card: PanelContainer
 var moves_p1_label: Label
 var moves_p2_label: Label
 var pause_resume_btn: Button
+var pause_rematch_btn: Button
+var pause_chars_btn: Button
+var pause_menu_btn: Button
 var match_rematch_btn: Button
 var match_next_btn: Button
+var match_chars_btn: Button
+var match_menu_btn: Button
+var confirm_overlay: ColorRect
+var _confirm_panel: PanelContainer = null
+var _confirm_stay_btn: Button
+var _confirm_leave_btn: Button
+var _confirm_callback: Callable = Callable()
+var _match_confirm_exit: bool = false
 var train_dummy_btn: Button
 var train_reset_btn: Button
 var train_trial_btn: Button
@@ -126,6 +137,7 @@ func _ready() -> void:
 
 	_build_pause_overlay()
 	_build_match_over_overlay()
+	_build_confirm_overlay()
 	_layout_for_touch(GameState.is_touch_active())
 	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
 		get_viewport().size_changed.connect(_sync_viewport_layout)
@@ -143,6 +155,8 @@ func _sync_viewport_layout() -> void:
 		_pause_panel.position = Vector2(maxf(12.0, (vp.x - _pause_panel.size.x) * 0.5), maxf(12.0, (vp.y - _pause_panel.size.y) * 0.5))
 	if _match_over_panel != null:
 		_match_over_panel.position = Vector2(maxf(12.0, (vp.x - _match_over_panel.size.x) * 0.5), maxf(12.0, (vp.y - _match_over_panel.size.y) * 0.5))
+	if _confirm_panel != null:
+		_confirm_panel.position = Vector2(maxf(12.0, (vp.x - _confirm_panel.size.x) * 0.5), maxf(12.0, (vp.y - _confirm_panel.size.y) * 0.5))
 
 
 func _layout_for_touch(touch_on: bool) -> void:
@@ -274,11 +288,36 @@ func trigger_super_cutin(attacker: Fighter) -> void:
 	cutin_title = str(attacker.data.get(k_sup, GameState.t("super_call")))
 
 
+func _apply_pause_mode_buttons() -> void:
+	if pause_resume_btn == null:
+		return
+	var mode: int = GameState.game_mode
+	pause_resume_btn.visible = true
+	if mode == GameState.GameMode.ARCADE:
+		pause_rematch_btn.visible = false
+		pause_chars_btn.visible = false
+		pause_menu_btn.visible = true
+		pause_menu_btn.text = GameState.t("quit_arcade_btn")
+	elif mode == GameState.GameMode.TRAINING:
+		pause_rematch_btn.visible = false
+		pause_chars_btn.visible = true
+		pause_menu_btn.visible = true
+		pause_menu_btn.text = GameState.t("main_menu")
+	else:
+		pause_rematch_btn.visible = true
+		pause_chars_btn.visible = true
+		pause_menu_btn.visible = true
+		pause_menu_btn.text = GameState.t("main_menu")
+
+
 func set_paused_ui(is_paused: bool) -> void:
+	if not is_paused and confirm_overlay != null:
+		confirm_overlay.visible = false
 	pause_overlay.visible = is_paused
 	if touch_controls != null:
 		touch_controls.set_battle_active(GameState.is_touch_active() and not is_paused and not match_over_overlay.visible)
 	if is_paused:
+		_apply_pause_mode_buttons()
 		_refresh_move_lists()
 		if pause_resume_btn != null:
 			_suppress_focus_sfx = true
@@ -293,7 +332,10 @@ func show_match_over(
 	extra_banner: String = "",
 	next_btn_text: String = "",
 	rematch_btn_text: String = "",
-	allow_rematch: bool = true
+	allow_rematch: bool = true,
+	allow_char_select: bool = true,
+	allow_main_menu: bool = true,
+	confirm_exit_arcade: bool = false
 ) -> void:
 	GameState.apply_font(match_winner_label, 34, true)
 	GameState.apply_font(match_extra_label, 21, true)
@@ -309,6 +351,12 @@ func show_match_over(
 	match_rematch_btn.text = rematch_btn_text if rematch_btn_text != "" else GameState.t("rematch")
 	match_next_btn.visible = show_next_stage
 	match_rematch_btn.visible = (not show_next_stage) and allow_rematch
+	match_chars_btn.visible = allow_char_select
+	match_menu_btn.visible = allow_main_menu
+	_match_confirm_exit = confirm_exit_arcade
+	match_menu_btn.text = GameState.t("quit_arcade_btn") if confirm_exit_arcade else GameState.t("main_menu")
+	if confirm_overlay != null:
+		confirm_overlay.visible = false
 	match_over_overlay.visible = true
 	if touch_controls != null:
 		touch_controls.set_battle_active(false)
@@ -317,10 +365,14 @@ func show_match_over(
 		match_next_btn.grab_focus()
 	elif match_rematch_btn != null and match_rematch_btn.visible:
 		match_rematch_btn.grab_focus()
+	elif match_chars_btn != null and match_chars_btn.visible:
+		match_chars_btn.grab_focus()
 	_suppress_focus_sfx = false
 
 
 func hide_match_over() -> void:
+	if confirm_overlay != null:
+		confirm_overlay.visible = false
 	match_over_overlay.visible = false
 	if touch_controls != null:
 		touch_controls.set_battle_active(GameState.is_touch_active() and not pause_overlay.visible)
@@ -479,17 +531,23 @@ func _build_pause_overlay() -> void:
 	pause_resume_btn.pressed.connect(func(): resume_requested.emit())
 	btn_row.add_child(pause_resume_btn)
 
-	var b_rematch := _make_action_btn(GameState.t("rematch"), Color("#059669"), false)
-	b_rematch.pressed.connect(func(): rematch_requested.emit())
-	btn_row.add_child(b_rematch)
+	pause_rematch_btn = _make_action_btn(GameState.t("rematch"), Color("#059669"), false)
+	pause_rematch_btn.pressed.connect(func(): rematch_requested.emit())
+	btn_row.add_child(pause_rematch_btn)
 
-	var b_chars := _make_action_btn(GameState.t("char_select"), Color("#8b5cf6"), false)
-	b_chars.pressed.connect(func(): char_select_requested.emit())
-	btn_row.add_child(b_chars)
+	pause_chars_btn = _make_action_btn(GameState.t("char_select"), Color("#8b5cf6"), false)
+	pause_chars_btn.pressed.connect(func(): char_select_requested.emit())
+	btn_row.add_child(pause_chars_btn)
 
-	var b_menu := _make_action_btn(GameState.t("main_menu"), Color("#475569"), false)
-	b_menu.pressed.connect(func(): main_menu_requested.emit())
-	btn_row.add_child(b_menu)
+	pause_menu_btn = _make_action_btn(GameState.t("main_menu"), Color("#475569"), false)
+	pause_menu_btn.pressed.connect(func():
+		if GameState.game_mode == GameState.GameMode.ARCADE:
+			_open_quit_confirm(func(): main_menu_requested.emit())
+		else:
+			main_menu_requested.emit()
+	)
+	btn_row.add_child(pause_menu_btn)
+	_apply_pause_mode_buttons()
 
 
 func _build_match_over_overlay() -> void:
@@ -560,13 +618,108 @@ func _build_match_over_overlay() -> void:
 	match_rematch_btn.pressed.connect(func(): rematch_requested.emit())
 	btn_row.add_child(match_rematch_btn)
 
-	var b_chars := _make_action_btn(GameState.t("char_select"), Color("#0284c7"), false)
-	b_chars.pressed.connect(func(): char_select_requested.emit())
-	btn_row.add_child(b_chars)
+	match_chars_btn = _make_action_btn(GameState.t("char_select"), Color("#0284c7"), false)
+	match_chars_btn.pressed.connect(func(): char_select_requested.emit())
+	btn_row.add_child(match_chars_btn)
 
-	var b_menu := _make_action_btn(GameState.t("main_menu"), Color("#475569"), false)
-	b_menu.pressed.connect(func(): main_menu_requested.emit())
-	btn_row.add_child(b_menu)
+	match_menu_btn = _make_action_btn(GameState.t("main_menu"), Color("#475569"), false)
+	match_menu_btn.pressed.connect(func():
+		if _match_confirm_exit:
+			_open_quit_confirm(func(): main_menu_requested.emit())
+		else:
+			main_menu_requested.emit()
+	)
+	btn_row.add_child(match_menu_btn)
+
+
+func _build_confirm_overlay() -> void:
+	confirm_overlay = ColorRect.new()
+	confirm_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	confirm_overlay.color = Color(0.005, 0.02, 0.06, 0.86)
+	confirm_overlay.visible = false
+	add_child(confirm_overlay)
+
+	var panel := PanelContainer.new()
+	_confirm_panel = panel
+	panel.position = Vector2(360.0, 225.0)
+	panel.size = Vector2(560.0, 270.0)
+	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#f59e0b"), 22, 26))
+	confirm_overlay.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 16)
+	panel.add_child(vbox)
+
+	var title := Label.new()
+	title.text = GameState.t("confirm_quit_title")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	GameState.apply_font(title, 26, true)
+	title.add_theme_color_override("font_color", Color("#ffd166"))
+	vbox.add_child(title)
+
+	var body := Label.new()
+	body.text = GameState.t("confirm_quit_body")
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	GameState.apply_font(body, 17, false)
+	body.add_theme_color_override("font_color", Color("#e0f2fe"))
+	vbox.add_child(body)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 18)
+	GameState.apply_row_dir(btn_row)
+	vbox.add_child(btn_row)
+
+	_confirm_stay_btn = _make_action_btn(GameState.t("confirm_stay"), Color("#0284c7"), true)
+	_confirm_stay_btn.custom_minimum_size = Vector2(200.0, 48.0)
+	_confirm_stay_btn.pressed.connect(func():
+		SfxPlayer.play("ui_move", 0.04, -7.0)
+		close_confirm()
+	)
+	btn_row.add_child(_confirm_stay_btn)
+
+	_confirm_leave_btn = _make_action_btn(GameState.t("confirm_leave"), Color("#dc2626"), false)
+	_confirm_leave_btn.custom_minimum_size = Vector2(200.0, 48.0)
+	_confirm_leave_btn.pressed.connect(func():
+		SfxPlayer.play("ui_confirm", 0.04, -6.0)
+		GameState.arcade_tree.clear()
+		GameState.arcade_current_node = {}
+		confirm_overlay.visible = false
+		if _confirm_callback.is_valid():
+			_confirm_callback.call()
+	)
+	btn_row.add_child(_confirm_leave_btn)
+
+
+func _open_quit_confirm(on_confirm: Callable) -> void:
+	_confirm_callback = on_confirm
+	confirm_overlay.visible = true
+	SfxPlayer.play("ui_move", 0.04, -7.0)
+	if _confirm_stay_btn != null:
+		_suppress_focus_sfx = true
+		_confirm_stay_btn.grab_focus()
+		_suppress_focus_sfx = false
+
+
+func is_confirm_open() -> bool:
+	return confirm_overlay != null and confirm_overlay.visible
+
+
+func close_confirm() -> void:
+	if confirm_overlay != null:
+		confirm_overlay.visible = false
+	_suppress_focus_sfx = true
+	if pause_overlay != null and pause_overlay.visible and pause_resume_btn != null:
+		pause_resume_btn.grab_focus()
+	elif match_over_overlay != null and match_over_overlay.visible:
+		if match_next_btn != null and match_next_btn.visible:
+			match_next_btn.grab_focus()
+		elif match_rematch_btn != null and match_rematch_btn.visible:
+			match_rematch_btn.grab_focus()
+	_suppress_focus_sfx = false
 
 
 func _make_action_btn(txt: String, col: Color, is_primary: bool = false) -> Button:
