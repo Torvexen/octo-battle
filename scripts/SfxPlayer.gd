@@ -1,7 +1,7 @@
 extends Node
 ## Studio-grade procedural SFX + adaptive stereo multi-layer soundtrack engine.
 
-const SAMPLE_RATE: int = 22050
+const SAMPLE_RATE: int = 44100
 const BASE_BGM_DB: float = -9.5
 const BGM_TRACKS: Dictionary = {
 	"menu": {"base": "res://assets/music/menu_title.wav", "intense": ""},
@@ -116,7 +116,7 @@ func _ready() -> void:
 	_cached_joypads = Input.get_connected_joypads()
 	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
 		Input.joy_connection_changed.connect(_on_joy_connection_changed)
-	for i in range(10):
+	for i in range(16):
 		var p := AudioStreamPlayer.new()
 		if _is_web:
 			# Hardware browser WebAudio Sample keeps SFX off the single-threaded WASM mixer.
@@ -368,9 +368,15 @@ func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pi
 		return
 	if not _streams.has(sfx_name):
 		return
-	var p: AudioStreamPlayer = _players[_next_player]
-	_next_player = (_next_player + 1) % _players.size()
-	if _is_web and p.playing:
+	var chosen_idx: int = _next_player
+	for offset in range(_players.size()):
+		var cand: int = (_next_player + offset) % _players.size()
+		if not _players[cand].playing:
+			chosen_idx = cand
+			break
+	var p: AudioStreamPlayer = _players[chosen_idx]
+	_next_player = (chosen_idx + 1) % _players.size()
+	if p.playing:
 		p.stop()
 	p.stream = _streams[sfx_name]
 	p.volume_db = vol_db
@@ -378,15 +384,15 @@ func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pi
 		p.pitch_scale = pitch_override
 	else:
 		p.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
-	p.play()
+	p.play(0.0)
 
 
 func _generate_all_sfx() -> void:
 	_streams["ui_move"] = _make_tone(0.06, 520.0, 680.0, 0.35, false, 0.0)
 	_streams["ui_confirm"] = _make_chord(0.16, [440.0, 554.0, 659.0], 0.4)
 	_streams["whiff"] = _make_noise_sweep(0.10, 480.0, 180.0, 0.25)
-	_streams["light_hit"] = _make_impact(0.11, 260.0, 90.0, 0.55, 0.45)
-	_streams["heavy_hit"] = _make_impact(0.22, 160.0, 48.0, 0.85, 0.6)
+	_streams["light_hit"] = _make_impact(0.12, 290.0, 105.0, 0.72, 0.52)
+	_streams["heavy_hit"] = _make_impact(0.24, 195.0, 56.0, 0.96, 0.78)
 	_streams["block"] = _make_tone(0.09, 320.0, 140.0, 0.45, true, 0.2)
 	_streams["grapple"] = _make_suction_pop(0.18)
 	_streams["jet_dash"] = _make_noise_sweep(0.18, 220.0, 680.0, 0.38)
@@ -460,10 +466,12 @@ func _make_impact(dur: float, f0: float, f1: float, amp: float, noise_amt: float
 		var t: float = float(i) / float(n)
 		var freq: float = lerpf(f0, f1, pow(t, 0.5))
 		phase += TAU * freq / float(SAMPLE_RATE)
-		var env: float = pow(1.0 - t, 2.0)
+		var env: float = pow(1.0 - t, 1.85)
 		var body: float = sin(phase)
-		var crack: float = randf_range(-1.0, 1.0) * pow(1.0 - t, 3.0) * noise_amt
-		buf[i] = clampf((body + crack) * env * amp, -1.0, 1.0)
+		var punch: float = sin(phase * 2.02) * 0.48 * pow(1.0 - t, 1.4)
+		var snap: float = (sin(TAU * 680.0 * t * dur) * 0.35 + randf_range(-1.0, 1.0) * noise_amt) * pow(1.0 - t, 3.2)
+		var raw: float = (body + punch + snap) * env * amp
+		buf[i] = clampf(tanh(raw * 1.65), -1.0, 1.0)
 	return _build_wav(buf)
 
 

@@ -865,7 +865,7 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		var is_heavy: bool = bool(move_data.get("heavy", false))
 		var is_super: bool = bool(move_data.get("is_super", false))
 		var combo_pitch: float = 1.0 + minf(float(maxi(attacker.combo_hits - 1, 0)) * 0.06, 0.42)
-		SfxPlayer.play(str(move_data.get("sfx", "light_hit")), 0.04, -4.0 if is_heavy else -6.0, combo_pitch)
+		SfxPlayer.play(str(move_data.get("sfx", "light_hit")), 0.04, -1.5 if is_heavy else -4.0, combo_pitch)
 		SfxPlayer.rumble(defender.player_idx, 0.7 if outcome == "ko" else (0.45 if is_heavy else 0.2), 0.9 if outcome == "ko" else (0.65 if is_heavy else 0.25), 0.28 if outcome == "ko" else (0.14 if is_heavy else 0.08))
 		var atk_style: String = str(attacker.data.get("style", ""))
 		var elem_vfx: String = ""
@@ -1015,7 +1015,7 @@ func _step_projectiles(dt: float) -> void:
 						vfx.spawn(pvfx, proj.position, proj.color_main)
 						if pvfx != "hit_heavy" and pvfx != "ink_burst" and pvfx != "proj_explode_electric":
 							vfx.spawn("hit_heavy", proj.position, proj.color_main)
-						SfxPlayer.play("ink_splat" if proj.kind in ["ink_cloud", "ink_clone"] else "heavy_hit", 0.08, -5.0)
+						SfxPlayer.play("ink_splat" if proj.kind in ["ink_cloud", "ink_clone"] else "heavy_hit", 0.08, -2.5)
 						SfxPlayer.rumble(target.player_idx, 0.4, 0.6, 0.14)
 						shake_mag = 10.0 if is_sup else 6.0
 						if p_out == "ko":
@@ -1063,7 +1063,9 @@ func _update_camera(dt: float) -> void:
 		target_x = (p1.position.x + bonus_chest.position.x) * 0.5
 	var mid_x: float = clampf(target_x, 560.0, 720.0)
 	var dist: float = absf(p1.position.x - (bonus_chest.position.x if (is_bonus_stage and bonus_chest != null) else p2.position.x))
-	var target_zoom: float = clampf(1.10 - dist * 0.00018, 0.98, 1.08) + dramatic_zoom
+	var is_touch: bool = GameState.is_touch_active()
+	var base_zoom: float = clampf(1.22 - dist * 0.00024, 1.00, 1.18) if is_touch else clampf(1.12 - dist * 0.00018, 0.98, 1.10)
+	var target_zoom: float = base_zoom + dramatic_zoom
 	var shake_off := Vector2.ZERO
 	if shake_mag > 0.2:
 		shake_off = Vector2(randf_range(-shake_mag, shake_mag), randf_range(-shake_mag, shake_mag))
@@ -1071,7 +1073,8 @@ func _update_camera(dt: float) -> void:
 	else:
 		shake_mag = 0.0
 
-	cam.position = cam.position.lerp(Vector2(mid_x, 360.0), clampf(dt * 7.0, 0.0, 1.0)) + shake_off
 	var z: float = lerpf(cam.zoom.x, target_zoom, clampf(dt * 5.0, 0.0, 1.0))
+	var zoom_y_bias: float = lerpf(360.0, 392.0, clampf((z - 1.0) / 0.22, 0.0, 1.0)) if is_touch else 360.0
+	cam.position = cam.position.lerp(Vector2(mid_x, zoom_y_bias), clampf(dt * 7.0, 0.0, 1.0)) + shake_off
 	cam.zoom = Vector2(z, z)
 	stage.set_camera_x(cam.position.x)

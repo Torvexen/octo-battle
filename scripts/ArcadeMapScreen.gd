@@ -44,8 +44,10 @@ var _btn_tertiary: Button
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
-	position = Vector2.ZERO
 	size = Vector2(1280.0, 720.0)
+	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
+		get_viewport().size_changed.connect(_sync_viewport_layout)
+	_sync_viewport_layout()
 	bg_tex = GameState.load_texture("res://assets/bg_abyssal_trench.jpg")
 	roster = FighterRoster.get_all()
 	for f in roster:
@@ -253,17 +255,30 @@ func _get_fighter_info(fid: int) -> Dictionary:
 	return FighterRoster.get_by_id(fid)
 
 
+func _sync_viewport_layout() -> void:
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x < 100.0:
+		vp = Vector2(1280.0, 720.0)
+	position = GameState.get_viewport_offset(vp)
+	size = Vector2(1280.0, 720.0)
+
+
 func _draw() -> void:
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x < 100.0:
+		vp = Vector2(1280.0, 720.0)
+	var full_rect := Rect2(-position.x, -position.y, vp.x, vp.y)
+
 	if bg_tex != null:
 		var z: float = 1.015 + sin(anim_t * 0.4) * 0.008
-		var w: float = 1280.0 * z
-		var h: float = 720.0 * z
-		draw_texture_rect(bg_tex, Rect2((1280.0 - w) * 0.5, (720.0 - h) * 0.5, w, h), false)
-		draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.015, 0.05, 0.13, 0.72))
+		draw_texture_rect(bg_tex, GameState.get_cover_bg_rect(vp, position, bg_tex, z), false)
+		draw_rect(full_rect, Color(0.015, 0.05, 0.13, 0.72))
 	else:
-		draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color("#041426"))
+		draw_rect(full_rect, Color("#041426"))
 
-	GameState.draw_ocean_atmosphere(self, Vector2(1280.0, 720.0), anim_t, Color(0.35, 0.75, 1.0, 0.04))
+	draw_set_transform(-position, 0.0, Vector2.ONE)
+	GameState.draw_ocean_atmosphere(self, vp, anim_t, Color(0.35, 0.75, 1.0, 0.04))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	var is_he: bool = GameState.is_rtl()
 	var f_bold: Font = GameState.ui_font_bold

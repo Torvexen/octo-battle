@@ -53,12 +53,15 @@ var cutin_color: Color = Color("#ffd166")
 var cutin_from_left: bool = true
 
 # UI nodes
+var hud_root: Control
 var hud_canvas: Control
 var ink_bar_p1: ColorRect
 var ink_bar_p2: ColorRect
 var pause_btn: Button
 var pause_overlay: ColorRect
 var match_over_overlay: ColorRect
+var _pause_panel: PanelContainer = null
+var _match_over_panel: PanelContainer = null
 var match_winner_label: Label
 var match_extra_label: Label
 var match_stats_label: Label
@@ -80,14 +83,20 @@ var _pad_poll_timer: float = 0.0
 
 func _ready() -> void:
 	_cached_has_pad = not Input.get_connected_joypads().is_empty()
+	hud_root = Control.new()
+	hud_root.size = Vector2(1280.0, 720.0)
+	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hud_root)
+
 	# Liquid-Ink GLSL Shader Bars behind the HUD overlay canvas
 	_build_ink_shader_bars()
 
 	hud_canvas = _HudDrawCanvas.new()
-	hud_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud_canvas.position = Vector2.ZERO
+	hud_canvas.size = Vector2(1280.0, 720.0)
 	hud_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_canvas.set_meta("hud", self)
-	add_child(hud_canvas)
+	hud_root.add_child(hud_canvas)
 
 	pause_btn = Button.new()
 	pause_btn.focus_mode = Control.FOCUS_NONE
@@ -97,20 +106,20 @@ func _ready() -> void:
 	GameState.apply_font(pause_btn, 12 if GameState.game_mode == GameState.GameMode.TRAINING else 13, true)
 	GameState.style_ocean_button(pause_btn, Color("#0284c7"), 9, false, Color("#f0f9ff"), 8, 4)
 	pause_btn.pressed.connect(func(): pause_toggle_requested.emit())
-	add_child(pause_btn)
+	hud_root.add_child(pause_btn)
 
 	if GameState.game_mode == GameState.GameMode.TRAINING:
 		train_dummy_btn = _make_toolbar_btn(GameState.t("cycle_dummy"), Vector2(387.0, 678.0), Color("#7c3aed"), 122.0)
 		train_dummy_btn.pressed.connect(func(): cycle_dummy_requested.emit())
-		add_child(train_dummy_btn)
+		hud_root.add_child(train_dummy_btn)
 
 		train_reset_btn = _make_toolbar_btn(GameState.t("reset_pos"), Vector2(643.0, 678.0), Color("#0284c7"), 122.0)
 		train_reset_btn.pressed.connect(func(): reset_pos_requested.emit())
-		add_child(train_reset_btn)
+		hud_root.add_child(train_reset_btn)
 
 		train_trial_btn = _make_toolbar_btn(GameState.t("next_trial"), Vector2(771.0, 678.0), Color("#059669"), 122.0)
 		train_trial_btn.pressed.connect(func(): cycle_trial_requested.emit())
-		add_child(train_trial_btn)
+		hud_root.add_child(train_trial_btn)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
@@ -118,17 +127,35 @@ func _ready() -> void:
 	_build_pause_overlay()
 	_build_match_over_overlay()
 	_layout_for_touch(GameState.is_touch_active())
+	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
+		get_viewport().size_changed.connect(_sync_viewport_layout)
+	_sync_viewport_layout()
+
+
+func _sync_viewport_layout() -> void:
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	if vp.x < 100.0:
+		vp = Vector2(1280.0, 720.0)
+	var off: Vector2 = GameState.get_viewport_offset(vp)
+	if hud_root != null:
+		hud_root.position = off
+	if _pause_panel != null:
+		_pause_panel.position = Vector2(maxf(12.0, (vp.x - _pause_panel.size.x) * 0.5), maxf(12.0, (vp.y - _pause_panel.size.y) * 0.5))
+	if _match_over_panel != null:
+		_match_over_panel.position = Vector2(maxf(12.0, (vp.x - _match_over_panel.size.x) * 0.5), maxf(12.0, (vp.y - _match_over_panel.size.y) * 0.5))
 
 
 func _layout_for_touch(touch_on: bool) -> void:
 	_last_touch_layout = touch_on
 	if touch_on:
-		ink_bar_p1.position = Vector2(104.0, 114.0)
-		ink_bar_p1.size = Vector2(268.0, 18.0)
-		ink_bar_p2.position = Vector2(908.0, 114.0)
-		ink_bar_p2.size = Vector2(268.0, 18.0)
-		pause_btn.position = Vector2(582.0, 104.0)
-		pause_btn.size = Vector2(116.0, 28.0)
+		ink_bar_p1.position = Vector2(104.0, 128.0)
+		ink_bar_p1.size = Vector2(268.0, 16.0)
+		ink_bar_p2.position = Vector2(908.0, 128.0)
+		ink_bar_p2.size = Vector2(268.0, 16.0)
+		pause_btn.text = GameState.t("moves_btn_touch")
+		GameState.apply_font(pause_btn, 15, true)
+		pause_btn.position = Vector2(574.0, 106.0)
+		pause_btn.size = Vector2(132.0, 38.0)
 		if train_dummy_btn != null:
 			train_dummy_btn.position = Vector2(434.0, 678.0)
 			train_dummy_btn.size = Vector2(132.0, 32.0)
@@ -143,6 +170,8 @@ func _layout_for_touch(touch_on: bool) -> void:
 		ink_bar_p1.size = Vector2(330.0, 24.0)
 		ink_bar_p2.position = Vector2(906.0, 668.0)
 		ink_bar_p2.size = Vector2(330.0, 24.0)
+		pause_btn.text = GameState.t("moves_btn")
+		GameState.apply_font(pause_btn, 12 if GameState.game_mode == GameState.GameMode.TRAINING else 13, true)
 		if GameState.game_mode == GameState.GameMode.TRAINING:
 			pause_btn.position = Vector2(515.0, 678.0)
 			pause_btn.size = Vector2(122.0, 32.0)
@@ -189,7 +218,7 @@ func _build_ink_shader_bars() -> void:
 		m1.shader = sh
 		m1.set_shader_parameter("align_right", 0.0)
 		ink_bar_p1.material = m1
-	add_child(ink_bar_p1)
+	hud_root.add_child(ink_bar_p1)
 
 	ink_bar_p2 = ColorRect.new()
 	ink_bar_p2.position = Vector2(906.0, 668.0)
@@ -200,7 +229,7 @@ func _build_ink_shader_bars() -> void:
 		m2.shader = sh
 		m2.set_shader_parameter("align_right", 1.0)
 		ink_bar_p2.material = m2
-	add_child(ink_bar_p2)
+	hud_root.add_child(ink_bar_p2)
 
 
 func bind_fighters(f1: Fighter, f2: Fighter) -> void:
@@ -364,6 +393,7 @@ func _build_pause_overlay() -> void:
 	add_child(pause_overlay)
 
 	var panel := PanelContainer.new()
+	_pause_panel = panel
 	panel.position = Vector2(120.0, 68.0)
 	panel.size = Vector2(1040.0, 584.0)
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 22, 24))
@@ -470,6 +500,7 @@ func _build_match_over_overlay() -> void:
 	add_child(match_over_overlay)
 
 	var panel := PanelContainer.new()
+	_match_over_panel = panel
 	panel.position = Vector2(260.0, 144.0)
 	panel.size = Vector2(760.0, 424.0)
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#ffd166"), 24, 28))
@@ -686,9 +717,9 @@ class _HudDrawCanvas extends Control:
 		if hud.banner_timer > 0.0 and hud.banner_text != "":
 			var prog: float = 1.0 - (hud.banner_timer / hud.banner_duration)
 			var alpha: float = 1.0 if prog < 0.78 else (1.0 - (prog - 0.78) / 0.22)
-			draw_rect(Rect2(0.0, 260.0, 1280.0, 146.0), Color(0.02, 0.06, 0.15, 0.78 * alpha))
-			draw_line(Vector2(0.0, 260.0), Vector2(1280.0, 260.0), Color(hud.banner_color.r, hud.banner_color.g, hud.banner_color.b, alpha), 4.5)
-			draw_line(Vector2(0.0, 406.0), Vector2(1280.0, 406.0), Color(hud.banner_color.r, hud.banner_color.g, hud.banner_color.b, alpha), 4.5)
+			draw_rect(Rect2(-360.0, 260.0, 2000.0, 146.0), Color(0.02, 0.06, 0.15, 0.78 * alpha))
+			draw_line(Vector2(-360.0, 260.0), Vector2(1640.0, 260.0), Color(hud.banner_color.r, hud.banner_color.g, hud.banner_color.b, alpha), 4.5)
+			draw_line(Vector2(-360.0, 406.0), Vector2(1640.0, 406.0), Color(hud.banner_color.r, hud.banner_color.g, hud.banner_color.b, alpha), 4.5)
 
 			if hud.show_vs_splash:
 				if hud.p1_portrait != null:
@@ -755,20 +786,20 @@ class _HudDrawCanvas extends Control:
 		var fade_out: float = 1.0 if prog < 0.72 else (1.0 - (prog - 0.72) / 0.28)
 		var slide_x: float = lerpf(-420.0 if hud.cutin_from_left else 420.0, 0.0, pow(slide_in, 0.45))
 
-		# Slanted anime dark band across mid-screen
+		# Slanted anime dark band across full expanded screen
 		var band := PackedVector2Array([
-			Vector2(0.0, 225.0), Vector2(1280.0, 195.0),
-			Vector2(1280.0, 395.0), Vector2(0.0, 425.0),
+			Vector2(-360.0, 232.0), Vector2(1640.0, 188.0),
+			Vector2(1640.0, 388.0), Vector2(-360.0, 432.0),
 		])
 		draw_colored_polygon(band, Color(0.02, 0.04, 0.12, 0.88 * fade_out))
 		var c: Color = hud.cutin_color
-		draw_line(Vector2(0.0, 225.0), Vector2(1280.0, 195.0), Color(c.r, c.g, c.b, fade_out), 6.0)
-		draw_line(Vector2(0.0, 425.0), Vector2(1280.0, 395.0), Color(1.0, 0.84, 0.25, fade_out), 6.0)
+		draw_line(Vector2(-360.0, 232.0), Vector2(1640.0, 188.0), Color(c.r, c.g, c.b, fade_out), 6.0)
+		draw_line(Vector2(-360.0, 432.0), Vector2(1640.0, 388.0), Color(1.0, 0.84, 0.25, fade_out), 6.0)
 
 		# High-speed anime streak lines inside band
 		for i in range(10):
 			var ly: float = 230.0 + float(i) * 18.0
-			draw_line(Vector2(0.0, ly), Vector2(1280.0, ly - 26.0), Color(c.r, c.g, c.b, 0.28 * fade_out), 3.0)
+			draw_line(Vector2(-360.0, ly + 8.0), Vector2(1640.0, ly - 34.0), Color(c.r, c.g, c.b, 0.28 * fade_out), 3.0)
 
 		# Portrait + Super Name!
 		var px: float = (130.0 if hud.cutin_from_left else 940.0) + slide_x
