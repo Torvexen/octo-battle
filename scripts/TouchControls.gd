@@ -238,8 +238,8 @@ func _draw() -> void:
 	draw_arc(_stick_center, _stick_outer_r * 0.54, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.20), 1.6, aa)
 
 	var dirs: Array = [
-		[Vector2(-1, 0), "◀", bool(active_held.get("left", false))],
-		[Vector2(1, 0), "▶", bool(active_held.get("right", false))],
+		[Vector2(-1, 0), "◄", bool(active_held.get("left", false))],
+		[Vector2(1, 0), "►", bool(active_held.get("right", false))],
 		[Vector2(0, -1), "▲", bool(active_held.get("up", false))],
 		[Vector2(0, 1), "▼", bool(active_held.get("down", false))],
 	]

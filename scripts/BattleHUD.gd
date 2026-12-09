@@ -153,10 +153,6 @@ func _sync_viewport_layout() -> void:
 		hud_root.position = off
 	if _pause_panel != null:
 		_pause_panel.position = Vector2(maxf(12.0, (vp.x - _pause_panel.size.x) * 0.5), maxf(12.0, (vp.y - _pause_panel.size.y) * 0.5))
-	if _match_over_panel != null:
-		_match_over_panel.position = Vector2(maxf(12.0, (vp.x - _match_over_panel.size.x) * 0.5), maxf(12.0, (vp.y - _match_over_panel.size.y) * 0.5))
-	if _confirm_panel != null:
-		_confirm_panel.position = Vector2(maxf(12.0, (vp.x - _confirm_panel.size.x) * 0.5), maxf(12.0, (vp.y - _confirm_panel.size.y) * 0.5))
 
 
 func _layout_for_touch(touch_on: bool) -> void:
@@ -557,12 +553,18 @@ func _build_match_over_overlay() -> void:
 	match_over_overlay.visible = false
 	add_child(match_over_overlay)
 
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	match_over_overlay.add_child(center)
+
 	var panel := PanelContainer.new()
 	_match_over_panel = panel
-	panel.position = Vector2(260.0, 144.0)
-	panel.size = Vector2(760.0, 424.0)
+	panel.custom_minimum_size = Vector2(740.0, 0.0)
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#ffd166"), 24, 28))
-	match_over_overlay.add_child(panel)
+	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -570,6 +572,7 @@ func _build_match_over_overlay() -> void:
 	panel.add_child(vbox)
 
 	match_winner_label = Label.new()
+	match_winner_label.custom_minimum_size = Vector2(660.0, 0.0)
 	match_winner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	match_winner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	GameState.apply_font(match_winner_label, 34, true)
@@ -577,6 +580,7 @@ func _build_match_over_overlay() -> void:
 	vbox.add_child(match_winner_label)
 
 	match_extra_label = Label.new()
+	match_extra_label.custom_minimum_size = Vector2(660.0, 0.0)
 	match_extra_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	match_extra_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	GameState.apply_font(match_extra_label, 21, true)
@@ -597,6 +601,7 @@ func _build_match_over_overlay() -> void:
 	vbox.add_child(match_stats_card)
 
 	match_stats_label = Label.new()
+	match_stats_label.custom_minimum_size = Vector2(640.0, 0.0)
 	match_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	match_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	GameState.apply_font(match_stats_label, 16, false)
@@ -639,12 +644,18 @@ func _build_confirm_overlay() -> void:
 	confirm_overlay.visible = false
 	add_child(confirm_overlay)
 
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	confirm_overlay.add_child(center)
+
 	var panel := PanelContainer.new()
 	_confirm_panel = panel
-	panel.position = Vector2(360.0, 225.0)
-	panel.size = Vector2(560.0, 270.0)
+	panel.custom_minimum_size = Vector2(560.0, 0.0)
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#f59e0b"), 22, 26))
-	confirm_overlay.add_child(panel)
+	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -654,13 +665,13 @@ func _build_confirm_overlay() -> void:
 	var title := Label.new()
 	title.text = GameState.t("confirm_quit_title")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	GameState.apply_font(title, 26, true)
 	title.add_theme_color_override("font_color", Color("#ffd166"))
 	vbox.add_child(title)
 
 	var body := Label.new()
 	body.text = GameState.t("confirm_quit_body")
+	body.custom_minimum_size = Vector2(500.0, 0.0)
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	GameState.apply_font(body, 17, false)
@@ -920,7 +931,7 @@ class _HudDrawCanvas extends Control:
 			var k_tr: String = "title_he" if is_he else "title_en"
 			var tr_hdr: String = "%s %d/3" % [GameState.t("trial_title"), hud.trial_idx + 1]
 			if cleared:
-				tr_hdr += " ✓"
+				tr_hdr += (" (הושלם)" if is_he else " (OK)")
 			GameState.draw_ui_text(self, f_bold, Vector2(862.0, 384.0), tr_hdr, align, 386.0, 13, Color("#4ade80") if cleared else Color("#fbbf24"))
 			GameState.draw_ui_text(self, f_reg, Vector2(862.0, 406.0), str(hud.current_trial.get(k_tr, "")), align, 386.0, 13, Color.WHITE)
 
