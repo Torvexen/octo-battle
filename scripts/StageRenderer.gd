@@ -199,7 +199,10 @@ func _draw() -> void:
 	var px: float = cam_x - 640.0
 	# 1. Painted high-res anime underwater background with subtle Parallax depth!
 	if bg_tex != null:
-		draw_texture_rect(bg_tex, Rect2(-360.0 - px * 0.08, -120.0, 2000.0, 980.0), false)
+		var is_throne: bool = (stage_id == GameState.StageId.KRAKEN_THRONE)
+		var bg_y: float = -188.0 if is_throne else -132.0
+		var bg_h: float = 940.0 if is_throne else 900.0
+		draw_texture_rect(bg_tex, Rect2(-360.0 - px * 0.08, bg_y, 2000.0, bg_h), false)
 		# Soft diagonal volumetric underwater sunlit god-rays!
 		var ray_col := Color(0.55, 0.98, 1.0, 0.065) if stage_id == GameState.StageId.CORAL_REEF else (Color(0.28, 0.95, 0.85, 0.055) if stage_id == GameState.StageId.SUNKEN_TEMPLE else Color(0.45, 0.68, 1.0, 0.045))
 		if stage_id == GameState.StageId.KRAKEN_THRONE:
@@ -223,8 +226,10 @@ func _draw() -> void:
 			])
 			draw_colored_polygon(ray_poly, ray_col)
 
-		# Subtle vignette & contrast floor grounding so fighters pop crisply!
-		draw_rect(Rect2(-360.0, Fighter.FLOOR_Y - 6.0, 2000.0, 260.0), Color(0.02, 0.06, 0.14, 0.22))
+		# Soft, seamless bottom contrast fade near the lower HUD edge without any hard horizon seam
+		draw_rect(Rect2(-360.0, 638.0, 2000.0, 240.0), Color(0.02, 0.06, 0.14, 0.06))
+		draw_rect(Rect2(-360.0, 668.0, 2000.0, 210.0), Color(0.02, 0.06, 0.14, 0.08))
+		draw_rect(Rect2(-360.0, 696.0, 2000.0, 182.0), Color(0.02, 0.06, 0.14, 0.10))
 		# Animated caustic light-shimmer patches across the seafloor (desktop only)
 		if not _is_web:
 			for sh_i in range(5):
@@ -233,7 +238,6 @@ func _draw() -> void:
 				draw_set_transform(Vector2(sh_x, Fighter.FLOOR_Y + 18.0), 0.0, Vector2(sh_w / 32.0, 0.22))
 				draw_circle(Vector2.ZERO, 32.0, Color(ray_col.r, ray_col.g, ray_col.b, ray_col.a * 1.6))
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		draw_line(Vector2(-360.0, Fighter.FLOOR_Y), Vector2(1640.0, Fighter.FLOOR_Y), Color(0.75, 0.98, 1.0, 0.28), 3.0)
 	else:
 		# Graceful fallback gradient if texture is unavailable
 		draw_rect(Rect2(-360.0, -120.0, 2000.0, 980.0), Color("#083344"))
