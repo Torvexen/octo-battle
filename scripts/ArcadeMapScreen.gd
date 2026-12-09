@@ -80,12 +80,18 @@ func _build_confirm_modal() -> void:
 	_confirm_overlay.visible = false
 	add_child(_confirm_overlay)
 
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_confirm_overlay.add_child(center)
+
 	var panel := PanelContainer.new()
 	_confirm_panel = panel
-	panel.position = Vector2(360.0, 225.0)
-	panel.size = Vector2(560.0, 270.0)
+	panel.custom_minimum_size = Vector2(560.0, 0.0)
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#f59e0b"), 22, 26))
-	_confirm_overlay.add_child(panel)
+	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -95,13 +101,13 @@ func _build_confirm_modal() -> void:
 	var title := Label.new()
 	title.text = GameState.t("confirm_quit_title")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	GameState.apply_font(title, 26, true)
 	title.add_theme_color_override("font_color", Color("#ffd166"))
 	vbox.add_child(title)
 
 	var body := Label.new()
 	body.text = GameState.t("confirm_quit_body")
+	body.custom_minimum_size = Vector2(500.0, 0.0)
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	GameState.apply_font(body, 17, false)
@@ -137,6 +143,7 @@ func _build_confirm_modal() -> void:
 func _open_quit_confirm() -> void:
 	if _confirm_overlay == null:
 		return
+	_sync_viewport_layout()
 	_confirm_overlay.visible = true
 	move_child(_confirm_overlay, -1)
 	SfxPlayer.play("ui_move", 0.04, -7.0)
@@ -369,8 +376,6 @@ func _sync_viewport_layout() -> void:
 		_confirm_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_confirm_overlay.position = -position
 		_confirm_overlay.size = vp
-	if _confirm_panel != null:
-		_confirm_panel.position = Vector2(maxf(12.0, (vp.x - _confirm_panel.size.x) * 0.5), maxf(12.0, (vp.y - _confirm_panel.size.y) * 0.5))
 
 
 func _draw() -> void:
@@ -510,10 +515,10 @@ func _draw_map_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 		var sub_txt: String = ""
 		var sub_col: Color = Color("#bae6fd")
 		if is_done:
-			sub_txt = "✓ %s" % ("הובס" if is_he else "CLEARED")
+			sub_txt = "● %s" % ("הובס" if is_he else "CLEARED")
 			sub_col = Color("#4ade80")
 		elif kind_s == "trial":
-			sub_txt = "★ %s" % ("אתגר" if is_he else "TRIAL")
+			sub_txt = "♦ %s" % ("אתגר" if is_he else "TRIAL")
 			sub_col = Color("#fbbf24")
 		elif kind_s == "rival":
 			sub_txt = "יריב מושבע" if is_he else "RIVAL"
@@ -529,7 +534,7 @@ func _draw_map_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 		GameState.draw_ui_text(self, f_bold, Vector2(tx_x, py + 58.0), sub_txt, align_c, tx_w, 12, sub_col)
 
 		if is_cur:
-			var go_txt: String = "⚔ הבא בתור" if is_he else "⚔ NEXT"
+			var go_txt: String = "► הבא בתור" if is_he else "► NEXT"
 			GameState.draw_ui_text(self, f_bold, Vector2(tx_x, py + 82.0), go_txt, align_c, tx_w, 12, Color("#ffd166"))
 
 	# Bottom Info Bar: Current Stage Details + Relics + Score + Continues

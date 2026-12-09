@@ -257,7 +257,7 @@ func _refresh_labels() -> void:
 	p2_pal_btn.visible = not is_arc
 	p2_info_btn.visible = not is_arc
 	var k_name: String = "name_he" if is_he else "name_en"
-	var arrow: String = "◀ " if is_he else "▶ "
+	var arrow: String = "◄ " if is_he else "► "
 	var p1_pre: String = arrow if picking_slot == 0 else ""
 	var p2_pre: String = arrow if picking_slot == 1 else ""
 	var p2_tag: String = GameState.t("p2_label")
@@ -636,7 +636,14 @@ func _draw() -> void:
 		if i in GameState.arcade_cleared_ids:
 			var cr_badge := Rect2(r.end.x - 28.0, r.position.y + 100.0, 22.0, 20.0)
 			GameState.draw_ocean_card(self, cr_badge, Color("#d97706"), Color("#fef08a"), 6, 1, 0)
-			GameState.draw_ui_text(self, f_bold, Vector2(cr_badge.position.x, cr_badge.position.y + 15.0), "★", HORIZONTAL_ALIGNMENT_CENTER, cr_badge.size.x, 13, Color.WHITE, TextServer.DIRECTION_LTR)
+			var sc_c: Vector2 = cr_badge.get_center()
+			var star_pts := PackedVector2Array()
+			star_pts.resize(10)
+			for s_k in range(10):
+				var sa: float = -PI * 0.5 + float(s_k) * (TAU / 10.0)
+				var sr: float = 6.5 if s_k % 2 == 0 else 2.8
+				star_pts[s_k] = sc_c + Vector2(cos(sa) * sr, sin(sa) * sr)
+			draw_colored_polygon(star_pts, Color.WHITE)
 
 	# Calm Rounded Golden Focus Highlight for Xbox Controller / Keyboard Navigation
 	var pulse: float = 0.68 + 0.24 * sin(anim_t * 4.5)
@@ -982,7 +989,7 @@ class _DossierDrawCanvas extends Control:
 			GameState.draw_ui_multiline(self, f_reg, Vector2(right_x + 14.0, my), "• " + str(moves[m_i]), align, right_w - 28.0, 13, mv_lines, m_col)
 
 		# Bottom Palette & Navigation hint below card (zero overlap with buttons)
-		var pal_hint: String = "X החלפת צבע לתצוגה  |  ◀ / ▶ (או LB / RB) מעבר בין תמנונים  |  A / B / ESC סגירה" if is_he else "Press X to preview Palette  |  ◀ / ▶ (or LB / RB) Switch Fighter  |  A / B / ESC Close"
+		var pal_hint: String = "X החלפת צבע לתצוגה  |  ◄ / ► (או LB / RB) מעבר בין תמנונים  |  A / B / ESC סגירה" if is_he else "Press X to preview Palette  |  ◄ / ► (or LB / RB) Switch Fighter  |  A / B / ESC Close"
 		GameState.draw_ui_text(self, f_reg, Vector2(0.0, 694.0), pal_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 14, Color(0.86, 0.96, 1.0, 0.90))
 
 
