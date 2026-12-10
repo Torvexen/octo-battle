@@ -3,6 +3,8 @@ extends Node2D
 ## High-energy anime arcade VFX: spiky starburst impacts, directional slash streaks,
 ## glowing shockwaves, glossy ink splatters, volumetric bubble pops, and styled callouts.
 
+const MAX_PARTICLES: int = 180
+
 var particles: Array[Dictionary] = []
 var rings: Array[Dictionary] = []
 var starbursts: Array[Dictionary] = []
@@ -10,8 +12,8 @@ var crescents: Array[Dictionary] = []
 var callouts: Array[Dictionary] = []
 var _was_non_empty: bool = false
 var _is_web: bool = false
+var paused: bool = false
 var _shard_poly: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
-var _star_poly: PackedVector2Array = PackedVector2Array()
 
 
 func _ready() -> void:
@@ -258,6 +260,12 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 				"life": 1.0,
 				"age": 0.0,
 			})
+	_trim_particles()
+
+
+func _trim_particles() -> void:
+	if particles.size() > MAX_PARTICLES:
+		particles = particles.slice(particles.size() - MAX_PARTICLES)
 
 
 func _spawn_streaks(pos: Vector2, col: Color, count: int, max_spd: float) -> void:
@@ -273,9 +281,12 @@ func _spawn_streaks(pos: Vector2, col: Color, count: int, max_spd: float) -> voi
 			"age": 0.0,
 			"mode": "streak",
 		})
+	_trim_particles()
 
 
 func _process(dt: float) -> void:
+	if paused:
+		return
 	var i: int = particles.size() - 1
 	while i >= 0:
 		var p: Dictionary = particles[i]
@@ -284,10 +295,10 @@ func _process(dt: float) -> void:
 			particles.remove_at(i)
 		else:
 			var m_str: String = str(p["mode"])
-			if m_str == "shard" or m_str == "droplet":
+			if m_str in ["shard", "droplet", "coin"]:
 				p["vel"] = Vector2(p["vel"]) + Vector2(0.0, 920.0 * dt)
 			p["pos"] = Vector2(p["pos"]) + Vector2(p["vel"]) * dt
-			var damp: float = maxf(0.0, 1.0 - (0.8 if m_str in ["shard", "droplet"] else 2.4) * dt)
+			var damp: float = maxf(0.0, 1.0 - (0.8 if m_str in ["shard", "droplet", "coin"] else 2.4) * dt)
 			p["vel"] = Vector2(p["vel"]) * damp
 		i -= 1
 
@@ -346,8 +357,8 @@ func _draw() -> void:
 		var col: Color = sb["col"]
 		var n_pts: int = int(sb["pts"])
 		var rot: float = float(sb["rot"])
-		_draw_star_poly(pos, max_r, max_r * 0.30, n_pts, rot, Color(col.r, col.g, col.b, alpha * 0.9))
-		_draw_star_poly(pos, max_r * 0.62, max_r * 0.18, n_pts, rot + 0.18, Color(1.0, 1.0, 1.0, alpha))
+		GameState.draw_star_poly(self, pos, max_r, max_r * 0.30, n_pts, rot, Color(col.r, col.g, col.b, alpha * 0.9))
+		GameState.draw_star_poly(self, pos, max_r * 0.62, max_r * 0.18, n_pts, rot + 0.18, Color(1.0, 1.0, 1.0, alpha))
 
 	# 2. Expanding Shockwave Rings
 	for r in rings:
@@ -455,14 +466,3 @@ func _draw() -> void:
 			for off in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 3)]:
 				GameState.draw_ui_text(self, font, pos + Vector2(-140.0, 0.0) + off, txt, HORIZONTAL_ALIGNMENT_CENTER, 280.0, fsz, Color(0.02, 0.04, 0.1, alpha * 0.92))
 			GameState.draw_ui_text(self, font, pos + Vector2(-140.0, 0.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 280.0, fsz, Color(col.r, col.g, col.b, alpha))
-
-
-func _draw_star_poly(center: Vector2, r_out: float, r_in: float, points_cnt: int, rot: float, col: Color) -> void:
-	var total: int = points_cnt * 2
-	if _star_poly.size() != total:
-		_star_poly.resize(total)
-	for i in range(total):
-		var a: float = rot + float(i) * (TAU / float(total))
-		var r: float = r_out if i % 2 == 0 else r_in
-		_star_poly[i] = center + Vector2(cos(a) * r, sin(a) * r)
-	draw_colored_polygon(_star_poly, col)

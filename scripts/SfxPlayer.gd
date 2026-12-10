@@ -14,12 +14,14 @@ const BGM_TRACKS: Dictionary = {
 	"arcade_map": {"base": "res://assets/music/arcade_map.wav", "intense": ""},
 	"arcade_rival": {"base": "res://assets/music/arcade_rival_base.wav", "intense": "res://assets/music/arcade_rival_intense.wav"},
 	"arcade_ending": {"base": "res://assets/music/arcade_ending.wav", "intense": ""},
-	"bonus": {"base": "res://assets/music/bonus.wav", "intense": ""},
 	"victory": {"base": "res://assets/music/victory.wav", "intense": ""},
 }
 
+const WEB_BGM_CACHE_MAX: int = 3
+
 var _streams: Dictionary = {}
 var _bgm_streams: Dictionary = {}
+var _bgm_lru: Array[String] = []
 var _players: Array[AudioStreamPlayer] = []
 var _next_player: int = 0
 
@@ -141,6 +143,7 @@ func _exit_tree() -> void:
 		if bp != null:
 			bp.stream = null
 	_bgm_streams.clear()
+	_bgm_lru.clear()
 	_streams.clear()
 	_music_lpf = null
 
@@ -201,12 +204,30 @@ func _load_bgm_stream(res_path: String) -> AudioStream:
 	if res_path == "":
 		return null
 	if _bgm_streams.has(res_path):
+		_bgm_lru.erase(res_path)
+		_bgm_lru.append(res_path)
 		return _bgm_streams[res_path]
 	if not ResourceLoader.exists(res_path):
 		return null
 	var st: AudioStream = load(res_path) as AudioStream
 	if st != null:
 		_bgm_streams[res_path] = st
+		_bgm_lru.erase(res_path)
+		_bgm_lru.append(res_path)
+		if _is_web:
+			while _bgm_streams.size() > WEB_BGM_CACHE_MAX and _bgm_lru.size() > 1:
+				var evicted: bool = false
+				for i in range(_bgm_lru.size()):
+					var cand: String = _bgm_lru[i]
+					var cand_st: AudioStream = _bgm_streams.get(cand, null)
+					if bgm_player != null and bgm_player.stream == cand_st:
+						continue
+					_bgm_lru.remove_at(i)
+					_bgm_streams.erase(cand)
+					evicted = true
+					break
+				if not evicted:
+					break
 	return st
 
 
@@ -363,7 +384,7 @@ func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
 
 func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0) -> void:
 	if _is_web and not _web_audio_unlocked:
-		_unlock_web_audio()
+		return
 	if not GameState.sound_enabled:
 		return
 	if not _streams.has(sfx_name):
@@ -408,8 +429,6 @@ func _generate_all_sfx() -> void:
 	_streams["rage"] = _make_tone(0.32, 180.0, 740.0, 0.52, true, 0.15)
 	_streams["taunt"] = _make_suction_pop(0.14)
 	_streams["trophy"] = _make_chord(0.36, [523.25, 659.25, 783.99, 1046.50, 1318.51], 0.50)
-	_streams["chest_hit"] = _make_impact(0.14, 310.0, 110.0, 0.65, 0.35)
-	_streams["chest_break"] = _make_chord(0.45, [587.33, 739.99, 880.0, 1174.66, 1479.98], 0.55)
 
 
 func _build_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
@@ -428,13 +447,15 @@ func _build_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 
 func _make_tone(dur: float, f0: float, f1: float, amp: float, square: bool, noise_mix: float) -> AudioStreamWAV:
 	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	var phase: float = 0.0
 	for i in range(n):
-		var t: float = float(i) / float(n)
+		var t: float = float(i) * inv_n
 		var freq: float = lerpf(f0, f1, t)
-		phase += TAU * freq / float(SAMPLE_RATE)
+		phase += tau_sr * freq
 		var env: float = pow(1.0 - t, 1.5)
 		var wave: float = (1.0 if sin(phase) >= 0.0 else -1.0) if square else sin(phase)
 		if noise_mix > 0.0:
@@ -445,27 +466,32 @@ func _make_tone(dur: float, f0: float, f1: float, amp: float, square: bool, nois
 
 func _make_chord(dur: float, freqs: Array, amp: float) -> AudioStreamWAV:
 	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var inv_f_cnt: float = 1.0 / float(freqs.size())
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	for i in range(n):
-		var t: float = float(i) / float(n)
+		var t: float = float(i) * inv_n
 		var env: float = minf(1.0, t * 25.0) * pow(1.0 - t, 1.6)
 		var s: float = 0.0
 		for f in freqs:
-			s += sin(TAU * float(f) * float(i) / float(SAMPLE_RATE))
-		buf[i] = (s / float(freqs.size())) * env * amp
+			s += sin(tau_sr * float(f) * float(i))
+		buf[i] = (s * inv_f_cnt) * env * amp
 	return _build_wav(buf)
 
 
 func _make_impact(dur: float, f0: float, f1: float, amp: float, noise_amt: float) -> AudioStreamWAV:
 	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	var phase: float = 0.0
 	for i in range(n):
-		var t: float = float(i) / float(n)
+		var t: float = float(i) * inv_n
 		var freq: float = lerpf(f0, f1, pow(t, 0.5))
-		phase += TAU * freq / float(SAMPLE_RATE)
+		phase += tau_sr * freq
 		var env: float = pow(1.0 - t, 1.85)
 		var body: float = sin(phase)
 		var punch: float = sin(phase * 2.02) * 0.48 * pow(1.0 - t, 1.4)
@@ -477,12 +503,14 @@ func _make_impact(dur: float, f0: float, f1: float, amp: float, noise_amt: float
 
 func _make_noise_sweep(dur: float, f0: float, f1: float, amp: float) -> AudioStreamWAV:
 	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var inv_sr4: float = 4.0 / float(SAMPLE_RATE)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	var lp: float = 0.0
 	for i in range(n):
-		var t: float = float(i) / float(n)
-		var cutoff: float = clampf(lerpf(f0, f1, t) / float(SAMPLE_RATE) * 4.0, 0.02, 0.9)
+		var t: float = float(i) * inv_n
+		var cutoff: float = clampf(lerpf(f0, f1, t) * inv_sr4, 0.02, 0.9)
 		lp = lerpf(lp, randf_range(-1.0, 1.0), cutoff)
 		var env: float = sin(PI * t)
 		buf[i] = lp * env * amp
@@ -491,13 +519,15 @@ func _make_noise_sweep(dur: float, f0: float, f1: float, amp: float) -> AudioStr
 
 func _make_suction_pop(dur: float) -> AudioStreamWAV:
 	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	var phase: float = 0.0
 	for i in range(n):
-		var t: float = float(i) / float(n)
+		var t: float = float(i) * inv_n
 		var freq: float = 160.0 + 620.0 * pow(t, 2.2)
-		phase += TAU * freq / float(SAMPLE_RATE)
+		phase += tau_sr * freq
 		var env: float = sin(PI * t) * (1.0 - t * 0.4)
 		buf[i] = sin(phase) * env * 0.65
 	return _build_wav(buf)
@@ -505,16 +535,18 @@ func _make_suction_pop(dur: float) -> AudioStreamWAV:
 
 func _make_super_fanfare(dur: float) -> AudioStreamWAV:
 	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	var phase1: float = 0.0
 	var phase2: float = 0.0
 	for i in range(n):
-		var t: float = float(i) / float(n)
+		var t: float = float(i) * inv_n
 		var f1: float = lerpf(220.0, 880.0, pow(t, 0.7))
 		var f2: float = f1 * 1.5
-		phase1 += TAU * f1 / float(SAMPLE_RATE)
-		phase2 += TAU * f2 / float(SAMPLE_RATE)
+		phase1 += tau_sr * f1
+		phase2 += tau_sr * f2
 		var env: float = minf(1.0, t * 15.0) * pow(1.0 - t, 0.9)
 		buf[i] = clampf((sin(phase1) * 0.5 + sin(phase2) * 0.35 + randf_range(-0.2, 0.2) * (1.0 - t)) * env * 0.65, -1.0, 1.0)
 	return _build_wav(buf)
@@ -522,13 +554,15 @@ func _make_super_fanfare(dur: float) -> AudioStreamWAV:
 
 func _make_ko_blast(dur: float) -> AudioStreamWAV:
 	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	var phase: float = 0.0
 	for i in range(n):
-		var t: float = float(i) / float(n)
+		var t: float = float(i) * inv_n
 		var freq: float = lerpf(190.0, 38.0, pow(t, 0.6))
-		phase += TAU * freq / float(SAMPLE_RATE)
+		phase += tau_sr * freq
 		var env: float = pow(1.0 - t, 1.4)
 		var rumble: float = sin(phase) * 0.7 + randf_range(-0.5, 0.5) * pow(1.0 - t, 2.2)
 		buf[i] = clampf(rumble * env * 0.85, -1.0, 1.0)

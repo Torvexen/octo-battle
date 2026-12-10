@@ -1047,6 +1047,14 @@ func _curve_attack(
 			var f_y: float = (spread * 24.0 + cos(anim_time * 30.0 + float(slot)) * 20.0) * s
 			var tip := root + Vector2(f_x, f_y)
 			return _build_bezier(root, root + Vector2(f * 50.0 * r, f_y * 0.4), root + Vector2(f_x * 0.72, f_y * 1.15), tip)
+		"super_abyss":
+			var ab_ang: float = anim_time * 16.0 + float(slot) * (TAU / float(maxi(total, 1)))
+			var ab_rad: float = 178.0 * r * ext
+			var wave_y: float = sin(anim_time * 24.0 + float(slot) * 1.1) * 30.0 * s
+			var tip := root + Vector2(cos(ab_ang) * ab_rad, sin(ab_ang) * ab_rad * 0.78 - 18.0 * s + wave_y)
+			var p1 := root + Vector2(cos(ab_ang - 0.75) * ab_rad * 0.48, sin(ab_ang - 0.75) * ab_rad * 0.36)
+			var p2 := root + Vector2(cos(ab_ang - 0.35) * ab_rad * 0.88, sin(ab_ang - 0.35) * ab_rad * 0.68 - wave_y * 0.5)
+			return _build_bezier(root, p1, p2, tip)
 		_:
 			var def_x: float = f * (115.0 * r * ext)
 			var tip := root + Vector2(def_x, spread * 20.0 * s)
@@ -1177,10 +1185,8 @@ func draw_arm_layer(
 	style: String,
 	body_scale: float,
 	is_active_attack: bool,
-	is_anchored: bool,
 	arm_thickness: float = 1.0,
-	alpha_mult: float = 1.0,
-	is_all_free_air: bool = false
+	alpha_mult: float = 1.0
 ) -> void:
 	# pass_mode: 0 = BACK (0..3 behind mantle), 1 = FRONT_PASSIVE (4..7 locomotion/idle behind mantle rim), 2 = FRONT_ACTIVE (4..7 attack/guard/grapple in front)
 	var is_front_layer: bool = (pass_mode != 0)

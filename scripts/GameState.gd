@@ -30,7 +30,6 @@ var arcade_relics: Array[Dictionary] = []
 var arcade_score: int = 0
 var arcade_continues: int = 3
 var arcade_continues_used: int = 0
-var arcade_rounds_lost: int = 0
 var arcade_run_max_combo: int = 0
 var arcade_run_parries: int = 0
 var arcade_run_total_dmg: int = 0
@@ -42,7 +41,6 @@ var arcade_wins: int = 0
 var best_combo: int = 0
 var win_streak: int = 0
 var best_win_streak: int = 0
-var bonus_high_score: int = 0
 var golden_unlocked: bool = false
 var arcade_cleared_ids: Array[int] = []
 var arcade_best_rank: Dictionary = {}
@@ -52,6 +50,7 @@ var ui_font: Font
 var ui_font_bold: Font
 var _tex_cache: Dictionary = {}
 var _text_line_cache: Dictionary = {}
+var _text_line_keys: Array[String] = []
 var _draw_sb: StyleBoxFlat = null
 var tex_bubble: ImageTexture = null
 var tex_sucker: ImageTexture = null
@@ -72,7 +71,6 @@ const STRINGS: Dictionary = {
 		"play_2p": "2 שחקנים",
 		"play_training": "אימון",
 		"play_arcade": "ארקייד",
-		"how_to_play": "מדריך",
 		"lang_toggle": "English",
 		"records_btn": "שיאים",
 		"guide_btn": "מדריך",
@@ -85,7 +83,6 @@ const STRINGS: Dictionary = {
 		"gold_status_on": "סקין זהב: פתוח!",
 		"gold_status_off": "סקין זהב: סיים ארקייד או קומבו 8",
 		"cleared_roster": "תמנונים שסיימו ארקייד",
-		"controller_label": "בקר משחק",
 		"sound_on": "אפקטים: פעיל",
 		"sound_off": "אפקטים: מושתק",
 		"music_on": "מוזיקה: פעילה",
@@ -129,10 +126,6 @@ const STRINGS: Dictionary = {
 		"ending_rank": "דירוג המסע",
 		"ending_cleared": "המסע הושלם!",
 		"back_menu": "תפריט ראשי",
-		"bonus_title": "שלב בונוס!",
-		"bonus_sub": "רסקו את תיבת האוצר לפני שהזמן נגמר!",
-		"bonus_clear": "אוצר פוצח!",
-		"bonus_time": "נגמר הזמן!",
 		"next_stage": "לשלב הבא!",
 		"arcade_champion": "אלוף הטורניר!",
 		"gold_unlocked": "נפתח סקין זהב אלופים לכל התמנונים!",
@@ -141,13 +134,10 @@ const STRINGS: Dictionary = {
 		"burst_call": "פיצוץ חילוץ!",
 		"burst_ready": "חילוץ",
 		"taunt_call": "בוא הנה!",
-		"air_bonus": "8/8 אוויר!",
 		"trial_clear": "אתגר הושלם!",
 		"trial_title": "אתגר קומבו",
 		"next_trial": "אתגר [F3]",
-		"stat_total_dmg": "נזק כולל",
 		"stat_parries": "הדיפות",
-		"stat_grapples": "לפיתות",
 		"trophies": "גביעים",
 		"streak": "רצף",
 		"score": "ניקוד",
@@ -158,7 +148,6 @@ const STRINGS: Dictionary = {
 		"select_title": "בחירת לוחמי תמנון",
 		"p1_label": "שחקן 1",
 		"p2_label": "שחקן 2",
-		"cpu_label": "מחשב (AI)",
 		"cpu_short": "מחשב",
 		"dummy_label": "בובת אימון",
 		"dummy_short": "בובה",
@@ -177,7 +166,6 @@ const STRINGS: Dictionary = {
 		"max_combo": "שיא קומבו",
 		"last_hit": "מכה אחרונה",
 		"ready": "מוכן!",
-		"choose_fighter": "בחר תמנון",
 		"stage_label": "זירה:",
 		"stage_0": "שונית האלמוגים",
 		"stage_1": "מקדש אטלנטיס",
@@ -214,8 +202,6 @@ const STRINGS: Dictionary = {
 		"arms_move": "תזוזה",
 		"arms_free": "פנויות",
 		"arms_atk": "התקפה",
-		"arms_grd": "הגנה",
-		"arms_grp": "לפיתה",
 		"hits": "מכות",
 		"dmg": "נזק",
 		"counter": "נגד!",
@@ -265,31 +251,6 @@ const STRINGS: Dictionary = {
 		"t_super": "סופר",
 		"t_dash": "סילון",
 		"t_burst": "חילוץ",
-		"guide_title": "שליטה פשוטה (4 כפתורים) ומכניקת 8 הזרועות",
-		"guide_body": """רק 4 כפתורי ליבה — קל ללמוד, כיף לשלוט:
-• קלה (Light): מכה מהירה לקומבואים | למטה+קלה = מכה נמוכה
-• חזקה (Heavy): מכת כוח | למעלה+חזקה = נגד-אוויר | באוויר+חזקה = מטאור
-• מיוחד (Special — L / B): תמיד ירייה/קליע מרחוק (סלע, גל, אש, טורנדו, דיו, הלם)!
-• למטה+מיוחד (S+L / ↓+B): תמיד מהלך טקטי / זינוק / פריצה מיוחדת של התמנון! (25 דיו)
-• לפיתה (Grapple): 3 זרועות נדבקות ושוברות הגנה!
-• הגנה: פשוט מחזיקים "אחורה" (או כפתור הגנה) | סילון: הקשה כפולה קדימה/אחורה (או Shift / RB)
-• סופר 8 זרועות (ב-100% דיו): קלה + חזקה יחד! (או O / RT)
-• פיצוץ חילוץ (B או מיוחד+לפיתה): משחרר מקומבו של היריב פעם בסיבוב! | התגרות (V): גל זרועות +6 דיו
-• זעם מעמקים (מתחת ל-32% חיים): טעינת דיו כפולה והילה מחזקת מכות לקאמבק דרמטי!
-• מד יכולת ייחודית (מתחת למד החיים): לכל תמנון מכניקת קרב ייחודית (כוח גאות, הילוך ברק, הסוואת צל, בועות לחץ, רוח גבית, קריסטלים, חום געשי וזרימת גאות)!
-
-מקלדת — שחקן יחיד (ידיים בנוחות):
-• יד שמאל: W A S D לתזוזה | Space לקפיצה | Shift לסילון
-• יד ימין: J קלה | K חזקה | L מיוחד | I לפיתה | U הגנה | O (או J+K) סופר | B חילוץ | V התגרות
-
-מקלדת — שני שחקנים (גוש 2×2 לכל צד):
-• שחקן 1 (שמאל): W A S D + Space | Shift שמאלי סילון | F קלה | G חזקה | R מיוחד | T לפיתה | F+G (או Y) סופר | B חילוץ
-• שחקן 2 (ימין): חצים | Shift/Ctrl ימני (או Num0) סילון | J (Num1) קלה | K (Num2) חזקה | U (Num4) מיוחד | I (Num5) לפיתה | J+K סופר | N חילוץ
-
-בקר Xbox / PlayStation (מזוהה אוטומטית בתפריטים ובקרב!):
-• תפריטים: סטיק/חצים לניווט | A אישור | B חזרה | LB/RB זירה | Start התחלה/הפסקה
-• קרב: סטיק/חצים תזוזה | X קלה | Y חזקה | B מיוחד | A/LB לפיתה | LT הגנה | RB סילון | RT סופר | L3 חילוץ
-• מצב אימון: F1 החלפת בובה | F2 איפוס מיקום | F3 אתגר קומבו הבא""",
 		"close": "הבנתי, בואו נשחק!"
 	},
 	"en": {
@@ -299,7 +260,6 @@ const STRINGS: Dictionary = {
 		"play_2p": "2P LOCAL",
 		"play_training": "TRAINING",
 		"play_arcade": "ARCADE",
-		"how_to_play": "Guide",
 		"lang_toggle": "עברית",
 		"records_btn": "Records",
 		"guide_btn": "Guide",
@@ -312,7 +272,6 @@ const STRINGS: Dictionary = {
 		"gold_status_on": "Champion Gold: Unlocked!",
 		"gold_status_off": "Champion Gold: Clear Arcade or 8-Hit Combo",
 		"cleared_roster": "ARCADE CLEARS",
-		"controller_label": "Controller",
 		"sound_on": "SFX: ON",
 		"sound_off": "SFX: OFF",
 		"music_on": "Music: ON",
@@ -356,10 +315,6 @@ const STRINGS: Dictionary = {
 		"ending_rank": "CAMPAIGN RANK",
 		"ending_cleared": "CAMPAIGN COMPLETE!",
 		"back_menu": "Main Menu",
-		"bonus_title": "BONUS STAGE!",
-		"bonus_sub": "Smash the Treasure Chest before time runs out!",
-		"bonus_clear": "TREASURE SMASHED!",
-		"bonus_time": "TIME UP!",
 		"next_stage": "Next Stage!",
 		"arcade_champion": "ARCADE CHAMPION!",
 		"gold_unlocked": "Champion Gold Skins Unlocked!",
@@ -368,13 +323,10 @@ const STRINGS: Dictionary = {
 		"burst_call": "INK BURST!",
 		"burst_ready": "BURST",
 		"taunt_call": "BRING IT!",
-		"air_bonus": "8/8 AIR!",
 		"trial_clear": "TRIAL CLEAR!",
 		"trial_title": "COMBO TRIAL",
 		"next_trial": "Trial [F3]",
-		"stat_total_dmg": "Total DMG",
 		"stat_parries": "Parries",
-		"stat_grapples": "Grapples",
 		"trophies": "Trophies",
 		"streak": "Streak",
 		"score": "Score",
@@ -385,7 +337,6 @@ const STRINGS: Dictionary = {
 		"select_title": "CHOOSE YOUR OCTOPUS",
 		"p1_label": "PLAYER 1",
 		"p2_label": "PLAYER 2",
-		"cpu_label": "CPU",
 		"cpu_short": "CPU",
 		"dummy_label": "TRAINING DUMMY",
 		"dummy_short": "Dummy",
@@ -404,7 +355,6 @@ const STRINGS: Dictionary = {
 		"max_combo": "BEST COMBO",
 		"last_hit": "LAST HIT",
 		"ready": "READY!",
-		"choose_fighter": "Pick Fighter",
 		"stage_label": "Arena:",
 		"stage_0": "Coral Reef",
 		"stage_1": "Sunken Temple",
@@ -441,8 +391,6 @@ const STRINGS: Dictionary = {
 		"arms_move": "Move",
 		"arms_free": "Free",
 		"arms_atk": "Atk",
-		"arms_grd": "Guard",
-		"arms_grp": "Grab",
 		"hits": "HITS",
 		"dmg": "DMG",
 		"counter": "COUNTER!",
@@ -492,31 +440,6 @@ const STRINGS: Dictionary = {
 		"t_super": "SUPER",
 		"t_dash": "DASH",
 		"t_burst": "BURST",
-		"guide_title": "Simple 4-Button Controls & 8-Arm Mechanics",
-		"guide_body": """ONLY 4 CORE BUTTONS (Modern Arcade Standard):
-• Light: Fast combo strike | Down+Light = Low Poke
-• Heavy: Power hit | Up+Heavy = Anti-Air | Air+Heavy = Meteor Slam
-• Special (L / B): ALWAYS fires each fighter's ranged projectile shot (Boulder, Wave, Fire, Tornado, Ink, Volt)!
-• Down+Special (S+L / ↓+B): ALWAYS triggers tactical / mobility / close-range signature skill! (25 Ink)
-• Grapple: 3 suction arms that break Guard!
-• Block: Just hold Back (or Block button) | Jet Dash: Double-tap Left/Right (or Shift / RB)
-• 8-Arm Super (at 100% Ink): Press Light + Heavy together! (or O / RT)
-• Ink Burst (B or Special+Grapple): Once-per-round radial escape out of combos! | Taunt (V): +6 Ink wave
-• Abyssal Rage (<32% HP): Double ink regen & +18% comeback power aura!
-• Signature Trait Gauge (under Health Bar): Every octopus has a unique combat mechanic (Tidal Might, Overdrive, Shadow Stealth, Bubble Orbs, Tailwind, Crystal Shards, Magma Heat, Tidal Flow)!
-
-1P KEYBOARD (Natural Two-Hand Layout):
-• Left Hand: W A S D Move | Space Jump | Shift Jet Dash
-• Right Hand: J Light | K Heavy | L Special | I Grapple | U Block | O (or J+K) Super | B Burst | V Taunt
-
-2P SPLIT KEYBOARD (Compact 2×2 Blocks):
-• Player 1 (Left): W A S D + Space | Left Shift Dash | F Light | G Heavy | R Special | T Grapple | F+G (or Y) Super | B Burst
-• Player 2 (Right): Arrows | Right Shift/Ctrl (Num0) Dash | J (Num1) Light | K (Num2) Heavy | U (Num4) Special | I (Num5) Grapple | J+K (or O) Super | N Burst
-
-XBOX / PLAYSTATION CONTROLLER (Full Menus + Combat):
-• Menus: Stick/D-Pad Navigate | A Confirm | B Back | LB/RB Stage | Start Fight/Pause
-• Battle: Stick/D-Pad Move | X Light | Y Heavy | B Special | A/LB Grapple | LT Block | RB Dash | RT Super | L3 Burst
-• Training Mode: F1 Cycle Dummy | F2 Reset Positions | F3 Next Combo Trial""",
 		"close": "Got it!"
 	}
 }
@@ -524,6 +447,7 @@ XBOX / PLAYSTATION CONTROLLER (Full Menus + Combat):
 
 func _ready() -> void:
 	load_save()
+	sync_web_language()
 	_setup_fonts()
 	_setup_input_map()
 	_build_baked_textures()
@@ -533,6 +457,7 @@ func _exit_tree() -> void:
 	_draw_sb = null
 	_tex_cache.clear()
 	_text_line_cache.clear()
+	_text_line_keys.clear()
 	tex_bubble = null
 	tex_sucker = null
 	tex_glow = null
@@ -604,48 +529,56 @@ func _build_baked_textures() -> void:
 			g_img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
 	tex_glow = ImageTexture.create_from_image(g_img)
 
-	# 4. Seamless tileable dual-layer underwater caustics web (256x256 RGBA8)
-	var c_sz: int = 256
-	var c_img := Image.create(c_sz, c_sz, false, Image.FORMAT_RGBA8)
-	for y in range(c_sz):
-		var v: float = (float(y) / float(c_sz)) * TAU
-		for x in range(c_sz):
-			var u: float = (float(x) / float(c_sz)) * TAU
-			var w1: float = sin(u * 2.0 + sin(v * 2.0))
-			var w2: float = cos(v * 3.0 + cos(u * 2.0))
-			var w3: float = sin((u + v) * 2.0)
-			var web1: float = pow(clampf(1.0 - absf(w1 + w2 + w3) * 0.333, 0.0, 1.0), 3.6)
-			var p1: float = sin(u * 3.0 - v * 2.0 + cos(v * 3.0))
-			var p2: float = cos(u * 2.0 + v * 3.0)
-			var web2: float = pow(clampf(1.0 - absf(p1 + p2) * 0.5, 0.0, 1.0), 4.0)
-			var alpha: float = clampf((web1 * 0.65 + web2 * 0.45) * 0.34, 0.0, 0.40)
-			c_img.set_pixel(x, y, Color(0.86, 0.99, 1.0, alpha))
-	tex_caustics = ImageTexture.create_from_image(c_img)
+	# 4. Seamless tileable dual-layer underwater caustics web (256x256 RGBA8, Web fallback only)
+	if OS.has_feature("web"):
+		var c_sz: int = 256
+		var c_img := Image.create(c_sz, c_sz, false, Image.FORMAT_RGBA8)
+		for y in range(c_sz):
+			var v: float = (float(y) / float(c_sz)) * TAU
+			for x in range(c_sz):
+				var u: float = (float(x) / float(c_sz)) * TAU
+				var w1: float = sin(u * 2.0 + sin(v * 2.0))
+				var w2: float = cos(v * 3.0 + cos(u * 2.0))
+				var w3: float = sin((u + v) * 2.0)
+				var web1: float = pow(clampf(1.0 - absf(w1 + w2 + w3) * 0.333, 0.0, 1.0), 3.6)
+				var p1: float = sin(u * 3.0 - v * 2.0 + cos(v * 3.0))
+				var p2: float = cos(u * 2.0 + v * 3.0)
+				var web2: float = pow(clampf(1.0 - absf(p1 + p2) * 0.5, 0.0, 1.0), 4.0)
+				var alpha: float = clampf((web1 * 0.65 + web2 * 0.45) * 0.34, 0.0, 0.40)
+				c_img.set_pixel(x, y, Color(0.86, 0.99, 1.0, alpha))
+		tex_caustics = ImageTexture.create_from_image(c_img)
 
 
 func load_save() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) == OK:
-		language = str(cfg.get_value("settings", "language", "en"))
+		var raw_lang: String = str(cfg.get_value("settings", "language", "en"))
+		language = raw_lang if raw_lang in ["en", "he"] else "en"
 		sound_enabled = bool(cfg.get_value("settings", "sound_enabled", true))
 		music_enabled = bool(cfg.get_value("settings", "music_enabled", true))
-		ai_difficulty = int(cfg.get_value("settings", "ai_difficulty", AIDifficulty.MEDIUM))
-		touch_mode = int(cfg.get_value("settings", "touch_mode", TouchMode.AUTO))
-		arcade_wins = int(cfg.get_value("records", "arcade_wins", 0))
-		best_combo = int(cfg.get_value("records", "best_combo", 0))
-		win_streak = int(cfg.get_value("records", "win_streak", 0))
-		best_win_streak = int(cfg.get_value("records", "best_win_streak", 0))
-		bonus_high_score = int(cfg.get_value("records", "bonus_high_score", 0))
+		ai_difficulty = clampi(int(cfg.get_value("settings", "ai_difficulty", AIDifficulty.MEDIUM)), 0, 2)
+		touch_mode = clampi(int(cfg.get_value("settings", "touch_mode", TouchMode.AUTO)), 0, 2)
+		arcade_wins = maxi(0, int(cfg.get_value("records", "arcade_wins", 0)))
+		best_combo = maxi(0, int(cfg.get_value("records", "best_combo", 0)))
+		win_streak = maxi(0, int(cfg.get_value("records", "win_streak", 0)))
+		best_win_streak = maxi(0, int(cfg.get_value("records", "best_win_streak", 0)))
 		golden_unlocked = bool(cfg.get_value("records", "golden_unlocked", false))
-		arcade_high_score = int(cfg.get_value("records", "arcade_high_score", 0))
+		arcade_high_score = maxi(0, int(cfg.get_value("records", "arcade_high_score", 0)))
 		var raw_cleared = cfg.get_value("records", "arcade_cleared_ids", [])
 		arcade_cleared_ids.clear()
 		if raw_cleared is Array:
 			for cid in raw_cleared:
-				arcade_cleared_ids.append(int(cid))
+				var id_i: int = int(cid)
+				if id_i >= 0 and id_i < 8 and not (id_i in arcade_cleared_ids):
+					arcade_cleared_ids.append(id_i)
 		var raw_ranks = cfg.get_value("records", "arcade_best_rank", {})
+		arcade_best_rank.clear()
 		if raw_ranks is Dictionary:
-			arcade_best_rank = raw_ranks.duplicate()
+			for rk_key in raw_ranks.keys():
+				var id_s: String = str(int(str(rk_key)))
+				var rk_val: String = str(raw_ranks[rk_key])
+				if int(id_s) >= 0 and int(id_s) < 8 and rk_val in ArcadeData.RANK_ORDER:
+					arcade_best_rank[id_s] = rk_val
 	if arcade_wins >= 1 or best_combo >= 8:
 		golden_unlocked = true
 
@@ -663,7 +596,6 @@ func save_progress() -> void:
 	cfg.set_value("records", "best_combo", best_combo)
 	cfg.set_value("records", "win_streak", win_streak)
 	cfg.set_value("records", "best_win_streak", best_win_streak)
-	cfg.set_value("records", "bonus_high_score", bonus_high_score)
 	cfg.set_value("records", "golden_unlocked", golden_unlocked)
 	cfg.set_value("records", "arcade_high_score", arcade_high_score)
 	cfg.set_value("records", "arcade_cleared_ids", arcade_cleared_ids)
@@ -716,7 +648,6 @@ func start_arcade_run(fighter_id: int) -> void:
 	arcade_score = 0
 	arcade_relics.clear()
 	arcade_continues_used = 0
-	arcade_rounds_lost = 0
 	arcade_run_max_combo = 0
 	arcade_run_parries = 0
 	arcade_run_total_dmg = 0
@@ -814,8 +745,13 @@ func get_cover_bg_rect(vp_size: Vector2, origin_offset: Vector2, tex: Texture2D,
 	return Rect2(center.x - draw_w * 0.5, center.y - draw_h * 0.5, draw_w, draw_h)
 
 
+func sync_web_language() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.octoSetLang && window.octoSetLang('%s')" % language)
+
+
 func t(key: String) -> String:
-	var table: Dictionary = STRINGS.get(language, STRINGS["he"])
+	var table: Dictionary = STRINGS.get(language, STRINGS["en"])
 	return str(table.get(key, key))
 
 
@@ -866,8 +802,11 @@ func draw_ui_text(
 	var key: String = "%d|%d|%d|%d|%d|%s" % [font.get_instance_id(), font_size, int(d), int(alignment), w_i, text]
 	var tl: TextLine = _text_line_cache.get(key, null) as TextLine
 	if tl == null:
-		if _text_line_cache.size() >= 220:
-			_text_line_cache.clear()
+		if _text_line_cache.size() >= 240:
+			var evict_n: int = mini(40, _text_line_keys.size())
+			for ei in range(evict_n):
+				_text_line_cache.erase(_text_line_keys[ei])
+			_text_line_keys = _text_line_keys.slice(evict_n)
 		tl = TextLine.new()
 		tl.direction = d
 		tl.alignment = alignment
@@ -875,6 +814,10 @@ func draw_ui_text(
 		if width > 0.0:
 			tl.width = width
 		_text_line_cache[key] = tl
+		_text_line_keys.append(key)
+	else:
+		_text_line_keys.erase(key)
+		_text_line_keys.append(key)
 	tl.draw(canvas.get_canvas_item(), Vector2(pos.x, pos.y - tl.get_line_ascent()), modulate)
 
 
@@ -1043,14 +986,131 @@ func draw_vector_icon(canvas: CanvasItem, kind: String, c: Vector2, r: float, co
 			canvas.draw_line(c + Vector2(-r * 0.78, 0.0), c + Vector2(r * 0.78, 0.0), col, w * 1.15, aa)
 			canvas.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.38, -r * 0.42), c + Vector2(-r * 0.84, 0.0), c + Vector2(-r * 0.38, r * 0.42)]), col, w * 1.1, aa)
 			canvas.draw_polyline(PackedVector2Array([c + Vector2(r * 0.38, -r * 0.42), c + Vector2(r * 0.84, 0.0), c + Vector2(r * 0.38, r * 0.42)]), col, w * 1.1, aa)
+		"special_orb":
+			canvas.draw_circle(c, r * 0.44, col)
+			canvas.draw_arc(c, r * 0.88, -PI * 0.82, PI * 0.18, 12, col, maxf(2.2, w * 1.25), aa)
+			canvas.draw_arc(c, r * 0.88, PI * 0.18, PI * 1.18, 12, Color(1.0, 1.0, 1.0, col.a * 0.55), maxf(1.8, w), aa)
+		"grab_claw":
+			canvas.draw_arc(c + Vector2(-r * 0.30, 0.0), r * 0.62, PI * 0.55, PI * 1.55, 10, col, maxf(2.4, w * 1.3), aa)
+			canvas.draw_arc(c + Vector2(r * 0.30, 0.0), r * 0.62, -PI * 0.55, PI * 0.45, 10, col, maxf(2.4, w * 1.3), aa)
+			canvas.draw_circle(c + Vector2(-r * 0.18, -r * 0.58), r * 0.20, col)
+			canvas.draw_circle(c + Vector2(r * 0.18, -r * 0.58), r * 0.20, col)
+		"burst_ring":
+			canvas.draw_arc(c, r * 0.68, 0.0, TAU, 16, col, maxf(2.2, w * 1.2), aa)
+			for i in range(4):
+				var a: float = float(i) * (PI * 0.5) + PI * 0.25
+				var dir := Vector2(cos(a), sin(a))
+				canvas.draw_line(c + dir * (r * 0.30), c + dir * (r * 0.98), col, maxf(2.2, w * 1.2), aa)
+		"star8":
+			draw_star_poly(canvas, c, r * 1.02, r * 0.45, 8, -PI * 0.5, col)
 		"star", _:
-			var st := PackedVector2Array()
-			st.resize(10)
-			for i in range(10):
-				var a: float = -PI * 0.5 + float(i) * (TAU / 10.0)
-				var rr: float = r * 0.94 if i % 2 == 0 else r * 0.42
-				st[i] = c + Vector2(cos(a) * rr, sin(a) * rr)
-			canvas.draw_colored_polygon(st, col)
+			draw_star_poly(canvas, c, r * 0.94, r * 0.42, 5, -PI * 0.5, col)
+
+
+func get_short_fighter_name(codename: String, is_he: bool) -> String:
+	match codename:
+		"titan": return "טיטאן" if is_he else "TITAN"
+		"spark": return "ספארק" if is_he else "SPARK"
+		"mirage": return "מיראז'" if is_he else "MIRAGE"
+		"cloud": return "קלאוד" if is_he else "CLOUD"
+		"zephyr": return "זפיר" if is_he else "ZEPHYR"
+		"terra": return "טרה" if is_he else "TERRA"
+		"blaze": return "בלייז" if is_he else "BLAZE"
+		"aqua": return "אקווה" if is_he else "AQUA"
+	return codename.to_upper()
+
+
+func sample_cubic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, count: int) -> PackedVector2Array:
+	var arr := PackedVector2Array()
+	arr.resize(count)
+	var denom: float = float(maxi(count - 1, 1))
+	for j in range(count):
+		var t: float = float(j) / denom
+		var omt: float = 1.0 - t
+		arr[j] = p0 * (omt * omt * omt) + p1 * (3.0 * omt * omt * t) + p2 * (3.0 * omt * t * t) + p3 * (t * t * t)
+	return arr
+
+
+func draw_flame_plume(
+	canvas: CanvasItem,
+	base: Vector2,
+	tip: Vector2,
+	base_w: float,
+	sway: float,
+	outer_col: Color,
+	mid_col: Color,
+	core_col: Color,
+	horizontal_sway: bool = true
+) -> void:
+	var axis: Vector2 = tip - base
+	var len_f: float = maxf(axis.length(), 4.0)
+	var dir: Vector2 = axis / len_f
+	var perp := Vector2(-dir.y, dir.x)
+	var sw_vec := Vector2(sway, 0.0) if horizontal_sway else Vector2(0.0, sway)
+	for pass_i in range(3):
+		var scale_w: float = 1.0 if pass_i == 0 else (0.64 if pass_i == 1 else 0.34)
+		var scale_h: float = 1.0 if pass_i == 0 else (0.76 if pass_i == 1 else 0.50)
+		var col: Color = outer_col if pass_i == 0 else (mid_col if pass_i == 1 else core_col)
+		var cur_tip: Vector2 = base + axis * scale_h
+		var left_curve: PackedVector2Array = sample_cubic_bezier(
+			base - perp * (base_w * scale_w),
+			base + axis * (0.28 * scale_h) - perp * (base_w * 0.92 * scale_w) + sw_vec * 0.25,
+			base + axis * (0.65 * scale_h) - perp * (base_w * 0.36 * scale_w) - sw_vec * 0.15,
+			cur_tip,
+			6
+		)
+		var right_curve: PackedVector2Array = sample_cubic_bezier(
+			cur_tip,
+			base + axis * (0.65 * scale_h) + perp * (base_w * 0.36 * scale_w) - sw_vec * 0.15,
+			base + axis * (0.28 * scale_h) + perp * (base_w * 0.92 * scale_w) + sw_vec * 0.25,
+			base + perp * (base_w * scale_w),
+			6
+		)
+		var f_poly := PackedVector2Array()
+		f_poly.append_array(left_curve)
+		f_poly.append_array(right_curve)
+		canvas.draw_colored_polygon(f_poly, col)
+
+
+func draw_beveled_crystal(
+	canvas: CanvasItem,
+	base: Vector2,
+	tip: Vector2,
+	half_w: float,
+	bright_col: Color,
+	dark_col: Color,
+	outline_col: Color,
+	line_w: float = 1.5,
+	aa: bool = true
+) -> void:
+	var axis: Vector2 = tip - base
+	var len_c: float = maxf(axis.length(), 4.0)
+	var dir: Vector2 = axis / len_c
+	var perp := Vector2(-dir.y, dir.x)
+	var mid_l: Vector2 = base + axis * 0.42 - perp * half_w
+	var mid_r: Vector2 = base + axis * 0.42 + perp * half_w
+	var ridge: Vector2 = base + axis * 0.35
+	var b_l: Vector2 = base - perp * (half_w * 0.65)
+	var b_r: Vector2 = base + perp * (half_w * 0.65)
+	var full_poly := PackedVector2Array([b_l, mid_l, tip, mid_r, b_r])
+	var left_face := PackedVector2Array([b_l, mid_l, tip, ridge])
+	var right_face := PackedVector2Array([ridge, tip, mid_r, b_r])
+	canvas.draw_colored_polygon(full_poly, dark_col)
+	canvas.draw_colored_polygon(left_face, bright_col)
+	canvas.draw_colored_polygon(right_face, dark_col)
+	canvas.draw_polyline(full_poly, outline_col, line_w, aa)
+	canvas.draw_line(ridge, tip, Color(1.0, 1.0, 1.0, 0.72), 1.4, aa)
+
+
+func draw_star_poly(canvas: CanvasItem, center: Vector2, outer_r: float, inner_r: float, num_pts: int, rot: float, col: Color) -> void:
+	var n: int = maxi(num_pts, 3) * 2
+	var pts := PackedVector2Array()
+	pts.resize(n)
+	for i in range(n):
+		var a: float = rot + float(i) * (TAU / float(n))
+		var rr: float = outer_r if i % 2 == 0 else inner_r
+		pts[i] = center + Vector2(cos(a) * rr, sin(a) * rr)
+	canvas.draw_colored_polygon(pts, col)
 
 
 func make_ocean_panel_style(

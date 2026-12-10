@@ -26,6 +26,9 @@ var _btn_settings: Button
 var _settings_overlay: ColorRect
 var _records_overlay: ColorRect
 var _guide_overlay: ColorRect
+var _settings_panel: PanelContainer
+var _records_panel: PanelContainer
+var _guide_panel: PanelContainer
 var _settings_close_btn: Button
 var _records_close_btn: Button
 var _btn_guide_close: Button
@@ -98,10 +101,11 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	add_child(_top_bar)
 
 	var target_lang_dir: int = Control.TEXT_DIRECTION_RTL if GameState.language == "en" else Control.TEXT_DIRECTION_LTR
-	_btn_lang = _make_icon_btn(GameState.t("lang_toggle"), "globe", Color("#0369a1"), 150.0, 46.0, 17, false, target_lang_dir)
+	_btn_lang = _make_icon_btn(GameState.t("lang_toggle"), "globe", Color("#0369a1"), 150.0, 46.0, 17, false, target_lang_dir, target_lang_dir == Control.TEXT_DIRECTION_RTL)
 	_btn_lang.pressed.connect(func():
 		SfxPlayer.play("ui_move", 0.04, -6.0)
 		GameState.language = "he" if GameState.language == "en" else "en"
+		GameState.sync_web_language()
 		GameState.save_progress()
 		_rebuild_ui("lang", _active_modal)
 	)
@@ -113,17 +117,17 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_bar.add_child(top_spacer)
 
-	_btn_records = _make_icon_btn(GameState.t("records_btn"), "trophy", Color("#0f3b5f"), 138.0, 46.0, 16)
+	_btn_records = _make_icon_btn(GameState.t("records_btn"), "trophy", Color("#0f3b5f"), 138.0, 46.0, 16, false, -1, is_he)
 	_btn_records.pressed.connect(func(): _open_modal("records"))
 	_top_bar.add_child(_btn_records)
 	_focus_map["records"] = _btn_records
 
-	_btn_guide = _make_icon_btn(GameState.t("guide_btn"), "help", Color("#0f766e"), 130.0, 46.0, 16)
+	_btn_guide = _make_icon_btn(GameState.t("guide_btn"), "help", Color("#0f766e"), 130.0, 46.0, 16, false, -1, is_he)
 	_btn_guide.pressed.connect(func(): _open_modal("guide"))
 	_top_bar.add_child(_btn_guide)
 	_focus_map["guide"] = _btn_guide
 
-	_btn_settings = _make_icon_btn(GameState.t("settings_btn"), "gear", Color("#1e3a5f"), 142.0, 46.0, 16)
+	_btn_settings = _make_icon_btn(GameState.t("settings_btn"), "gear", Color("#1e3a5f"), 142.0, 46.0, 16, false, -1, is_he)
 	_btn_settings.pressed.connect(func(): _open_modal("settings"))
 	_top_bar.add_child(_btn_settings)
 	_focus_map["settings"] = _btn_settings
@@ -208,8 +212,16 @@ func _open_modal(which: String) -> void:
 	_set_modal_visible(which)
 
 
+func _set_bg_focus_enabled(enabled: bool) -> void:
+	var fm: Control.FocusMode = Control.FOCUS_ALL if enabled else Control.FOCUS_NONE
+	for b in [_btn_lang, _btn_records, _btn_guide, _btn_settings, _btn_arcade, _btn_ai, _btn_2p, _btn_train]:
+		if b != null:
+			b.focus_mode = fm
+
+
 func _set_modal_visible(which: String) -> void:
 	_active_modal = which
+	_set_bg_focus_enabled(which == "")
 	if _settings_overlay != null:
 		_settings_overlay.visible = (which == "settings")
 	if _records_overlay != null:
@@ -240,6 +252,15 @@ func _close_modal() -> void:
 		ret_btn.grab_focus()
 
 
+func _bind_backdrop_close(ov: ColorRect, panel: PanelContainer) -> void:
+	ov.mouse_filter = Control.MOUSE_FILTER_STOP
+	ov.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			if panel == null or not panel.get_global_rect().has_point(ev.global_position):
+				_close_modal()
+	)
+
+
 func _build_settings_modal() -> void:
 	_settings_overlay = ColorRect.new()
 	_settings_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -253,11 +274,13 @@ func _build_settings_modal() -> void:
 	_settings_overlay.add_child(center)
 
 	var panel := PanelContainer.new()
+	_settings_panel = panel
 	panel.custom_minimum_size = Vector2(680.0, 0.0)
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 22, 26))
 	center.add_child(panel)
+	_bind_backdrop_close(_settings_overlay, _settings_panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 16)
@@ -409,11 +432,13 @@ func _build_records_modal() -> void:
 	_records_overlay.add_child(center)
 
 	var panel := PanelContainer.new()
+	_records_panel = panel
 	panel.custom_minimum_size = Vector2(880.0, 0.0)
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#ffd166"), 22, 24))
 	center.add_child(panel)
+	_bind_backdrop_close(_records_overlay, _records_panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
@@ -452,11 +477,13 @@ func _build_guide_modal() -> void:
 	_guide_overlay.add_child(center)
 
 	var panel := PanelContainer.new()
+	_guide_panel = panel
 	panel.custom_minimum_size = Vector2(920.0, 0.0)
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 22, 24))
 	center.add_child(panel)
+	_bind_backdrop_close(_guide_overlay, _guide_panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
@@ -716,24 +743,12 @@ class _RecordsCanvas extends Control:
 				draw_texture_rect(ptex, pr, false, Color.WHITE if cleared else Color(0.45, 0.50, 0.58, 0.55))
 			GameState.draw_ocean_card(self, pr, Color(0, 0, 0, 0), bd_col, 8, 2, 0)
 
-			var cn_s: String = _short_name(str(fdata.get("codename", "")), is_he)
+			var cn_s: String = GameState.get_short_fighter_name(str(fdata.get("codename", "")), is_he)
 			GameState.draw_ui_text(self, f_bold, Vector2(cr.position.x + 98.0, cr.position.y + 42.0), cn_s, HORIZONTAL_ALIGNMENT_CENTER, 90.0, 17, Color.WHITE if cleared else Color("#64748b"))
 			if cleared:
 				GameState.draw_vector_icon(self, "star", Vector2(cr.position.x + 124.0, cr.position.y + 72.0), 11.0, Color("#ffd166"), not OS.has_feature("web"))
 				var rk: String = str(GameState.arcade_best_rank.get(str(fid), "A"))
 				GameState.draw_ui_text(self, f_bold, Vector2(cr.position.x + 142.0, cr.position.y + 79.0), rk, HORIZONTAL_ALIGNMENT_LEFT, 40.0, 18, Color("#ffd166"), TextServer.DIRECTION_LTR)
-
-	func _short_name(cn: String, is_he: bool) -> String:
-		match cn:
-			"titan": return "טיטאן" if is_he else "TITAN"
-			"spark": return "ספארק" if is_he else "SPARK"
-			"mirage": return "מיראז'" if is_he else "MIRAGE"
-			"cloud": return "קלאוד" if is_he else "CLOUD"
-			"zephyr": return "זפיר" if is_he else "ZEPHYR"
-			"terra": return "טרה" if is_he else "TERRA"
-			"blaze": return "בלייז" if is_he else "BLAZE"
-			"aqua": return "אקווה" if is_he else "AQUA"
-		return cn.to_upper()
 
 
 class _GuideCanvas extends Control:
@@ -748,43 +763,46 @@ class _GuideCanvas extends Control:
 		var aa: bool = not OS.has_feature("web")
 
 		if menu._guide_tab == 0:
-			# Tab 1: Visual Controls Grid
+			# Tab 1: Visual Controls Grid (icons matched identically with TouchControls)
 			var rows: Array = [
 				["speed", Color("#38bdf8"), "מכה מהירה (קומבו)" if is_he else "Fast Combo Strike", GameState.t("t_light") if is_touch else "J / F  |  Xbox X"],
 				["power", Color("#f59e0b"), "מכת כוח / נגד-אוויר" if is_he else "Power Hit / Anti-Air", GameState.t("t_heavy") if is_touch else "K / G  |  Xbox Y"],
-				["ink", Color("#a855f7"), "ירייה מרחוק (+ למטה = טקטי)" if is_he else "Ranged Shot (Down = Skill)", GameState.t("t_special") if is_touch else "L / R  |  Xbox B"],
+				["special_orb", Color("#a855f7"), "ירייה מרחוק (+ למטה = טקטי)" if is_he else "Ranged Shot (Down = Skill)", GameState.t("t_special") if is_touch else "L / R  |  Xbox B"],
 				["shield", Color("#14b8a6"), "חסימה והדיפה מושלמת" if is_he else "Guard & Perfect Parry", GameState.t("t_block") if is_touch else "Back / U  |  Xbox LT"],
-				["combo", Color("#f43f5e"), "לפיתה שוברת הגנה" if is_he else "Guard-Break Grab", GameState.t("t_grab") if is_touch else "I / T  |  Xbox A / LB"],
-				["star", Color("#fbbf24"), "סופר 8 זרועות (100% דיו)" if is_he else "8-Arm Super (Full Ink)", GameState.t("t_super") if is_touch else "O / J+K  |  Xbox RT"],
+				["grab_claw", Color("#f43f5e"), "לפיתה שוברת הגנה" if is_he else "Guard-Break Grab", GameState.t("t_grab") if is_touch else "I / T  |  Xbox A / LB"],
+				["star8", Color("#fbbf24"), "סופר 8 זרועות (100% דיו)" if is_he else "8-Arm Super (Full Ink)", GameState.t("t_super") if is_touch else "O / J+K  |  Xbox RT"],
 			]
 			for i in range(rows.size()):
 				var it: Array = rows[i]
 				var col: Color = it[1]
 				var c_idx: int = i % 2
 				var r_idx: int = i / 2
-				var cr := Rect2(8.0 + float(c_idx) * 434.0, 8.0 + float(r_idx) * 104.0, 422.0, 92.0)
+				var cr := Rect2(8.0 + float(c_idx) * 434.0, 8.0 + float(r_idx) * 98.0, 422.0, 88.0)
 				GameState.draw_ocean_card(self, cr, Color(0.018, 0.06, 0.14, 0.86), col, 14, 2, 6)
 
 				var orb_x: float = (cr.end.x - 46.0) if is_he else (cr.position.x + 46.0)
-				var orb := Vector2(orb_x, cr.position.y + 46.0)
-				draw_circle(orb, 30.0, Color(col.r, col.g, col.b, 0.25))
-				draw_arc(orb, 30.0, 0.0, TAU, 22, col, 2.8, aa)
-				GameState.draw_vector_icon(self, str(it[0]), orb, 17.0, Color.WHITE, aa)
+				var orb := Vector2(orb_x, cr.position.y + 44.0)
+				draw_circle(orb, 28.0, Color(col.r, col.g, col.b, 0.25))
+				draw_arc(orb, 28.0, 0.0, TAU, 22, col, 2.8, aa)
+				GameState.draw_vector_icon(self, str(it[0]), orb, 16.0, Color.WHITE, aa)
 
 				var tx_x: float = (cr.position.x + 14.0) if is_he else (cr.position.x + 92.0)
 				var tx_w: float = cr.size.x - 106.0
 				var align := HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT
-				GameState.draw_ui_text(self, f_bold, Vector2(tx_x, cr.position.y + 38.0), str(it[2]), align, tx_w, 17, Color.WHITE)
-				GameState.draw_ui_text(self, f_bold, Vector2(tx_x, cr.position.y + 68.0), str(it[3]), align, tx_w, 15, col)
+				GameState.draw_ui_text(self, f_bold, Vector2(tx_x, cr.position.y + 36.0), str(it[2]), align, tx_w, 17, Color.WHITE)
+				var key_dir: int = TextServer.DIRECTION_LTR if not is_touch else -1
+				GameState.draw_ui_text(self, f_bold, Vector2(tx_x, cr.position.y + 66.0), str(it[3]), align, tx_w, 15, col, key_dir)
 
-			var foot_r := Rect2(8.0, 326.0, 856.0, 58.0)
+			var foot_r := Rect2(8.0, 306.0, 856.0, 82.0)
 			GameState.draw_ocean_card(self, foot_r, Color(0.015, 0.05, 0.12, 0.82), Color("#38bdf8"), 14, 1, 0)
-			var foot_txt: String
 			if is_touch:
-				foot_txt = "תנועה: סטיק שמאלי  |  סילון: כפתור סילון  |  חילוץ: מופיע בעת הצורך להחלצות מקומבו" if is_he else "Move: Left Stick  |  Dash: Dash Button  |  Burst: Appears when trapped in combos"
+				var foot_touch: String = "תנועה: סטיק שמאלי  |  סילון: כפתור סילון  |  חילוץ: מופיע בעת הצורך להחלצות מקומבו" if is_he else "Move: Left Stick  |  Dash: Dash Button  |  Burst: Appears when trapped in combos"
+				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 46.0), foot_touch, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 16, Color("#e0f2fe"))
 			else:
-				foot_txt = "תזוזה: WASD + Space  |  סילון: Shift / RB  |  חילוץ: B / L3  |  התגרות: V (+6 דיו)" if is_he else "Move: WASD + Space  |  Dash: Shift / RB  |  Burst: B / L3  |  Taunt: V (+6 Ink)"
-			GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 36.0), foot_txt, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 16, Color("#e0f2fe"))
+				var line1: String = "1P: WASD + Space  |  סילון: Shift / RB  |  חילוץ: B / L3  |  התגרות: V (+6 דיו)" if is_he else "1P: WASD + Space  |  Dash: Shift / RB  |  Burst: B / L3  |  Taunt: V (+6 Ink)"
+				var line2: String = "2P: שחקן 1 WASD + F G R T  |  שחקן 2 חצים + J K U I (או Num 1 2 4 5)" if is_he else "2P: P1 WASD + F G R T  |  P2 Arrows + J K U I (or Num 1 2 4 5)"
+				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 34.0), line1, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 15, Color("#e0f2fe"))
+				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 62.0), line2, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 14, Color("#bae6fd"))
 		else:
 			# Tab 2: 4 Core Battle Mechanics Cards
 			var cards: Array = [

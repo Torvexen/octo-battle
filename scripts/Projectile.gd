@@ -135,6 +135,7 @@ var micro_parts: Array[Dictionary] = []
 var _emit_accum: float = 0.0
 var _aura_rect: ColorRect = null
 var _aura_mat: ShaderMaterial = null
+var _aa: bool = not OS.has_feature("web")
 
 
 func _ensure_shader() -> void:
@@ -211,6 +212,12 @@ func setup(
 	elif p_kind == "tidal_wave":
 		knockback = Vector2(310.0, -160.0)
 		hitstun = 0.38
+	elif p_kind == "void_orb":
+		knockback = Vector2(260.0, -140.0)
+		hitstun = 0.36
+	elif p_kind == "abyss_tentacle":
+		knockback = Vector2(260.0, -410.0)
+		hitstun = 0.44
 
 	_setup_shader_aura()
 
@@ -442,7 +449,7 @@ func _draw() -> void:
 				tr_col = color_dark.lerp(color_main, t_tr * 0.55)
 			elif kind == "boulder":
 				tr_col = Color(0.36, 0.28, 0.24).lerp(color_main, t_tr * 0.35)
-			draw_line(p_a, p_b, Color(tr_col.r, tr_col.g, tr_col.b, 0.42 * t_tr * fade), tr_w, true)
+			draw_line(p_a, p_b, Color(tr_col.r, tr_col.g, tr_col.b, 0.42 * t_tr * fade), tr_w, _aa)
 
 	if _aura_rect == null and kind != "abyss_tentacle":
 		var ar: float = radius * 1.9
@@ -478,9 +485,9 @@ func _draw_bubble(fade: float) -> void:
 	draw_set_transform(Vector2.ZERO, dir_n.angle(), stretch)
 	draw_circle(Vector2.ZERO, radius + 6.0, Color(color_main.r, color_main.g, color_main.b, 0.24 * fade))
 	draw_circle(Vector2.ZERO, radius, Color(color_main.r, color_main.g, color_main.b, 0.55 * fade))
-	draw_arc(Vector2.ZERO, radius * 0.86, 0.3, 2.3, 14, Color(0.90, 0.65, 1.0, 0.55 * fade), 4.0, true)
-	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 26, Color(0.92, 0.99, 1.0, 0.94 * fade), 3.2, true)
-	draw_arc(Vector2.ZERO, radius * 0.72, -2.5, -0.9, 12, Color(1.0, 1.0, 1.0, 0.90 * fade), 3.6, true)
+	draw_arc(Vector2.ZERO, radius * 0.86, 0.3, 2.3, 14, Color(0.90, 0.65, 1.0, 0.55 * fade), 4.0, _aa)
+	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 26, Color(0.92, 0.99, 1.0, 0.94 * fade), 3.2, _aa)
+	draw_arc(Vector2.ZERO, radius * 0.72, -2.5, -0.9, 12, Color(1.0, 1.0, 1.0, 0.90 * fade), 3.6, _aa)
 	draw_circle(Vector2(-radius * 0.35, -radius * 0.35), radius * 0.18, Color(1.0, 1.0, 1.0, 0.94 * fade))
 	draw_circle(Vector2(radius * 0.32, radius * 0.32), radius * 0.09, Color(1.0, 1.0, 1.0, 0.72 * fade))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -504,8 +511,8 @@ func _draw_ink_cloud(fade: float) -> void:
 		var sa: float = float(i) * (TAU / 5.0) + age * 2.1
 		var sp := Vector2(cos(sa) * radius * 0.36, sin(sa) * radius * 0.28)
 		draw_circle(sp + Vector2(-5.0, -5.0), radius * 0.14, Color(0.65, 0.75, 1.0, 0.36 * fade))
-	draw_arc(Vector2.ZERO, radius * 0.88, age * 2.5, age * 2.5 + PI * 1.25, 18, Color(color_main.r, color_main.g, color_main.b, 0.65 * fade), 3.4, true)
-	draw_arc(Vector2.ZERO, radius * 0.56, -age * 3.2, -age * 3.2 + PI * 1.1, 14, Color(color_main.r, color_main.g, color_main.b, 0.50 * fade), 2.5, true)
+	draw_arc(Vector2.ZERO, radius * 0.88, age * 2.5, age * 2.5 + PI * 1.25, 18, Color(color_main.r, color_main.g, color_main.b, 0.65 * fade), 3.4, _aa)
+	draw_arc(Vector2.ZERO, radius * 0.56, -age * 3.2, -age * 3.2 + PI * 1.1, 14, Color(color_main.r, color_main.g, color_main.b, 0.50 * fade), 2.5, _aa)
 
 
 func _draw_shockwave(fade: float) -> void:
@@ -528,8 +535,8 @@ func _draw_shockwave(fade: float) -> void:
 		var fill_c: Color = Color(color_main.r, color_main.g, color_main.b, 0.86 * fade) if layer == 0 else Color(1.0, 0.94, 0.68, 0.90 * fade)
 		draw_colored_polygon(poly, fill_c)
 		if layer == 0:
-			draw_polyline(poly, out_col, 3.6, true)
-	draw_line(Vector2(-dir_x * radius * 1.1, 14.0), Vector2(dir_x * radius * 1.05, 14.0), Color(1.0, 0.96, 0.75, 0.92 * fade), 4.0, true)
+			draw_polyline(poly, out_col, 3.6, _aa)
+	draw_line(Vector2(-dir_x * radius * 1.1, 14.0), Vector2(dir_x * radius * 1.05, 14.0), Color(1.0, 0.96, 0.75, 0.92 * fade), 4.0, _aa)
 
 
 func _draw_ink_clone(fade: float) -> void:
@@ -537,29 +544,29 @@ func _draw_ink_clone(fade: float) -> void:
 	var pulse: float = 0.65 + 0.35 * sin(age * 12.0)
 	var ring_col: Color = color_main if armed else Color(0.65, 0.55, 0.85)
 	draw_set_transform(Vector2(0.0, 26.0), 0.0, Vector2(1.0, 0.38))
-	draw_arc(Vector2.ZERO, radius * (0.95 + 0.1 * sin(age * 8.0)), 0.0, TAU, 24, Color(ring_col.r, ring_col.g, ring_col.b, pulse * fade), 4.5, true)
-	draw_arc(Vector2.ZERO, radius * 0.62, age * 4.0, age * 4.0 + PI * 1.4, 16, Color(1.0, 1.0, 1.0, 0.7 * pulse * fade), 3.0, true)
+	draw_arc(Vector2.ZERO, radius * (0.95 + 0.1 * sin(age * 8.0)), 0.0, TAU, 24, Color(ring_col.r, ring_col.g, ring_col.b, pulse * fade), 4.5, _aa)
+	draw_arc(Vector2.ZERO, radius * 0.62, age * 4.0, age * 4.0 + PI * 1.4, 16, Color(1.0, 1.0, 1.0, 0.7 * pulse * fade), 3.0, _aa)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 6 swaying phantom octopus tentacles
 	for t_i in range(6):
 		var side: float = (float(t_i) - 2.5) * 9.0
 		var sway: float = sin(age * 9.0 + float(t_i) * 1.2) * 8.0
-		var pts: PackedVector2Array = _sample_cubic_bezier(
+		var pts: PackedVector2Array = GameState.sample_cubic_bezier(
 			Vector2(side * 0.45, 2.0),
 			Vector2(side * 0.85 + sway * 0.4, 16.0),
 			Vector2(side * 1.05 - sway * 0.5, 28.0),
 			Vector2(side * 0.95 + sway, 38.0),
 			7
 		)
-		draw_polyline(pts, Color(color_dark.r, color_dark.g, color_dark.b, 0.88 * fade), 6.5, true)
-		draw_polyline(pts, Color(ring_col.r, ring_col.g, ring_col.b, 0.45 * fade), 2.0, true)
+		draw_polyline(pts, Color(color_dark.r, color_dark.g, color_dark.b, 0.88 * fade), 6.5, _aa)
+		draw_polyline(pts, Color(ring_col.r, ring_col.g, ring_col.b, 0.45 * fade), 2.0, _aa)
 
 	# Sculpted phantom decoy dome + glowing turquoise eyes
 	var bob: float = sin(age * 6.0) * 3.0
 	var head_c := Vector2(0.0, -14.0 + bob)
 	draw_circle(head_c, 22.0, Color(color_dark.r, color_dark.g, color_dark.b, 0.92 * fade))
-	draw_arc(head_c, 22.0, 0.0, TAU, 22, Color(ring_col.r, ring_col.g, ring_col.b, 0.86 * fade), 2.8, true)
+	draw_arc(head_c, 22.0, 0.0, TAU, 22, Color(ring_col.r, ring_col.g, ring_col.b, 0.86 * fade), 2.8, _aa)
 	draw_circle(head_c + Vector2(-7.0, 2.0), 4.2, Color(ring_col.r, ring_col.g, ring_col.b, fade))
 	draw_circle(head_c + Vector2(7.0, 2.0), 4.2, Color(ring_col.r, ring_col.g, ring_col.b, fade))
 	draw_circle(head_c + Vector2(-7.0, 2.0), 1.8, Color(1.0, 1.0, 1.0, fade))
@@ -572,7 +579,7 @@ func _draw_volt_mine(fade: float) -> void:
 	for ring_i in range(2):
 		var tilt_a: float = (0.55 if ring_i == 0 else -0.55) + age * (3.5 if ring_i == 0 else -4.2)
 		draw_set_transform(Vector2.ZERO, tilt_a, Vector2(1.18, 0.48))
-		draw_arc(Vector2.ZERO, radius * 1.15, 0.0, TAU, 22, Color(color_main.r, color_main.g, color_main.b, 0.75 * fade), 3.2, true)
+		draw_arc(Vector2.ZERO, radius * 1.15, 0.0, TAU, 22, Color(color_main.r, color_main.g, color_main.b, 0.75 * fade), 3.2, _aa)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Plasma core layers
@@ -590,14 +597,14 @@ func _draw_volt_mine(fade: float) -> void:
 			var jitter: float = sin(age * 42.0 + float(b_i * 7 + seg * 13)) * 0.36 if (seg == 1 or seg == 2) else 0.0
 			var a: float = base_a + jitter
 			b_pts[seg] = Vector2(cos(a), sin(a)) * (radius * frac)
-		draw_polyline(b_pts, Color(color_main.r, color_main.g, color_main.b, 0.85 * pulse * fade), 4.5, true)
-		draw_polyline(b_pts, Color(1.0, 1.0, 1.0, pulse * fade), 2.0, true)
+		draw_polyline(b_pts, Color(color_main.r, color_main.g, color_main.b, 0.85 * pulse * fade), 4.5, _aa)
+		draw_polyline(b_pts, Color(1.0, 1.0, 1.0, pulse * fade), 2.0, _aa)
 
 
 func _draw_ink_blade(fade: float) -> void:
 	var spin: float = age * 19.0
 	# Curved glowing motion smear arc + concave razor 4-blade ink shuriken
-	draw_arc(Vector2.ZERO, radius * 1.24, spin - 1.8, spin + 0.5, 14, Color(color_main.r, color_main.g, color_main.b, 0.65 * fade), 5.0, true)
+	draw_arc(Vector2.ZERO, radius * 1.24, spin - 1.8, spin + 0.5, 14, Color(color_main.r, color_main.g, color_main.b, 0.65 * fade), 5.0, _aa)
 	for pass_i in range(2):
 		var sc: float = 1.0 if pass_i == 0 else 0.66
 		var col: Color = Color(color_dark.r, color_dark.g, color_dark.b, 0.94 * fade) if pass_i == 0 else Color(color_main.r, color_main.g, color_main.b, 0.88 * fade)
@@ -609,7 +616,7 @@ func _draw_ink_blade(fade: float) -> void:
 			b_pts[i] = Vector2(cos(a) * rr, sin(a) * rr)
 		draw_colored_polygon(b_pts, col)
 		if pass_i == 0:
-			draw_polyline(b_pts, Color(color_main.r, color_main.g, color_main.b, 0.95 * fade), 2.6, true)
+			draw_polyline(b_pts, Color(color_main.r, color_main.g, color_main.b, 0.95 * fade), 2.6, _aa)
 	draw_circle(Vector2.ZERO, radius * 0.24, Color(1.0, 1.0, 1.0, fade))
 
 
@@ -619,7 +626,7 @@ func _draw_geyser(fade: float) -> void:
 		var warn_r: float = radius * (0.45 + age * 4.2)
 		draw_set_transform(Vector2(0.0, 44.0), 0.0, Vector2(1.0, 0.38))
 		draw_circle(Vector2.ZERO, warn_r, Color(color_main.r, color_main.g, color_main.b, 0.28 * pulse_w))
-		draw_arc(Vector2.ZERO, warn_r, 0.0, TAU, 22, Color(0.88, 0.99, 1.0, 0.95), 4.5, true)
+		draw_arc(Vector2.ZERO, warn_r, 0.0, TAU, 22, Color(0.88, 0.99, 1.0, 0.95), 4.5, _aa)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		for b_i in range(4):
 			var bx: float = sin(float(b_i) * 2.1 + age * 18.0) * radius * 0.6
@@ -679,8 +686,8 @@ func _draw_tornado(fade: float) -> void:
 		var ox: float = sin(age * 22.0 + float(k) * 1.3) * 11.0
 		var rot_a: float = age * 14.0 + float(k) * 1.1
 		draw_set_transform(Vector2(ox, ky), 0.0, Vector2(1.0, 0.36))
-		draw_arc(Vector2.ZERO, kw, rot_a, rot_a + PI * 1.45, 18, Color(color_main.r, color_main.g, color_main.b, (0.92 - frac * 0.14) * fade), 4.6, true)
-		draw_arc(Vector2.ZERO, kw * 0.72, -rot_a, -rot_a + PI * 1.25, 14, Color(0.95, 0.99, 1.0, 0.82 * fade), 2.8, true)
+		draw_arc(Vector2.ZERO, kw, rot_a, rot_a + PI * 1.45, 18, Color(color_main.r, color_main.g, color_main.b, (0.92 - frac * 0.14) * fade), 4.6, _aa)
+		draw_arc(Vector2.ZERO, kw * 0.72, -rot_a, -rot_a + PI * 1.25, 14, Color(0.95, 0.99, 1.0, 0.82 * fade), 2.8, _aa)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -698,7 +705,7 @@ func _draw_boulder(fade: float) -> void:
 		var ca: float = float(ci) * (TAU / 3.0) + 0.4
 		var c_base := Vector2(cos(ca), sin(ca)) * (radius * 0.72)
 		var c_tip := Vector2(cos(ca), sin(ca)) * (radius * 1.28)
-		_draw_beveled_crystal(c_base, c_tip, radius * 0.22, c_lit, c_dark, out_c)
+		GameState.draw_beveled_crystal(self, c_base, c_tip, radius * 0.22, c_lit, c_dark, out_c, 2.2, _aa)
 
 	# Multi-faceted sculpted granite rock body
 	var rock_pts := PackedVector2Array()
@@ -714,8 +721,8 @@ func _draw_boulder(fade: float) -> void:
 	var dark_facet := PackedVector2Array([rock_pts[0], rock_pts[1], rock_pts[2], rock_pts[3], Vector2.ZERO])
 	draw_colored_polygon(lit_facet, Color(0.48, 0.39, 0.34, fade))
 	draw_colored_polygon(dark_facet, Color(0.22, 0.17, 0.15, fade))
-	draw_polyline(rock_pts, out_c, 3.6, true)
-	draw_line(rock_pts[5], Vector2.ZERO, out_c, 2.2, true)
+	draw_polyline(rock_pts, out_c, 3.6, _aa)
+	draw_line(rock_pts[5], Vector2.ZERO, out_c, 2.2, _aa)
 
 	# Glowing emerald fissure crack across boulder face
 	draw_polyline(PackedVector2Array([
@@ -723,7 +730,7 @@ func _draw_boulder(fade: float) -> void:
 		Vector2(-radius * 0.10, radius * 0.06),
 		Vector2(radius * 0.14, -radius * 0.24),
 		Vector2(radius * 0.50, radius * 0.16),
-	]), Color(color_main.r, color_main.g, color_main.b, 0.94 * fade), 3.0, true)
+	]), Color(color_main.r, color_main.g, color_main.b, 0.94 * fade), 3.0, _aa)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -731,9 +738,9 @@ func _draw_earth_spire(fade: float) -> void:
 	if age < 0.08:
 		var pulse_e: float = 0.7 + 0.3 * sin(age * 60.0)
 		draw_set_transform(Vector2(0.0, 44.0), 0.0, Vector2(1.0, 0.38))
-		draw_arc(Vector2.ZERO, radius * 1.05, 0.0, TAU, 18, Color(color_main.r, color_main.g, color_main.b, pulse_e), 4.0, true)
+		draw_arc(Vector2.ZERO, radius * 1.05, 0.0, TAU, 18, Color(color_main.r, color_main.g, color_main.b, pulse_e), 4.0, _aa)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		draw_line(Vector2(-radius * 0.7, 44.0), Vector2(radius * 0.7, 44.0), Color(color_main.r, color_main.g, color_main.b, 0.95), 4.0, true)
+		draw_line(Vector2(-radius * 0.7, 44.0), Vector2(radius * 0.7, 44.0), Color(color_main.r, color_main.g, color_main.b, 0.95), 4.0, _aa)
 		return
 
 	var er_s: float = clampf((age - 0.08) / 0.10, 0.25, 1.0)
@@ -745,8 +752,8 @@ func _draw_earth_spire(fade: float) -> void:
 	c_dark.a = fade
 
 	# Flanking angled emerald crystal spikes
-	_draw_beveled_crystal(Vector2(-radius * 0.42, 48.0), Vector2(-radius * 0.92, 48.0 - sh * 0.56), radius * 0.24, c_lit, c_dark, out_c)
-	_draw_beveled_crystal(Vector2(radius * 0.42, 48.0), Vector2(radius * 0.92, 48.0 - sh * 0.52), radius * 0.24, c_lit, c_dark, out_c)
+	GameState.draw_beveled_crystal(self, Vector2(-radius * 0.42, 48.0), Vector2(-radius * 0.92, 48.0 - sh * 0.56), radius * 0.24, c_lit, c_dark, out_c, 2.2, _aa)
+	GameState.draw_beveled_crystal(self, Vector2(radius * 0.42, 48.0), Vector2(radius * 0.92, 48.0 - sh * 0.52), radius * 0.24, c_lit, c_dark, out_c, 2.2, _aa)
 
 	# Central jagged granite spire
 	var s_left := PackedVector2Array([
@@ -768,8 +775,8 @@ func _draw_earth_spire(fade: float) -> void:
 	var full_out := PackedVector2Array()
 	full_out.append_array(s_left.slice(0, 4))
 	full_out.append_array(s_right.slice(2, 5))
-	draw_polyline(full_out, out_c, 3.6, true)
-	draw_line(Vector2(0.0, 48.0 - sh), Vector2(0.0, 48.0), Color(color_main.r, color_main.g, color_main.b, 0.95 * fade), 3.8, true)
+	draw_polyline(full_out, out_c, 3.6, _aa)
+	draw_line(Vector2(0.0, 48.0 - sh), Vector2(0.0, 48.0), Color(color_main.r, color_main.g, color_main.b, 0.95 * fade), 3.8, _aa)
 
 
 func _draw_fireball(fade: float) -> void:
@@ -786,11 +793,12 @@ func _draw_fireball(fade: float) -> void:
 	for sp in specs:
 		var base_p := Vector2(dir_x * radius * 0.18, float(sp["oy"]))
 		var tip_p := Vector2(-dir_x * float(sp["len"]), float(sp["oy"]) * 0.65 + float(sp["sw"]))
-		_draw_flame_plume(
-			base_p, tip_p, float(sp["w"]), float(sp["sw"]),
+		GameState.draw_flame_plume(
+			self, base_p, tip_p, float(sp["w"]), float(sp["sw"]),
 			Color(0.88, 0.16, 0.04, 0.86 * fade),
 			Color(1.0, 0.56, 0.10, 0.92 * fade),
-			Color(1.0, 0.96, 0.62, 0.94 * fade)
+			Color(1.0, 0.96, 0.62, 0.94 * fade),
+			false
 		)
 
 	# Rotating spiked solar corona + blazing white-gold core
@@ -809,14 +817,14 @@ func _draw_tidal_wave(fade: float) -> void:
 	var dir_x: float = signf(velocity.x) if absf(velocity.x) > 1.0 else 1.0
 	var bob: float = sin(age * 16.0) * 5.0
 	# Rear translucent sapphire swell
-	var back_pts: PackedVector2Array = _sample_cubic_bezier(
+	var back_pts: PackedVector2Array = GameState.sample_cubic_bezier(
 		Vector2(-dir_x * radius * 1.45, 44.0),
 		Vector2(-dir_x * radius * 0.95, -radius * 0.45),
 		Vector2(-dir_x * radius * 0.25, -radius * 1.20 + bob),
 		Vector2(dir_x * radius * 0.45, -radius * 1.02 + bob),
 		8
 	)
-	var front_pts: PackedVector2Array = _sample_cubic_bezier(
+	var front_pts: PackedVector2Array = GameState.sample_cubic_bezier(
 		Vector2(dir_x * radius * 0.45, -radius * 1.02 + bob),
 		Vector2(dir_x * radius * 1.12, -radius * 0.78 + bob),
 		Vector2(dir_x * radius * 0.48, -radius * 0.12),
@@ -840,7 +848,7 @@ func _draw_tidal_wave(fade: float) -> void:
 	var crest_line := PackedVector2Array()
 	crest_line.append_array(back_pts.slice(3, 8))
 	crest_line.append_array(front_pts.slice(0, 3))
-	draw_polyline(crest_line, Color(0.95, 0.99, 1.0, fade), 5.0, true)
+	draw_polyline(crest_line, Color(0.95, 0.99, 1.0, fade), 5.0, _aa)
 	for cl in range(4):
 		var c_pos := Vector2(dir_x * radius * (0.25 + float(cl) * 0.24), -radius * (1.05 - float(cl) * 0.15) + bob)
 		draw_circle(c_pos, 7.5 - float(cl) * 0.9, Color(1.0, 1.0, 1.0, 0.92 * fade))
@@ -853,81 +861,21 @@ func _draw_super_wave(fade: float) -> void:
 	for i in range(5):
 		var oy: float = (float(i) - 2.0) * radius * 0.38
 		var sw: float = sin(age * 20.0 + float(i) * 1.3) * 20.0
-		var rib_pts: PackedVector2Array = _sample_cubic_bezier(
+		var rib_pts: PackedVector2Array = GameState.sample_cubic_bezier(
 			Vector2(0.0, oy * 0.45),
 			Vector2(-dir_x * radius * 0.65, oy * 0.75 + sw * 0.5),
 			Vector2(-dir_x * radius * 1.45, oy - sw),
 			Vector2(-dir_x * radius * 2.25, oy * 1.15 + sw * 0.6),
 			8
 		)
-		draw_polyline(rib_pts, Color(color_main.r, color_main.g, color_main.b, 0.72 * fade), 11.0, true)
-		draw_polyline(rib_pts, Color(1.0, 1.0, 1.0, 0.85 * fade), 4.0, true)
+		draw_polyline(rib_pts, Color(color_main.r, color_main.g, color_main.b, 0.72 * fade), 11.0, _aa)
+		draw_polyline(rib_pts, Color(1.0, 1.0, 1.0, 0.85 * fade), 4.0, _aa)
 
 	# Colossal surging head + outer compression shock ring + white-hot core
 	draw_circle(Vector2.ZERO, radius * 1.32, Color(color_main.r, color_main.g, color_main.b, 0.32 * fade))
-	draw_arc(Vector2(dir_x * radius * 0.35, 0.0), radius * 1.15, -1.1, 1.1, 14, Color(1.0, 1.0, 1.0, 0.82 * fade), 5.0, true)
+	draw_arc(Vector2(dir_x * radius * 0.35, 0.0), radius * 1.15, -1.1, 1.1, 14, Color(1.0, 1.0, 1.0, 0.82 * fade), 5.0, _aa)
 	draw_circle(Vector2.ZERO, radius, Color(color_main.r, color_main.g, color_main.b, 0.90 * fade))
 	draw_circle(Vector2(dir_x * radius * 0.18, 0.0), radius * 0.64, Color(1.0, 1.0, 1.0, 0.92 * fade))
-
-
-func _sample_cubic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, count: int) -> PackedVector2Array:
-	var arr := PackedVector2Array()
-	arr.resize(count)
-	for j in range(count):
-		var t: float = float(j) / float(maxi(count - 1, 1))
-		var omt: float = 1.0 - t
-		arr[j] = p0 * (omt * omt * omt) + p1 * (3.0 * omt * omt * t) + p2 * (3.0 * omt * t * t) + p3 * (t * t * t)
-	return arr
-
-
-func _draw_flame_plume(base: Vector2, tip: Vector2, base_w: float, sway: float, outer_col: Color, mid_col: Color, core_col: Color) -> void:
-	var axis: Vector2 = tip - base
-	var len_f: float = maxf(axis.length(), 4.0)
-	var dir: Vector2 = axis / len_f
-	var perp := Vector2(-dir.y, dir.x)
-	for pass_i in range(3):
-		var scale_w: float = 1.0 if pass_i == 0 else (0.64 if pass_i == 1 else 0.34)
-		var scale_h: float = 1.0 if pass_i == 0 else (0.76 if pass_i == 1 else 0.50)
-		var col: Color = outer_col if pass_i == 0 else (mid_col if pass_i == 1 else core_col)
-		var cur_tip: Vector2 = base + axis * scale_h
-		var left_curve: PackedVector2Array = _sample_cubic_bezier(
-			base - perp * (base_w * scale_w),
-			base + axis * (0.28 * scale_h) - perp * (base_w * 0.92 * scale_w) + Vector2(0.0, sway * 0.25),
-			base + axis * (0.65 * scale_h) - perp * (base_w * 0.36 * scale_w) - Vector2(0.0, sway * 0.15),
-			cur_tip,
-			6
-		)
-		var right_curve: PackedVector2Array = _sample_cubic_bezier(
-			cur_tip,
-			base + axis * (0.65 * scale_h) + perp * (base_w * 0.36 * scale_w) - Vector2(0.0, sway * 0.15),
-			base + axis * (0.28 * scale_h) + perp * (base_w * 0.92 * scale_w) + Vector2(0.0, sway * 0.25),
-			base + perp * (base_w * scale_w),
-			6
-		)
-		var f_poly := PackedVector2Array()
-		f_poly.append_array(left_curve)
-		f_poly.append_array(right_curve)
-		draw_colored_polygon(f_poly, col)
-
-
-func _draw_beveled_crystal(base: Vector2, tip: Vector2, half_w: float, bright_col: Color, dark_col: Color, outline_col: Color) -> void:
-	var axis: Vector2 = tip - base
-	var len_c: float = maxf(axis.length(), 4.0)
-	var dir: Vector2 = axis / len_c
-	var perp := Vector2(-dir.y, dir.x)
-	var mid_l: Vector2 = base + axis * 0.42 - perp * half_w
-	var mid_r: Vector2 = base + axis * 0.42 + perp * half_w
-	var ridge: Vector2 = base + axis * 0.35
-	var b_l: Vector2 = base - perp * (half_w * 0.65)
-	var b_r: Vector2 = base + perp * (half_w * 0.65)
-	var full_poly := PackedVector2Array([b_l, mid_l, tip, mid_r, b_r])
-	var left_face := PackedVector2Array([b_l, mid_l, tip, ridge])
-	var right_face := PackedVector2Array([ridge, tip, mid_r, b_r])
-	draw_colored_polygon(full_poly, dark_col)
-	draw_colored_polygon(left_face, bright_col)
-	draw_colored_polygon(right_face, dark_col)
-	draw_polyline(full_poly, outline_col, 2.2, true)
-	draw_line(ridge, tip, Color(1.0, 1.0, 1.0, 0.72), 1.5, true)
 
 
 func _draw_abyss_tentacle(_fade: float) -> void:
@@ -939,9 +887,9 @@ func _draw_abyss_tentacle(_fade: float) -> void:
 		var pulse_w: float = 0.65 + 0.35 * sin(age * 28.0)
 		draw_set_transform(Vector2(0.0, floor_y_loc), 0.0, Vector2(1.0, 0.34))
 		draw_circle(Vector2.ZERO, radius * 1.15, Color(0.55, 0.10, 0.42, (0.28 + 0.25 * prog) * pulse_w))
-		draw_arc(Vector2.ZERO, radius * 1.15, 0.0, TAU, 26, Color(1.0, 0.32, 0.42, 0.92), 3.8, true)
+		draw_arc(Vector2.ZERO, radius * 1.15, 0.0, TAU, 26, Color(1.0, 0.32, 0.42, 0.92), 3.8, _aa)
 		var shrink_r: float = maxf(6.0, radius * 1.15 * (1.0 - prog))
-		draw_arc(Vector2.ZERO, shrink_r, 0.0, TAU, 22, Color("#fde047"), 3.2, true)
+		draw_arc(Vector2.ZERO, shrink_r, 0.0, TAU, 22, Color("#fde047"), 3.2, _aa)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		for bi in range(4):
 			var bp: float = fmod(age * 4.0 + float(bi) * 0.25, 1.0)
@@ -959,7 +907,7 @@ func _draw_abyss_tentacle(_fade: float) -> void:
 	var tip_p := Vector2(sin(age * 16.0) * 14.0, floor_y_loc - h)
 	var ctrl_a := base_p + Vector2(-18.0, -h * 0.38)
 	var ctrl_b := base_p + Vector2(16.0, -h * 0.72)
-	var spine: PackedVector2Array = _sample_cubic_bezier(base_p, ctrl_a, ctrl_b, tip_p, 11)
+	var spine: PackedVector2Array = GameState.sample_cubic_bezier(base_p, ctrl_a, ctrl_b, tip_p, 11)
 	var n: int = spine.size()
 	var poly := PackedVector2Array()
 	var out_poly := PackedVector2Array()
@@ -977,12 +925,12 @@ func _draw_abyss_tentacle(_fade: float) -> void:
 	draw_colored_polygon(out_poly, Color(0.05, 0.01, 0.10, 0.94))
 	draw_colored_polygon(poly, Color("#4c1d95"))
 	# Bioluminescent golden ridge & glowing suckers
-	draw_polyline(spine, Color(0.98, 0.75, 0.15, 0.75), 4.0, true)
+	draw_polyline(spine, Color(0.98, 0.75, 0.15, 0.75), 4.0, _aa)
 	for s_i in range(2, n - 1, 2):
 		draw_circle(spine[s_i] + Vector2(6.0, 0.0), 4.8, Color("#fde047"))
 	# Base rupture ring
 	draw_set_transform(base_p, 0.0, Vector2(1.0, 0.34))
-	draw_arc(Vector2.ZERO, radius * 1.1, 0.0, TAU, 20, Color("#fbbf24"), 3.5, true)
+	draw_arc(Vector2.ZERO, radius * 1.1, 0.0, TAU, 20, Color("#fbbf24"), 3.5, _aa)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -990,6 +938,6 @@ func _draw_void_orb(fade: float) -> void:
 	var spin: float = age * 10.0
 	draw_circle(Vector2.ZERO, radius * 1.28, Color(0.55, 0.18, 0.95, 0.26 * fade))
 	draw_circle(Vector2.ZERO, radius * 0.94, Color(0.12, 0.03, 0.24, 0.96 * fade))
-	draw_arc(Vector2.ZERO, radius * 0.94, spin, spin + PI * 1.4, 22, Color("#fbbf24", 0.94 * fade), 3.6, true)
-	draw_arc(Vector2.ZERO, radius * 0.62, -spin * 1.3, -spin * 1.3 + PI * 1.2, 16, Color("#e879f9", 0.88 * fade), 2.8, true)
+	draw_arc(Vector2.ZERO, radius * 0.94, spin, spin + PI * 1.4, 22, Color("#fbbf24", 0.94 * fade), 3.6, _aa)
+	draw_arc(Vector2.ZERO, radius * 0.62, -spin * 1.3, -spin * 1.3 + PI * 1.2, 16, Color("#e879f9", 0.88 * fade), 2.8, _aa)
 	draw_circle(Vector2.ZERO, radius * 0.34, Color("#fef08a", fade))

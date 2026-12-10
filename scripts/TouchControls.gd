@@ -159,7 +159,8 @@ func _handle_finger_down(idx: int, pos: Vector2) -> void:
 
 	var vp: Vector2 = _last_vp if _last_vp.x >= 100.0 else Vector2(1280.0, 720.0)
 	var side_pad: float = clampf(vp.x * 0.036, 36.0, 74.0)
-	if _stick_finger == -1 and pos.x < vp.x * 0.36 and pos.y > vp.y * 0.34:
+	var max_stick_x: float = minf(vp.x * 0.34, side_pad + 286.0)
+	if _stick_finger == -1 and pos.x < max_stick_x and pos.y > vp.y * 0.42:
 		_stick_finger = idx
 		_stick_center = Vector2(clampf(pos.x, side_pad + 70.0, side_pad + 200.0), clampf(pos.y, vp.y - 260.0, vp.y - 98.0))
 		_update_stick_pos(pos)
@@ -211,9 +212,9 @@ func _sync_actions() -> void:
 			held["left"] = true
 		elif _stick_vec.x >= STICK_DEADZONE:
 			held["right"] = true
-		if _stick_vec.y <= -0.34:
+		if _stick_vec.y <= -0.56:
 			held["up"] = true
-		elif _stick_vec.y >= 0.34:
+		elif _stick_vec.y >= 0.48:
 			held["down"] = true
 	for act_val in _btn_fingers.values():
 		var act_s: String = str(act_val)
@@ -300,61 +301,18 @@ func _draw() -> void:
 func _draw_btn_icon(act: String, c: Vector2, r: float, col: Color, aa: bool) -> void:
 	match act:
 		"light":
-			var pts := PackedVector2Array([
-				c + Vector2(r * 0.25, -r * 0.95),
-				c + Vector2(-r * 0.55, r * 0.05),
-				c + Vector2(r * 0.05, r * 0.05),
-				c + Vector2(-r * 0.25, r * 0.95),
-				c + Vector2(r * 0.60, -r * 0.12),
-				c + Vector2(-r * 0.02, -r * 0.12),
-			])
-			draw_colored_polygon(pts, col)
+			GameState.draw_vector_icon(self, "speed", c, r * 1.04, col, aa)
 		"heavy":
-			_draw_star_icon(c, r * 1.02, r * 0.44, 6, -PI * 0.5, col)
+			GameState.draw_star_poly(self, c, r * 1.02, r * 0.44, 6, -PI * 0.5, col)
 		"special":
-			draw_circle(c, r * 0.44, col)
-			draw_arc(c, r * 0.88, -PI * 0.82, PI * 0.18, 12, col, 2.8, aa)
-			draw_arc(c, r * 0.88, PI * 0.18, PI * 1.18, 12, Color(1.0, 1.0, 1.0, col.a * 0.55), 2.0, aa)
+			GameState.draw_vector_icon(self, "special_orb", c, r, col, aa)
 		"block":
-			var sh := PackedVector2Array([
-				c + Vector2(-r * 0.72, -r * 0.75),
-				c + Vector2(0.0, -r * 0.92),
-				c + Vector2(r * 0.72, -r * 0.75),
-				c + Vector2(r * 0.64, r * 0.18),
-				c + Vector2(0.0, r * 0.92),
-				c + Vector2(-r * 0.64, r * 0.18),
-			])
-			draw_colored_polygon(sh, col)
+			GameState.draw_vector_icon(self, "shield", c, r * 1.04, col, aa)
 		"grapple":
-			draw_arc(c + Vector2(-r * 0.30, 0.0), r * 0.62, PI * 0.55, PI * 1.55, 10, col, 3.2, aa)
-			draw_arc(c + Vector2(r * 0.30, 0.0), r * 0.62, -PI * 0.55, PI * 0.45, 10, col, 3.2, aa)
-			draw_circle(c + Vector2(-r * 0.18, -r * 0.58), r * 0.20, col)
-			draw_circle(c + Vector2(r * 0.18, -r * 0.58), r * 0.20, col)
+			GameState.draw_vector_icon(self, "grab_claw", c, r, col, aa)
 		"dash":
-			for k in [-0.34, 0.30]:
-				var ox: float = r * k
-				var chev := PackedVector2Array([
-					c + Vector2(ox - r * 0.38, -r * 0.62),
-					c + Vector2(ox + r * 0.36, 0.0),
-					c + Vector2(ox - r * 0.38, r * 0.62),
-				])
-				draw_polyline(chev, col, 3.4, aa)
+			GameState.draw_vector_icon(self, "combo", c, r, col, aa)
 		"super":
-			_draw_star_icon(c, r * 1.06, r * 0.46, 8, _anim_t * 1.5, col)
+			GameState.draw_star_poly(self, c, r * 1.06, r * 0.46, 8, _anim_t * 1.5, col)
 		"burst":
-			draw_arc(c, r * 0.68, 0.0, TAU, 16, col, 2.8, aa)
-			for i in range(4):
-				var a: float = float(i) * (PI * 0.5) + PI * 0.25
-				var dir := Vector2(cos(a), sin(a))
-				draw_line(c + dir * (r * 0.30), c + dir * (r * 0.98), col, 2.8, aa)
-
-
-func _draw_star_icon(center: Vector2, r_out: float, r_in: float, pts_cnt: int, rot: float, col: Color) -> void:
-	var total: int = pts_cnt * 2
-	var poly := PackedVector2Array()
-	poly.resize(total)
-	for i in range(total):
-		var a: float = rot + float(i) * (TAU / float(total))
-		var rr: float = r_out if i % 2 == 0 else r_in
-		poly[i] = center + Vector2(cos(a) * rr, sin(a) * rr)
-	draw_colored_polygon(poly, col)
+			GameState.draw_vector_icon(self, "burst_ring", c, r, col, aa)

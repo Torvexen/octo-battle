@@ -50,11 +50,9 @@ var trials_cleared: Array[bool] = [false, false, false]
 var _trial_special_landed: bool = false
 var _prev_p1_supers: int = 0
 
-# Arcade & Bonus Stage state
+# Arcade state
 var is_arcade: bool = false
-var is_bonus_stage: bool = false
 var is_boss_fight: bool = false
-var bonus_chest: BonusChest = null
 var _had_gold_before_match: bool = false
 
 
@@ -114,7 +112,6 @@ func _start_new_match() -> void:
 
 	is_training = (GameState.game_mode == GameState.GameMode.TRAINING)
 	is_arcade = (GameState.game_mode == GameState.GameMode.ARCADE)
-	is_bonus_stage = false
 	var arc_node: Dictionary = GameState.arcade_current_node
 	if is_arcade and arc_node.is_empty():
 		GameState.start_arcade_run(GameState.p1_fighter_id)
@@ -129,53 +126,46 @@ func _start_new_match() -> void:
 		stage_mod = str(arc_node.get("modifier", ""))
 		arc_bgm = str(arc_node.get("bgm", "stage_%d" % clampi(active_stage, 0, 2)))
 	stage.setup(active_stage)
+	stage.paused = false
+	vfx.paused = false
+	hud.paused = false
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_combat_intensity(0.0)
-	SfxPlayer.play_bgm(arc_bgm if is_arcade else ("stage_%d" % clampi(active_stage, 0, 2)))
-
-	if bonus_chest != null and is_instance_valid(bonus_chest):
-		bonus_chest.queue_free()
-		bonus_chest = null
+	var non_arc_bgm: String = "boss" if active_stage == GameState.StageId.KRAKEN_THRONE else ("stage_%d" % clampi(active_stage, 0, 2))
+	SfxPlayer.play_bgm(arc_bgm if is_arcade else non_arc_bgm)
 
 	p1.setup(0, GameState.p1_fighter_id, false, 360.0, 1, GameState.p1_palette, false)
 	p1.training_dummy_immortal = false
 
-	if is_bonus_stage:
-		p2.visible = false
-		p2.setup(1, GameState.p2_fighter_id, false, 1800.0, -1, 0, false)
-		ai_ctrl = null
-		bonus_chest = BonusChest.new()
-		bonus_chest.setup(Vector2(860.0, Fighter.FLOOR_Y))
-		add_child(bonus_chest)
-		hud.is_bonus_stage = true
-		hud.bonus_chest = bonus_chest
-	else:
-		p2.visible = true
-		hud.is_bonus_stage = false
-		hud.bonus_chest = null
-		var p2_is_ai: bool = (GameState.game_mode == GameState.GameMode.VS_AI or is_arcade)
-		var p2_fid: int = GameState.p2_fighter_id
-		var p2_pal: int = GameState.p2_palette
-		var diff_use: int = GameState.ai_difficulty
-		var is_sub_boss: bool = false
-		var arc_tune: Dictionary = {}
-		if is_arcade:
-			p2_fid = int(arc_node.get("fighter_id", 1))
-			is_sub_boss = bool(arc_node.get("is_sub_boss", false))
-			arc_tune = ArcadeData.get_difficulty_tuning(GameState.ai_difficulty, GameState.arcade_stage, is_boss_fight, is_sub_boss)
-			diff_use = int(arc_tune["ai_diff"])
-			if not is_boss_fight and p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
-				p2_pal = 1 if GameState.p1_palette == 0 else 0
-		elif p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
+	p2.visible = true
+	var p2_is_ai: bool = (GameState.game_mode == GameState.GameMode.VS_AI or is_arcade)
+	var p2_fid: int = GameState.p2_fighter_id
+	var p2_pal: int = GameState.p2_palette
+	var diff_use: int = GameState.ai_difficulty
+	var is_sub_boss: bool = false
+	var arc_tune: Dictionary = {}
+	if is_arcade:
+		p2_fid = int(arc_node.get("fighter_id", 1))
+		is_sub_boss = bool(arc_node.get("is_sub_boss", false))
+		arc_tune = ArcadeData.get_difficulty_tuning(GameState.ai_difficulty, GameState.arcade_stage, is_boss_fight, is_sub_boss)
+		diff_use = int(arc_tune["ai_diff"])
+		if not is_boss_fight and p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
 			p2_pal = 1 if GameState.p1_palette == 0 else 0
+	elif p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
+		p2_pal = 1 if GameState.p1_palette == 0 else 0
 
-		ai_ctrl = AIController.new(diff_use, is_boss_fight) if p2_is_ai else null
-		p2.setup(1, p2_fid, p2_is_ai, 920.0, -1, p2_pal, is_boss_fight)
-		if is_arcade:
-			var rel_bonus: Dictionary = ArcadeData.summarize_relic_bonuses(GameState.arcade_relics)
-			p1.apply_arcade_modifiers(rel_bonus, stage_mod, 1.0, 1.0, float(arc_tune["p1_bonus_hp"]), float(arc_tune["tentacle_telegraph"]), false, 0.0)
-			p2.apply_arcade_modifiers({}, stage_mod, float(arc_tune["hp_mult"]), float(arc_tune["dmg_mult"]), 0.0, float(arc_tune["tentacle_telegraph"]), is_sub_boss, float(arc_tune["boss_hp"]))
-		p2.training_dummy_immortal = is_training
+	ai_ctrl = AIController.new(diff_use, is_boss_fight) if p2_is_ai else null
+	p2.setup(1, p2_fid, p2_is_ai, 920.0, -1, p2_pal, is_boss_fight)
+	p2.ai_difficulty_level = diff_use
+	if is_arcade:
+		var rel_bonus: Dictionary = ArcadeData.summarize_relic_bonuses(GameState.arcade_relics)
+		p1.apply_arcade_modifiers(rel_bonus, stage_mod, 1.0, 1.0, float(arc_tune["p1_bonus_hp"]), float(arc_tune["tentacle_telegraph"]), false, 0.0)
+		p2.apply_arcade_modifiers({}, stage_mod, float(arc_tune["hp_mult"]), float(arc_tune["dmg_mult"]), 0.0, float(arc_tune["tentacle_telegraph"]), is_sub_boss, float(arc_tune["boss_hp"]))
+	p2.training_dummy_immortal = is_training
+	p1.active_stage_id = active_stage
+	p2.active_stage_id = active_stage
+	p1._update_body_shader_uniforms()
+	p2._update_body_shader_uniforms()
 
 	if is_training:
 		p1.ink = Fighter.INK_MAX
@@ -246,10 +236,13 @@ func _start_round(is_first: bool) -> void:
 	SfxPlayer.set_music_climax(false)
 	stage.set_boss_phase2(false)
 	SfxPlayer.set_combat_intensity(0.0)
+	if ai_ctrl != null:
+		ai_ctrl.reset_for_round()
+	if cam != null:
+		cam.offset = Vector2.ZERO
 	p1.reset_for_round(360.0, 1, is_first)
-	if not is_bonus_stage:
-		p2.reset_for_round(920.0, -1, is_first)
-	round_clock = 20.0 if is_bonus_stage else 99.0
+	p2.reset_for_round(920.0, -1, is_first)
+	round_clock = 99.0
 	hitstop_timer = 0.0
 	slowmo_timer = 0.0
 	clash_cooldown = 0.0
@@ -264,14 +257,6 @@ func _start_round(is_first: bool) -> void:
 		phase = Phase.FIGHTING
 		phase_timer = 0.0
 		hud.show_banner(GameState.t("training_title"), "", Color("#a855f7"), 0.85, false)
-		return
-	if is_bonus_stage:
-		p1.ink = Fighter.INK_MAX * 0.5
-		phase = Phase.FIGHTING
-		phase_timer = 0.0
-		hud.show_banner(GameState.t("bonus_title"), GameState.t("bonus_sub"), Color("#fbbf24"), 1.7, false)
-		SfxPlayer.play("round_bell", 0.02, -5.0)
-		SfxPlayer.duck_music(0.6)
 		return
 	phase = Phase.ROUND_INTRO
 	phase_timer = 1.45
@@ -308,6 +293,9 @@ func _toggle_pause() -> void:
 	paused = not paused
 	if paused:
 		GameState.clear_touch_actions()
+	stage.paused = paused
+	vfx.paused = paused
+	hud.paused = paused
 	SfxPlayer.set_music_muffled(paused)
 	hud.set_paused_ui(paused)
 	SfxPlayer.play("ui_move", 0.04, -8.0)
@@ -315,6 +303,9 @@ func _toggle_pause() -> void:
 
 func _on_resume() -> void:
 	paused = false
+	stage.paused = false
+	vfx.paused = false
+	hud.paused = false
 	SfxPlayer.set_music_muffled(false)
 	hud.set_paused_ui(false)
 
@@ -383,22 +374,6 @@ func _process(raw_dt: float) -> void:
 				round_clock = maxf(0.0, round_clock - dt)
 			hud.round_timer = round_clock
 
-			if is_bonus_stage:
-				var b_inp: Dictionary = _sample_human_input(0)
-				if bonus_chest != null and p1.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
-					if bonus_chest.position.x >= p1.position.x + 8.0:
-						p1.facing = 1
-					elif bonus_chest.position.x <= p1.position.x - 8.0:
-						p1.facing = -1
-				p1.step_fighter(dt, b_inp, null, true)
-				GameState.consume_touch_just_pressed()
-				p1.ink = minf(Fighter.INK_MAX, p1.ink + 18.0 * dt)
-				p1.emit_active_hit_if_ready(dt)
-				_step_projectiles(dt)
-				if bonus_chest != null and (bonus_chest.broken or round_clock <= 0.0):
-					_finish_bonus_stage()
-				return
-
 			var music_intensity: float = 0.0
 			if not is_training and (p1.rage_active or p2.rage_active or (p1_wins == 1 and p2_wins == 1) or round_clock <= 20.0):
 				music_intensity = 1.0
@@ -444,17 +419,11 @@ func _process(raw_dt: float) -> void:
 
 		Phase.ROUND_OVER:
 			phase_timer -= dt
-			p1.step_fighter(dt, {}, null if is_bonus_stage else p2, false)
-			if not is_bonus_stage:
-				p2.step_fighter(dt, {}, p1, false)
+			p1.step_fighter(dt, {}, p2, false)
+			p2.step_fighter(dt, {}, p1, false)
 			_step_projectiles(dt)
 			if phase_timer <= 0.0:
-				if is_bonus_stage:
-					phase = Phase.MATCH_OVER
-					var bonus_pts: int = int((1.0 - bonus_chest.hp / bonus_chest.max_hp) * 1000.0) + int(round_clock * 50.0) if bonus_chest != null else 0
-					var st_line: String = "%s: +%d  |  %s: %d" % [GameState.t("score"), bonus_pts, GameState.t("max_combo"), p1.stat_max_combo]
-					hud.show_match_over(GameState.t("bonus_clear") if (bonus_chest != null and bonus_chest.broken) else GameState.t("bonus_time"), st_line, true)
-				elif p1_wins >= 2 or p2_wins >= 2:
+				if p1_wins >= 2 or p2_wins >= 2:
 					phase = Phase.MATCH_OVER
 					_present_match_over()
 				else:
@@ -462,9 +431,8 @@ func _process(raw_dt: float) -> void:
 					_start_round(false)
 
 		Phase.MATCH_OVER:
-			p1.step_fighter(dt, {}, null if is_bonus_stage else p2, false)
-			if not is_bonus_stage:
-				p2.step_fighter(dt, {}, p1, false)
+			p1.step_fighter(dt, {}, p2, false)
+			p2.step_fighter(dt, {}, p1, false)
 
 
 func _cycle_dummy_mode() -> void:
@@ -525,7 +493,6 @@ func _update_training_loop(dt: float) -> void:
 	if p1.combo_hits > training_best_combo:
 		training_best_combo = p1.combo_hits
 		hud.training_best_combo = training_best_combo
-		GameState.record_combo(training_best_combo)
 	hud.training_last_dmg = training_last_dmg
 	_check_training_trial()
 
@@ -591,20 +558,6 @@ func _check_training_trial() -> void:
 		vfx.spawn("callout", p1.position + Vector2(0.0, -150.0), Color("#4ade80"), GameState.t("trial_clear"))
 
 
-func _finish_bonus_stage() -> void:
-	phase = Phase.ROUND_OVER
-	phase_timer = 2.0
-	var broke: bool = (bonus_chest != null and bonus_chest.broken)
-	var ratio_done: float = (1.0 - bonus_chest.hp / bonus_chest.max_hp) if bonus_chest != null else 0.0
-	var pts: int = int(ratio_done * 1000.0) + int(round_clock * 50.0)
-	GameState.arcade_score += pts
-	if pts > GameState.bonus_high_score:
-		GameState.bonus_high_score = pts
-	GameState.record_combo(p1.stat_max_combo)
-	GameState.save_progress()
-	hud.show_banner(GameState.t("bonus_clear") if broke else GameState.t("bonus_time"), "%s: +%d" % [GameState.t("score"), pts], Color("#fbbf24"), 2.0)
-
-
 func _present_match_over() -> void:
 	SfxPlayer.set_combat_intensity(0.0)
 	SfxPlayer.play_bgm("victory")
@@ -625,7 +578,8 @@ func _present_match_over() -> void:
 		if is_arcade:
 			var cur_node: Dictionary = GameState.arcade_current_node
 			var mod_bonus: int = 350 if str(cur_node.get("modifier", "")) != "" else 0
-			GameState.arcade_score += 1100 + int(p1.hp) + mod_bonus + p1.stat_max_combo * 35
+			var hp_bonus: int = int(roundf((p1.hp / maxf(p1.max_hp, 1.0)) * 1000.0))
+			GameState.arcade_score += 1100 + hp_bonus + mod_bonus + p1.stat_max_combo * 35
 			GameState.arcade_run_max_combo = maxi(GameState.arcade_run_max_combo, p1.stat_max_combo)
 			GameState.arcade_run_parries += p1.stat_parries
 			GameState.arcade_run_total_dmg += p1.stat_total_dmg
@@ -765,7 +719,7 @@ func _check_tentacle_clash() -> void:
 
 func _on_burst_triggered(attacker: Fighter) -> void:
 	var opp: Fighter = p2 if attacker == p1 else p1
-	if opp == null or is_bonus_stage:
+	if opp == null:
 		return
 	var dx: float = opp.position.x - attacker.position.x
 	if absf(dx) < 235.0:
@@ -795,22 +749,6 @@ func _on_wall_bounced(fighter: Fighter) -> void:
 
 
 func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_world: Rect2) -> void:
-	if is_bonus_stage and bonus_chest != null and not bonus_chest.broken:
-		if hitbox_world.intersects(bonus_chest.get_hurtbox_world()):
-			var b_res: Dictionary = bonus_chest.take_hit(float(move_data.get("damage", 45.0)))
-			var b_dmg: int = int(b_res["damage"])
-			var broken_now: bool = bool(b_res["broken"])
-			attacker.notify_hit_connected(false, null)
-			attacker.register_combo_hit(b_dmg)
-			var is_h: bool = bool(move_data.get("heavy", false))
-			SfxPlayer.play("chest_break" if broken_now else "chest_hit", 0.06, -4.0)
-			SfxPlayer.rumble(0, 0.7 if broken_now else 0.35, 0.9 if broken_now else 0.5, 0.24 if broken_now else 0.10)
-			vfx.spawn("gold_coins", bonus_chest.position + Vector2(0.0, -64.0), Color("#fbbf24"))
-			vfx.spawn("hit_heavy" if is_h else "hit_light", bonus_chest.position + Vector2(-18.0, -56.0), Color("#fbbf24"))
-			hitstop_timer = 0.12 if broken_now else (0.055 if is_h else 0.025)
-			shake_mag = 16.0 if broken_now else (10.0 if is_h else 4.5)
-		return
-
 	var defender: Fighter = p2 if attacker == p1 else p1
 	# Check for simultaneous Tentacle Clash before resolving damage!
 	if clash_cooldown <= 0.0 and defender.state == Fighter.State.ATTACK_ACTIVE and defender.multi_hits_left > 0:
@@ -941,7 +879,7 @@ func _step_projectiles(dt: float) -> void:
 						"earth_spire", "shockwave": exp_vfx = "land_puff"
 						"tornado": exp_vfx = "hit_air"
 						"tidal_wave", "super_wave": exp_vfx = "hit_water"
-						"ink_cloud", "ink_blade", "ink_clone": exp_vfx = "ink_burst"
+						"ink_cloud", "ink_blade", "ink_clone", "void_orb", "abyss_tentacle": exp_vfx = "ink_burst"
 						"volt_mine": exp_vfx = "proj_explode_electric"
 						"bubble": exp_vfx = "bubble_pop"
 					if exp_vfx != "":
@@ -958,18 +896,10 @@ func _step_projectiles(dt: float) -> void:
 		var p_rect := Rect2(proj.position.x - proj.radius, proj.position.y - proj.radius, proj.radius * 2.0, proj.radius * 2.0)
 		if proj.kind == "abyss_tentacle":
 			p_rect = Rect2(proj.position.x - proj.radius, Fighter.FLOOR_Y - 178.0, proj.radius * 2.0, 178.0)
-		if is_bonus_stage and bonus_chest != null and not bonus_chest.broken:
-			if proj.can_hit() and p_rect.intersects(bonus_chest.get_hurtbox_world()):
-				var b_res: Dictionary = bonus_chest.take_hit(proj.damage)
-				var broken_now: bool = bool(b_res["broken"])
-				proj.on_hit_registered()
-				p1.register_combo_hit(int(b_res["damage"]))
-				vfx.spawn("gold_coins", bonus_chest.position + Vector2(0.0, -64.0), Color("#fbbf24"))
-				vfx.spawn("hit_heavy", proj.position, proj.color_main)
-				SfxPlayer.play("chest_break" if broken_now else "chest_hit", 0.06, -4.0)
-				shake_mag = 14.0 if broken_now else 7.0
-			i -= 1
-			continue
+		elif proj.kind == "geyser":
+			p_rect = Rect2(proj.position.x - proj.radius, Fighter.FLOOR_Y - 196.0, proj.radius * 2.0, 196.0)
+		elif proj.kind == "earth_spire":
+			p_rect = Rect2(proj.position.x - proj.radius, Fighter.FLOOR_Y - 142.0, proj.radius * 2.0, 142.0)
 
 		var target: Fighter = p2 if proj.owner_idx == 0 else p1
 		var owner_f: Fighter = p1 if proj.owner_idx == 0 else p2
@@ -977,7 +907,8 @@ func _step_projectiles(dt: float) -> void:
 			var hb: Rect2 = target.get_hurtbox_world()
 			if p_rect.intersects(hb):
 				var is_sup: bool = (proj.kind == "super_wave")
-				var target_sliding: bool = (not is_sup and str(target.data.get("codename", "")) == "aqua" and target.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and str(target.current_move.get("tag", "")) == "water_slide")
+				var is_ground_hazard: bool = proj.kind in ["earth_spire", "geyser", "shockwave", "abyss_tentacle"]
+				var target_sliding: bool = (not is_sup and not is_ground_hazard and str(target.data.get("codename", "")) == "aqua" and target.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and str(target.current_move.get("tag", "")) == "water_slide")
 				if target_sliding:
 					target.on_aqua_evade_projectile()
 					i -= 1
@@ -1007,7 +938,13 @@ func _step_projectiles(dt: float) -> void:
 					if p_out == "parried":
 						hitstop_timer = 0.07
 						shake_mag = 5.0
+					elif p_out == "blocked" or p_out == "armor":
+						if p_out == "blocked":
+							owner_f.on_blaze_block_pressure()
+						hitstop_timer = 0.035
+						shake_mag = 4.0
 					else:
+						owner_f.on_projectile_hit_connected(proj.kind)
 						if is_training:
 							training_last_dmg = int(res.get("damage", 0))
 							if owner_f == p1 and proj.kind in ["ink_cloud", "ink_clone", "volt_mine", "ink_blade", "shockwave", "geyser", "tornado", "boulder", "earth_spire", "fireball", "tidal_wave"]:
@@ -1015,7 +952,7 @@ func _step_projectiles(dt: float) -> void:
 						if proj.kind == "ink_clone":
 							vfx.spawn("callout", proj.position + Vector2(0.0, -68.0), Color("#2ec4b6"), GameState.t("decoy_boom"))
 						var pvfx: String = "hit_heavy"
-						if proj.kind in ["ink_cloud", "ink_clone", "ink_blade"]:
+						if proj.kind in ["ink_cloud", "ink_clone", "ink_blade", "void_orb", "abyss_tentacle"]:
 							pvfx = "ink_burst"
 						elif proj.kind == "volt_mine":
 							pvfx = "proj_explode_electric"
@@ -1032,7 +969,7 @@ func _step_projectiles(dt: float) -> void:
 						vfx.spawn(pvfx, proj.position, proj.color_main)
 						if pvfx != "hit_heavy" and pvfx != "ink_burst" and pvfx != "proj_explode_electric":
 							vfx.spawn("hit_heavy", proj.position, proj.color_main)
-						SfxPlayer.play("ink_splat" if proj.kind in ["ink_cloud", "ink_clone"] else "heavy_hit", 0.08, -2.5)
+						SfxPlayer.play("ink_splat" if proj.kind in ["ink_cloud", "ink_clone", "void_orb", "abyss_tentacle"] else "heavy_hit", 0.08, -2.5)
 						SfxPlayer.rumble(target.player_idx, 0.4, 0.6, 0.14)
 						shake_mag = 10.0 if is_sup else 6.0
 						if p_out == "ko":
@@ -1075,11 +1012,9 @@ func _check_round_end() -> void:
 func _update_camera(dt: float) -> void:
 	if p1 == null or p2 == null:
 		return
-	var target_x: float = p1.position.x if is_bonus_stage else (p1.position.x + p2.position.x) * 0.5
-	if is_bonus_stage and bonus_chest != null:
-		target_x = (p1.position.x + bonus_chest.position.x) * 0.5
+	var target_x: float = (p1.position.x + p2.position.x) * 0.5
 	var mid_x: float = clampf(target_x, 560.0, 720.0)
-	var dist: float = absf(p1.position.x - (bonus_chest.position.x if (is_bonus_stage and bonus_chest != null) else p2.position.x))
+	var dist: float = absf(p1.position.x - p2.position.x)
 	var is_touch: bool = GameState.is_touch_active()
 	var base_zoom: float = clampf(1.22 - dist * 0.00024, 1.00, 1.18) if is_touch else clampf(1.12 - dist * 0.00018, 0.98, 1.10)
 	var target_zoom: float = base_zoom + dramatic_zoom
@@ -1092,6 +1027,7 @@ func _update_camera(dt: float) -> void:
 
 	var z: float = lerpf(cam.zoom.x, target_zoom, clampf(dt * 5.0, 0.0, 1.0))
 	var zoom_y_bias: float = lerpf(360.0, 392.0, clampf((z - 1.0) / 0.22, 0.0, 1.0)) if is_touch else 360.0
-	cam.position = cam.position.lerp(Vector2(mid_x, zoom_y_bias), clampf(dt * 7.0, 0.0, 1.0)) + shake_off
+	cam.position = cam.position.lerp(Vector2(mid_x, zoom_y_bias), clampf(dt * 7.0, 0.0, 1.0))
+	cam.offset = shake_off
 	cam.zoom = Vector2(z, z)
 	stage.set_camera_x(cam.position.x)
