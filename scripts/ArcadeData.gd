@@ -3,7 +3,7 @@ extends RefCounted
 ## Complete data & generator for Octo Battle's 8-Stage Single-Path Arcade Campaign:
 ## - Randomized non-repeating progression containing all 7 other fighters + Final Boss Abyssos
 ## - Destined Rival encounter (Stage 6), Abyss-Touched Gatekeeper (Stage 7), Original Boss Abyssos (Stage 8)
-## - 8 Abyssal Blessings (Relics), Pre-Fight Story Dialogues, Character Epilogues & Difficulty Calibration
+## - 9 Abyssal Blessings (Relics), Pre-Fight Story Dialogues, Character Epilogues & Difficulty Calibration
 
 const TOTAL_STAGES: int = 8
 
@@ -95,7 +95,7 @@ static func generate_run_tree(player_id: int) -> Array[Dictionary]:
 		{
 			"depth": 2, "depth_m": "-540m",
 			"fighter_id": pool[2], "stage_id": GameState.StageId.SUNKEN_TEMPLE,
-			"kind": "trial", "modifier": stage3_mod, "rare_reward": true,
+			"kind": "trial", "modifier": stage3_mod, "rare_reward": false,
 			"is_sub_boss": false, "is_boss": false, "bgm": "stage_1",
 			"title_he": "שלב 3: חורבות גועשות", "title_en": "Stage 3: Sunken Ruins",
 		},
@@ -109,7 +109,7 @@ static func generate_run_tree(player_id: int) -> Array[Dictionary]:
 		{
 			"depth": 4, "depth_m": "-1,420m",
 			"fighter_id": pool[4], "stage_id": GameState.StageId.ABYSSAL_TRENCH,
-			"kind": "trial", "modifier": stage5_mod, "rare_reward": true,
+			"kind": "trial", "modifier": stage5_mod, "rare_reward": false,
 			"is_sub_boss": false, "is_boss": false, "bgm": "stage_2",
 			"title_he": "שלב 5: שבר המעמקים", "title_en": "Stage 5: Abyssal Rift",
 		},
@@ -123,7 +123,7 @@ static func generate_run_tree(player_id: int) -> Array[Dictionary]:
 		{
 			"depth": 6, "depth_m": "-2,950m",
 			"fighter_id": pool[5], "stage_id": GameState.StageId.ABYSSAL_TRENCH,
-			"kind": "sub_boss", "modifier": "iron_guard", "rare_reward": true,
+			"kind": "sub_boss", "modifier": "iron_guard", "rare_reward": false,
 			"is_sub_boss": true, "is_boss": false, "bgm": "arcade_rival",
 			"title_he": "שלב 7: שומר השער (אחוז-תהום)", "title_en": "Stage 7: Abyss-Touched Gatekeeper",
 		},
@@ -172,8 +172,8 @@ static func get_modifier_info(mod_id: String) -> Dictionary:
 			return {
 				"name_he": "לחץ קרקעית (+15% חיים ליריב)",
 				"name_en": "Deep Pressure (+15% Foe HP)",
-				"desc_he": "יריב קשוח עם עמידות מעמקים — המבחן האחרון לפני כס הקראקן!",
-				"desc_en": "Fortified gatekeeper with extra endurance before the Kraken's Throne!",
+				"desc_he": "יריב מחוזק עם +15% עמידות מעמקים — שברו את ההגנה שלו!",
+				"desc_en": "Fortified opponent with +15% deep-sea endurance — break through their defense!",
 				"col": Color("#c084fc"),
 			}
 	return {"name_he": "", "name_en": "", "desc_he": "", "desc_en": "", "col": Color("#38bdf8")}

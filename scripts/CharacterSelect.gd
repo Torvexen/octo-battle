@@ -41,6 +41,7 @@ var info_open: bool = false
 var info_fighter_id: int = 0
 var info_pal_idx: int = 0
 var dossier_overlay: Control
+var _dossier_inner: Control
 var dossier_canvas: Control
 var dossier_prev_btn: Button
 var dossier_next_btn: Button
@@ -86,6 +87,13 @@ func _sync_viewport_layout() -> void:
 		vp = Vector2(1280.0, 720.0)
 	position = GameState.get_viewport_offset(vp)
 	size = Vector2(1280.0, 720.0)
+	if dossier_overlay != null:
+		dossier_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		dossier_overlay.position = -position
+		dossier_overlay.size = vp
+	if _dossier_inner != null:
+		_dossier_inner.position = position
+		_dossier_inner.size = Vector2(1280.0, 720.0)
 
 
 func _build_ui() -> void:
@@ -204,6 +212,7 @@ func _build_ui() -> void:
 	add_child(btn_go)
 
 	_build_dossier_overlay()
+	_sync_viewport_layout()
 	_refresh_labels()
 
 
@@ -213,19 +222,6 @@ func _set_stage(new_id: int) -> void:
 		_prev_stage_id = stage_id
 		stage_id = target
 		_stage_fade_t = 0.0
-
-
-func _short_card_name(codename: String, is_he: bool) -> String:
-	match codename:
-		"titan": return "טיטאן" if is_he else "TITAN"
-		"spark": return "ספארק" if is_he else "SPARK"
-		"mirage": return "מיראז'" if is_he else "MIRAGE"
-		"cloud": return "קלאוד" if is_he else "CLOUD"
-		"zephyr": return "זפיר" if is_he else "ZEPHYR"
-		"terra": return "טרה" if is_he else "TERRA"
-		"blaze": return "בלייז" if is_he else "BLAZE"
-		"aqua": return "אקווה" if is_he else "AQUA"
-	return codename.to_upper()
 
 
 func _next_palette(cur: int) -> int:
@@ -239,6 +235,14 @@ func _refresh_labels() -> void:
 	p2_btn.visible = not is_arc
 	p2_pal_btn.visible = not is_arc
 	p2_info_btn.visible = not is_arc
+	if is_arc:
+		p1_btn.position = Vector2(336.0, 480.0)
+		p1_pal_btn.position = Vector2(636.0, 480.0)
+		p1_info_btn.position = Vector2(786.0, 480.0)
+	else:
+		p1_btn.position = Vector2(24.0, 480.0)
+		p1_pal_btn.position = Vector2(324.0, 480.0)
+		p1_info_btn.position = Vector2(474.0, 480.0)
 	var k_name: String = "name_he" if is_he else "name_en"
 	var arrow: String = "◄ " if is_he else "► "
 	var p1_pre: String = arrow if picking_slot == 0 else ""
@@ -378,8 +382,8 @@ func _process(dt: float) -> void:
 			_open_dossier(p1_id, p1_pal)
 		return
 
-	# Quick Start (Start button on Xbox or Enter) launches fight from any row!
-	if Input.is_action_just_pressed("menu_start"):
+	# Quick Start (Start button on Xbox or Enter) launches fight unless Back is highlighted!
+	if Input.is_action_just_pressed("menu_start") and not (nav_row == 3 and bottom_col == 1):
 		_confirm_start()
 		return
 
@@ -405,12 +409,16 @@ func _process(dt: float) -> void:
 		SfxPlayer.play("ui_move", 0.05, -7.0)
 		_refresh_labels()
 
-	# Cycle active slot's color palette via Xbox X (or Keyboard Light)
-	if Input.is_action_just_pressed("p1_light"):
-		if picking_slot == 1 and GameState.game_mode != GameState.GameMode.ARCADE:
+	# Cycle active slot's color palette via Xbox X (or Keyboard J / F / J+Num1)
+	if Input.is_action_just_pressed("p1_light") or (GameState.game_mode != GameState.GameMode.VS_PLAYER and Input.is_action_just_pressed("solo_light")):
+		if picking_slot == 1 and GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.VS_PLAYER:
 			p2_pal = _next_palette(p2_pal)
 		else:
 			p1_pal = _next_palette(p1_pal)
+		SfxPlayer.play("ui_move", 0.05, -7.0)
+		_refresh_labels()
+	elif GameState.game_mode == GameState.GameMode.VS_PLAYER and Input.is_action_just_pressed("p2_light"):
+		p2_pal = _next_palette(p2_pal)
 		SfxPlayer.play("ui_move", 0.05, -7.0)
 		_refresh_labels()
 
@@ -611,7 +619,7 @@ func _draw() -> void:
 			GameState.draw_ui_text(self, f_bold, Vector2(b2.position.x, b2.position.y + 15.0), p2_txt, HORIZONTAL_ALIGNMENT_CENTER, b2.size.x, 11, Color.WHITE, p2_dir)
 
 		var cn: String = str(fdata.get("codename", ""))
-		var card_nm: String = _short_card_name(cn, is_he)
+		var card_nm: String = GameState.get_short_fighter_name(cn, is_he)
 		var short_tag: String = card_nm
 		match cn:
 			"titan": short_tag = "שריון וכוח" if is_he else "Juggernaut"
@@ -627,14 +635,7 @@ func _draw() -> void:
 		if i in GameState.arcade_cleared_ids:
 			var cr_badge := Rect2(r.end.x - 28.0, r.position.y + 100.0, 22.0, 20.0)
 			GameState.draw_ocean_card(self, cr_badge, Color("#d97706"), Color("#fef08a"), 6, 1, 0)
-			var sc_c: Vector2 = cr_badge.get_center()
-			var star_pts := PackedVector2Array()
-			star_pts.resize(10)
-			for s_k in range(10):
-				var sa: float = -PI * 0.5 + float(s_k) * (TAU / 10.0)
-				var sr: float = 6.5 if s_k % 2 == 0 else 2.8
-				star_pts[s_k] = sc_c + Vector2(cos(sa) * sr, sin(sa) * sr)
-			draw_colored_polygon(star_pts, Color.WHITE)
+			GameState.draw_star_poly(self, cr_badge.get_center(), 6.5, 2.8, 5, -PI * 0.5, Color.WHITE)
 
 	# Visual Arena Thumbnail Cards
 	if GameState.game_mode != GameState.GameMode.ARCADE:
@@ -793,21 +794,28 @@ func _draw_mini_octopus(center: Vector2, cols: Dictionary, style: String, seed_i
 
 func _build_dossier_overlay() -> void:
 	dossier_overlay = Control.new()
-	dossier_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dossier_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	dossier_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	dossier_overlay.visible = false
 	dossier_overlay.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			if not Rect2(105.0, 58.0, 1070.0, 604.0).has_point(ev.position):
+			var local_in: Vector2 = ev.position - (_dossier_inner.position if _dossier_inner != null else Vector2.ZERO)
+			if not Rect2(105.0, 58.0, 1070.0, 604.0).has_point(local_in):
 				_close_dossier()
 	)
 	add_child(dossier_overlay)
+
+	_dossier_inner = Control.new()
+	_dossier_inner.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_dossier_inner.size = Vector2(1280.0, 720.0)
+	_dossier_inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dossier_overlay.add_child(_dossier_inner)
 
 	dossier_canvas = _DossierDrawCanvas.new()
 	dossier_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dossier_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dossier_canvas.set_meta("sel", self)
-	dossier_overlay.add_child(dossier_canvas)
+	_dossier_inner.add_child(dossier_canvas)
 
 	dossier_prev_btn = _make_pill_btn(GameState.t("dossier_prev"), Color("#1e3a5f"), false, 15)
 	dossier_prev_btn.position = Vector2(142.0, 606.0)
@@ -820,13 +828,13 @@ func _build_dossier_overlay() -> void:
 		if dossier_canvas != null:
 			dossier_canvas.queue_redraw()
 	)
-	dossier_overlay.add_child(dossier_prev_btn)
+	_dossier_inner.add_child(dossier_prev_btn)
 
 	dossier_close_btn = _make_pill_btn(GameState.t("dossier_close"), Color("#059669"), true, 17)
 	dossier_close_btn.position = Vector2(530.0, 606.0)
 	dossier_close_btn.size = Vector2(220.0, 44.0)
 	dossier_close_btn.pressed.connect(_close_dossier)
-	dossier_overlay.add_child(dossier_close_btn)
+	_dossier_inner.add_child(dossier_close_btn)
 
 	dossier_next_btn = _make_pill_btn(GameState.t("dossier_next"), Color("#1e3a5f"), false, 15)
 	dossier_next_btn.position = Vector2(986.0, 606.0)
@@ -839,7 +847,7 @@ func _build_dossier_overlay() -> void:
 		if dossier_canvas != null:
 			dossier_canvas.queue_redraw()
 	)
-	dossier_overlay.add_child(dossier_next_btn)
+	_dossier_inner.add_child(dossier_next_btn)
 
 
 func _open_dossier(f_id: int, pal_idx: int) -> void:
@@ -905,6 +913,9 @@ class _DossierDrawCanvas extends Control:
 		GameState.draw_ocean_card(self, p_rect, Color(0, 0, 0, 0), acc, 14, 3, 8)
 		GameState.draw_ocean_card(self, p_rect.grow(5.0), Color(0, 0, 0, 0), Color(1.0, 0.88, 0.35, 0.42), 16, 1, 0)
 		_draw_corner_brackets(p_rect.grow(9.0), acc, 20.0)
+		var pal_badge := Rect2(p_rect.position.x + 8.0, p_rect.end.y - 28.0, 128.0, 22.0)
+		GameState.draw_ocean_card(self, pal_badge, Color(0.02, 0.06, 0.14, 0.86), acc, 8, 1, 0)
+		GameState.draw_ui_text(self, f_bold, Vector2(pal_badge.position.x + 4.0, pal_badge.position.y + 16.0), GameState.t("pal_%d" % clampi(sel.info_pal_idx, 0, 2)), HORIZONTAL_ALIGNMENT_CENTER, pal_badge.size.x - 8.0, 12, acc)
 
 		# Super Move Gold Emblem Card under portrait
 		var k_sup: String = "super_name_he" if is_he else "super_name_en"
@@ -998,9 +1009,10 @@ class _DossierDrawCanvas extends Control:
 			var m_col: Color = acc.lightened(0.25) if m_i == 3 else (Color("#fde047") if m_i == 4 else Color("#e0f2fe"))
 			GameState.draw_ui_multiline(self, f_reg, Vector2(right_x + 14.0, my), "• " + str(moves[m_i]), align, right_w - 28.0, 13, mv_lines, m_col)
 
-		# Bottom Palette & Navigation hint below card (zero overlap with buttons)
-		var pal_hint: String = "X החלפת צבע לתצוגה  |  ◄ / ► (או LB / RB) מעבר בין תמנונים  |  A / B / ESC סגירה" if is_he else "Press X to preview Palette  |  ◄ / ► (or LB / RB) Switch Fighter  |  A / B / ESC Close"
-		GameState.draw_ui_text(self, f_reg, Vector2(0.0, 694.0), pal_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 14, Color(0.86, 0.96, 1.0, 0.90))
+		# Bottom Palette & Navigation hint below card (hidden on touch devices)
+		if not GameState.is_touch_active():
+			var pal_hint: String = "X ערכת צבע לכרטיס  |  ◄ / ► (או LB / RB) החלפת תמנון  |  A / B / ESC סגירה" if is_he else "Press X for Card Theme  |  ◄ / ► (or LB / RB) Switch Fighter  |  A / B / ESC Close"
+			GameState.draw_ui_text(self, f_reg, Vector2(0.0, 694.0), pal_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 14, Color(0.86, 0.96, 1.0, 0.90))
 
 
 	func _theme_bg_color(style: String, body_c: Color) -> Color:

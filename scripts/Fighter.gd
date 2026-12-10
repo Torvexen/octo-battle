@@ -92,6 +92,9 @@ var light_buf_timer: float = 0.0
 var heavy_buf_timer: float = 0.0
 var invuln_timer: float = 0.0
 var super_armor_hits: int = 0
+var round_armor_hits: int = 0
+var active_stage_id: int = GameState.StageId.CORAL_REEF
+var ai_difficulty_level: int = GameState.AIDifficulty.MEDIUM
 var glide_held: bool = false
 
 # Distinct species mechanics & visual flair
@@ -160,6 +163,11 @@ var _work_ellipse_poly: PackedVector2Array = PackedVector2Array()
 var _overlay_canvas: Node2D = null
 var blink_timer: float = 3.2
 var blink_duration: float = 0.0
+var _cached_bob_y: float = 0.0
+var _cached_tilt: float = 0.0
+var _vfx_accum_rage: float = 0.0
+var _vfx_accum_dash: float = 0.0
+var _vfx_accum_trait: float = 0.0
 
 
 func _ready() -> void:
@@ -214,11 +222,13 @@ func _queue_all_redraws() -> void:
 
 
 func _get_stage_rim_color() -> Color:
-	match GameState.stage_id:
+	match active_stage_id:
 		GameState.StageId.SUNKEN_TEMPLE:
 			return Color(0.42, 0.94, 0.78, 1.0)
 		GameState.StageId.ABYSSAL_TRENCH:
 			return Color(0.45, 0.74, 1.0, 1.0)
+		GameState.StageId.KRAKEN_THRONE:
+			return Color(0.76, 0.48, 1.0, 1.0)
 	return Color(0.55, 0.96, 1.0, 1.0)
 
 
@@ -227,7 +237,8 @@ func _update_body_shader_uniforms() -> void:
 		return
 	var flash_amt: float = clampf(flash_timer / 0.14, 0.0, 1.0) * 0.78 if flash_timer > 0.0 else 0.0
 	var rage_amt: float = (0.65 + 0.35 * sin(anim_time * 12.0)) if (rage_active and state != State.KO) else 0.0
-	var armor_amt: float = (0.78 + 0.22 * sin(anim_time * 18.0)) if (super_armor_hits > 0 and state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE]) else 0.0
+	var has_armor: bool = (round_armor_hits > 0 and state != State.KO) or (super_armor_hits > 0 and state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.JET_DASH])
+	var armor_amt: float = (0.78 + 0.22 * sin(anim_time * 18.0)) if has_armor else 0.0
 	if _use_web_fast_render:
 		if _body_group != null:
 			var mod_c := Color(1.0, 1.0, 1.0, camo_alpha)
@@ -267,6 +278,9 @@ func setup(p_idx: int, fighter_id: int, p_is_ai: bool, start_x: float, start_fac
 	is_sub_boss = false
 	boss_phase = 1
 	boss_tentacle_telegraph = 0.72
+	active_stage_id = GameState.stage_id
+	ai_difficulty_level = GameState.ai_difficulty
+	round_armor_hits = 0
 	dmg_deal_mult = 1.0
 	ink_gain_mult = 1.0
 	chip_dmg_mult = 1.0
@@ -318,8 +332,7 @@ func apply_arcade_modifiers(
 		super_heal_pct = float(relic_bonuses.get("super_heal_pct", 0.0))
 		round_start_armor = bool(relic_bonuses.get("round_armor", false))
 		combo_bonus_mult = float(relic_bonuses.get("combo_bonus", 0.0))
-		if round_start_armor:
-			super_armor_hits = 1
+		round_armor_hits = 1 if round_start_armor else 0
 	else:
 		var base_enemy_hp: float = boss_hp_override if (is_boss and boss_hp_override > 0.0) else float(data["max_hp"]) * enemy_hp_mult
 		if stage_mod == "iron_guard" and not is_boss:
@@ -359,7 +372,8 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	air_dashes_left = int(data.get("air_dash", 0))
 	dash_cooldown = 0.0
 	invuln_timer = 0.0
-	super_armor_hits = 1 if round_start_armor else 0
+	super_armor_hits = 0
+	round_armor_hits = 1 if round_start_armor else 0
 	glide_held = false
 	venom_stacks = 0
 	venom_stack_timer = 0.0
@@ -392,9 +406,13 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	squash = Vector2.ONE
 	blink_timer = 2.6 + float(player_idx) * 0.9
 	blink_duration = 0.0
+	_vfx_accum_rage = 0.0
+	_vfx_accum_dash = 0.0
+	_vfx_accum_trait = 0.0
 	_reset_trait_for_round()
 	arm_system = ArmSystem.new()
 	_ensure_render_layers()
+	_update_cached_posture()
 	_update_body_shader_uniforms()
 	_queue_all_redraws()
 
@@ -448,10 +466,29 @@ func on_aqua_evade_projectile() -> void:
 	trait_value = minf(3.0, trait_value + 1.0)
 	trait_active_flag = (trait_value >= 3.0)
 	ink = minf(INK_MAX, ink + 8.0)
+	hp = minf(max_hp, hp + 15.0)
 	var acc: Color = data.get("colors", {}).get("accent", Color("#38bdf8"))
 	SfxPlayer.play("bubble", 0.08, -7.0, 1.25)
 	spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -32.0), acc, "")
 	spawn_vfx.emit("callout", position + Vector2(0.0, -124.0), acc, GameState.t("call_flow_evade"))
+
+
+func on_projectile_hit_connected(proj_kind: String) -> void:
+	var codename: String = str(data.get("codename", ""))
+	if codename == "spark" and proj_kind == "volt_mine" and not trait_active_flag:
+		trait_value = minf(100.0, trait_value + 14.0)
+	elif codename == "zephyr" and proj_kind == "tornado":
+		var prev_tw: float = trait_value
+		trait_value = minf(3.0, trait_value + 1.0)
+		trait_timer = 3.6
+		trait_active_flag = true
+		air_dashes_left = 1
+		if trait_value > prev_tw:
+			spawn_vfx.emit("callout", position + Vector2(0.0, -126.0), data["colors"]["accent"], GameState.t("call_tailwind"))
+	elif codename == "blaze" and proj_kind == "fireball":
+		trait_value = minf(100.0, trait_value + 18.0)
+		trait_timer = 2.6
+		trait_active_flag = (trait_value >= 100.0)
 
 
 func is_guarding() -> bool:
@@ -544,18 +581,26 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			SfxPlayer.rumble(player_idx, 0.45, 0.55, 0.22)
 			spawn_vfx.emit("rage_flame", position + Vector2(0.0, -56.0), Color("#f43f5e"), "")
 			spawn_vfx.emit("callout", position + Vector2(0.0, -145.0), Color("#f43f5e"), GameState.t("rage_call"))
-		if randf() < 0.16:
+		_vfx_accum_rage += dt
+		if _vfx_accum_rage >= 0.105:
+			_vfx_accum_rage = fmod(_vfx_accum_rage, 0.105)
 			spawn_vfx.emit("rage_flame", position + Vector2(randf_range(-24.0, 24.0), -46.0), Color("#fbbf24"), "")
 	if can_control and state != State.KO and state != State.VICTORY:
 		ink = minf(INK_MAX, ink + (4.8 if rage_active else 2.4) * ink_gain_mult * dt)
 
 	# Emergency Ink Burst (combo escape once per round!)
 	var burst_cmd: bool = bool(inp.get("burst_just", false)) or (bool(inp.get("special_just", false)) and bool(inp.get("grapple_just", false)))
-	if can_control and burst_ready and burst_cmd and state in [State.IDLE, State.WALK, State.AIRBORNE, State.HITSTUN, State.BLOCKSTUN, State.KNOCKDOWN]:
+	if can_control and burst_ready and burst_cmd and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR, State.AIRBORNE, State.HITSTUN, State.BLOCKSTUN, State.KNOCKDOWN]:
 		burst_ready = false
 		invuln_timer = 0.32
 		current_move = {}
 		super_armor_hits = 0
+		buf_action = ""
+		buf_timer = 0.0
+		light_buf_timer = 0.0
+		heavy_buf_timer = 0.0
+		grapple_tech_timer = 0.0
+		can_control = false
 		state = State.IDLE if grounded else State.AIRBORNE
 		velocity = Vector2(0.0, -140.0 if not grounded else 0.0)
 		burst_triggered.emit(self)
@@ -648,7 +693,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 
 	# Rising edge of Guard opens a crisp Perfect Parry window (Aqua has an extended hydro-parry window!)
 	if block_held and not prev_block_held and parry_cooldown <= 0.0 and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR]:
-		if not is_ai or (GameState.ai_difficulty == GameState.AIDifficulty.HARD and randf() < 0.22):
+		if not is_ai or (ai_difficulty_level == GameState.AIDifficulty.HARD and randf() < 0.22):
 			parry_window = (0.22 if codename == "aqua" else 0.13) + parry_bonus_window
 			parry_cooldown = 0.36
 	prev_block_held = block_held
@@ -711,7 +756,9 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			state_timer -= dt
 			if wakeup_roll_dir != 0:
 				velocity.x = float(wakeup_roll_dir) * 510.0
-				if randf() < 0.45:
+				_vfx_accum_dash += dt
+				if _vfx_accum_dash >= 0.037:
+					_vfx_accum_dash = fmod(_vfx_accum_dash, 0.037)
 					spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -22.0), data["colors"]["accent"], "")
 			else:
 				velocity.x = 0.0
@@ -744,7 +791,9 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 						SfxPlayer.play("heavy_hit", 0.06, -5.0)
 						spawn_vfx.emit("hit_heavy", opponent.position + Vector2(0.0, -56.0), data["colors"]["accent"], "")
 						spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#ffb347"), GameState.t("bull_rush"))
-			if randf() < 0.55:
+			_vfx_accum_dash += dt
+			if _vfx_accum_dash >= 0.030:
+				_vfx_accum_dash = fmod(_vfx_accum_dash, 0.030)
 				spawn_vfx.emit("bubble_pop", position + Vector2(-float(dash_dir) * 32.0, -45.0), data["colors"]["accent"], "")
 			_apply_physics(dt, false)
 			if codename == "titan" and bull_rush_hit_done and can_control and bool(inp.get("grapple_just", false)):
@@ -797,7 +846,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			var eff_dash: bool = dash_triggered or (bool(eff_inp.get("dash_just", false)) if can_control else false)
 			_handle_neutral_state(dt, eff_inp, opponent, can_control, move_x, down_held, eff_up, eff_dash)
 
-	if super_armor_hits > 0 and not (state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE]):
+	if super_armor_hits > 0 and not (state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.JET_DASH]):
 		super_armor_hits = 0
 
 	# Update procedural 8-arm system
@@ -811,13 +860,12 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		grp_local = Vector2(float(facing) * 95.0, -52.0)
 		grp_arms = 3
 
-	var posture: Dictionary = _get_body_posture()
-	var bob_y: float = float(posture["bob_y"])
+	_update_cached_posture()
 
 	arm_system.update_arms(
 		dt,
 		facing,
-		Vector2(0.0, bob_y),
+		Vector2(0.0, _cached_bob_y),
 		velocity,
 		grounded,
 		maxf(0.0, FLOOR_Y - position.y),
@@ -834,7 +882,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		state == State.TAUNT,
 		str(data["style"]),
 		position,
-		float(posture["tilt"]),
+		_cached_tilt,
 		squash,
 		state == State.JET_DASH,
 		dash_dir
@@ -857,7 +905,9 @@ func _step_archetype_trait(dt: float, codename: String) -> void:
 				trait_value = clampf((trait_timer / 5.0) * 100.0, 0.0, 100.0)
 				trait_active_flag = (trait_timer > 0.0)
 				dash_cooldown = 0.0
-				if randf() < 0.24:
+				_vfx_accum_trait += dt
+				if _vfx_accum_trait >= 0.070:
+					_vfx_accum_trait = fmod(_vfx_accum_trait, 0.070)
 					spawn_vfx.emit("spark", position + Vector2(randf_range(-24.0, 24.0), -50.0), data["colors"]["accent"], "")
 			else:
 				trait_active_flag = false
@@ -1358,9 +1408,6 @@ func _start_heavy(inp: Dictionary) -> void:
 		if codename == "cloud":
 			# Cloud fires a 3-Bubble (or Overpressurized 5-Bubble!) Diagonal Aerial Spread!
 			var overp_air: bool = (trait_value >= 1.0)
-			if overp_air:
-				trait_value = maxf(0.0, trait_value - 1.0)
-				trait_active_flag = (trait_value >= 1.0)
 			_begin_move({
 				"tag": "special_cast",
 				"arms_used": 5,
@@ -1466,9 +1513,6 @@ func _start_heavy(inp: Dictionary) -> void:
 	# Cloud (Dumbo) Ground Heavy shoots a pressurized Hydro Bubble Cannon (or 2 bubbles with Orb!)
 	if codename == "cloud":
 		var overp_g: bool = (trait_value >= 1.0)
-		if overp_g:
-			trait_value = maxf(0.0, trait_value - 1.0)
-			trait_active_flag = (trait_value >= 1.0)
 		_begin_move({
 			"tag": "special_cast",
 			"arms_used": 4,
@@ -1488,11 +1532,6 @@ func _start_heavy(inp: Dictionary) -> void:
 	# Titan Ground Heavy: Pure armored high-power melee ground slam (100% Tidal Might = Guard Crush!)
 	if codename == "titan":
 		var tidal_crush: bool = (trait_value >= 100.0)
-		if tidal_crush:
-			trait_value = 0.0
-			trait_active_flag = false
-			spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
-			spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#fbbf24"), GameState.t("call_crush"))
 		super_armor_hits = 1
 		_begin_move({
 			"tag": "titan_slam",
@@ -1508,6 +1547,7 @@ func _start_heavy(inp: Dictionary) -> void:
 			"blockstun": 0.22,
 			"knockback": Vector2(360.0 if tidal_crush else 325.0, -210.0 if tidal_crush else -185.0),
 			"guard_crush": tidal_crush,
+			"consume_trait": "titan_crush" if tidal_crush else "",
 			"ink_gain": 12.0,
 			"sfx": "wall_bounce",
 			"heavy": true,
@@ -1565,9 +1605,6 @@ func _start_heavy(inp: Dictionary) -> void:
 	if codename == "terra":
 		super_armor_hits = 1
 		var do_shatter: bool = (trait_value >= 3.0)
-		if do_shatter:
-			trait_value = 0.0
-			trait_active_flag = false
 		_begin_move({
 			"tag": "earth_boulder",
 			"arms_used": 4,
@@ -1617,9 +1654,6 @@ func _start_heavy(inp: Dictionary) -> void:
 	# Aqua (Water) Heavy: Long-reach fluid Hydro Lash sweep (3 Flow = Tsunami Surge + Heal!)
 	if codename == "aqua":
 		var ts_surge: bool = (trait_value >= 3.0)
-		if ts_surge:
-			trait_value = 0.0
-			trait_active_flag = false
 		_begin_move({
 			"tag": "water_lash",
 			"arms_used": 4,
@@ -1671,14 +1705,13 @@ func _start_grapple() -> void:
 	var codename: String = str(data.get("codename", ""))
 	var g_reach: float = 106.0 * float(data.get("grapple_reach", 1.0))
 	var g_dmg: float = 118.0 * pwr
+	var g_titan_crush: bool = false
 	if codename == "titan":
 		super_armor_hits = 1
 		g_dmg = 142.0 * pwr
 		if trait_value >= 100.0:
-			trait_value = 0.0
-			trait_active_flag = false
+			g_titan_crush = true
 			g_dmg *= 1.28
-			spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#fbbf24"), GameState.t("call_crush"))
 	_begin_move({
 		"tag": "grapple",
 		"arms_used": 3,
@@ -1690,6 +1723,7 @@ func _start_grapple() -> void:
 		"y_offset": -54.0,
 		"height": 76.0,
 		"is_grapple": true,
+		"consume_trait": "titan_crush" if g_titan_crush else "",
 		"ink_gain": 10.0,
 		"sfx": "grapple",
 		"heavy": true,
@@ -1701,12 +1735,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 	var pwr: float = float(data["power_mult"])
 	var codename: String = str(data["codename"])
 	var blaze_ex: bool = (codename == "blaze" and trait_value >= 100.0)
-	if blaze_ex:
-		trait_value = 0.0
-		trait_active_flag = false
-		spawn_vfx.emit("rage_flame", position + Vector2(0.0, -56.0), Color("#fb923c"), "")
-		spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#fde047"), GameState.t("call_ex_inferno"))
-	else:
+	if not blaze_ex:
 		ink = maxf(0.0, ink - SPECIAL_COST)
 	var is_down_spec: bool = bool(inp.get("down", false))
 
@@ -1716,10 +1745,6 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 			"titan":
 				# Armored Tidal Pull: long 4-arm yank toward Titan! (100% Tidal Might = extra shock dmg + stun)
 				var t_full: bool = (trait_value >= 100.0)
-				if t_full:
-					trait_value = 0.0
-					trait_active_flag = false
-					spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#fbbf24"), GameState.t("call_crush"))
 				super_armor_hits = 1
 				_begin_move({
 					"tag": "special_pull",
@@ -1735,6 +1760,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 					"blockstun": 0.24,
 					"knockback": Vector2(-360.0, -100.0),
 					"guard_crush": t_full,
+					"consume_trait": "titan_crush" if t_full else "",
 					"pull_in": true,
 					"ink_gain": 0.0,
 					"sfx": "grapple",
@@ -1760,6 +1786,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 					"dash_speed": 760.0,
 					"venom": true,
 					"ink_gain": 0.0,
+					"blaze_ex_consume": blaze_ex,
 					"sfx": "heavy_hit",
 					"heavy": true,
 					"is_special": true,
@@ -1798,9 +1825,6 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 				var gx: float = clampf(opponent.position.x if opponent != null else (position.x + float(facing) * 200.0), position.x - 360.0, position.x + 360.0)
 				gx = clampf(gx, LEFT_WALL + 20.0, RIGHT_WALL - 20.0)
 				var overp_gy: bool = (trait_value >= 1.0)
-				if overp_gy:
-					trait_value = maxf(0.0, trait_value - 1.0)
-					trait_active_flag = (trait_value >= 1.0)
 				_begin_move({
 					"tag": "special_cast",
 					"arms_used": 5,
@@ -1848,9 +1872,6 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 				# Erupting Crystal Spire under opponent area + armor (3 Shards = Twin Emerald Shatter!)
 				super_armor_hits = 1
 				var shat_sp: bool = (trait_value >= 3.0)
-				if shat_sp:
-					trait_value = 0.0
-					trait_active_flag = false
 				var sx: float = clampf(opponent.position.x if opponent != null else (position.x + float(facing) * 190.0), position.x - 320.0, position.x + 320.0)
 				sx = clampf(sx, LEFT_WALL + 20.0, RIGHT_WALL - 20.0)
 				floor_decal_requested.emit(sx, "crack", Color("#10b981"))
@@ -1894,6 +1915,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 					"knockback": Vector2(240.0, -510.0) if blaze_ex else Vector2(210.0, -450.0),
 					"burn": true,
 					"ink_gain": 0.0,
+					"blaze_ex_consume": blaze_ex,
 					"sfx": "heavy_hit",
 					"heavy": true,
 					"is_special": true,
@@ -1934,7 +1956,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 					"damage": 0.0,
 					"spawn_proj": "abyss_tentacle",
 					"tentacle_x": clampf(tx, LEFT_WALL + 40.0, RIGHT_WALL - 40.0),
-					"tentacle_count": 3 if boss_phase >= 2 else (1 if GameState.ai_difficulty == GameState.AIDifficulty.EASY else 2),
+					"tentacle_count": 3 if boss_phase >= 2 else (1 if ai_difficulty_level == GameState.AIDifficulty.EASY else 2),
 					"proj_dmg": 78.0 * pwr,
 					"ink_gain": 0.0,
 					"sfx": "grapple",
@@ -2030,9 +2052,6 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 			# Armored Rolling Boulder throw (3 Shards = Emerald Shatter bonus spire!)
 			super_armor_hits = 1
 			var shat_bd: bool = (trait_value >= 3.0)
-			if shat_bd:
-				trait_value = 0.0
-				trait_active_flag = false
 			_begin_move({
 				"tag": "special_cast",
 				"arms_used": 4,
@@ -2060,6 +2079,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 				"damage": 0.0,
 				"spawn_proj": "fireball",
 				"ex_shot": blaze_ex,
+				"blaze_ex_consume": blaze_ex,
 				"proj_dmg": (98.0 if blaze_ex else (92.0 if hot_fb else 80.0)) * pwr,
 				"ink_gain": 0.0,
 				"sfx": "heavy_hit",
@@ -2069,9 +2089,6 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 		"aqua":
 			# 2-Hit Cresting Tidal Wave (3 Flow = Tsunami Surge + Heal!)
 			var ts_sp: bool = (trait_value >= 3.0)
-			if ts_sp:
-				trait_value = 0.0
-				trait_active_flag = false
 			_begin_move({
 				"tag": "special_cast",
 				"arms_used": 4,
@@ -2334,14 +2351,9 @@ func _begin_move(move_dict: Dictionary) -> void:
 		if codename == "zephyr" and trait_value > 0.0:
 			dmg_mult *= (1.0 + trait_value * 0.10)
 	if codename == "mirage" and trait_value >= 75.0 and float(m.get("damage", 0.0)) > 0.0:
-		trait_value = 0.0
-		trait_active_flag = false
 		dmg_mult *= 1.28
 		m["ink_debuff"] = true
-		flash_timer = 0.10
-		flash_color = Color("#2ec4b6")
-		spawn_vfx.emit("ink_burst", position + Vector2(0.0, -54.0), Color("#2ec4b6"), "")
-		spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#2ec4b6"), GameState.t("call_ambush"))
+		m["mirage_ambush"] = true
 	if dmg_mult != 1.0:
 		if float(m.get("damage", 0.0)) > 0.0:
 			m["damage"] = float(m["damage"]) * dmg_mult
@@ -2379,8 +2391,31 @@ func _enter_attack_active(opponent: Fighter) -> void:
 	elif str(current_move.get("tag", "")) in ["fire_upper", "super_inferno", "fire_whip"]:
 		spawn_vfx.emit("rage_flame", position + Vector2(float(facing) * 42.0, -64.0), Color("#fb923c"), "")
 
+	if str(current_move.get("consume_trait", "")) == "titan_crush":
+		trait_value = 0.0
+		trait_active_flag = false
+		spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
+		spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#fbbf24"), GameState.t("call_crush"))
+	if bool(current_move.get("mirage_ambush", false)):
+		trait_value = 0.0
+		trait_active_flag = false
+		flash_timer = 0.10
+		flash_color = Color("#2ec4b6")
+		spawn_vfx.emit("ink_burst", position + Vector2(0.0, -54.0), Color("#2ec4b6"), "")
+		spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#2ec4b6"), GameState.t("call_ambush"))
+	if bool(current_move.get("blaze_ex_consume", false)):
+		trait_value = 0.0
+		trait_active_flag = false
+		spawn_vfx.emit("rage_flame", position + Vector2(0.0, -56.0), Color("#fb923c"), "")
+		spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#fde047"), GameState.t("call_ex_inferno"))
+	if bool(current_move.get("cloud_overpressure", false)):
+		trait_value = maxf(0.0, trait_value - 1.0)
+		trait_active_flag = (trait_value >= 1.0)
+
 	# Terra 3-Shard Emerald Shatter bonus spire eruption!
 	if bool(current_move.get("terra_shatter", false)):
+		trait_value = 0.0
+		trait_active_flag = false
 		var sh_x: float = clampf(opponent.position.x if opponent != null else (position.x + float(facing) * 200.0), LEFT_WALL + 20.0, RIGHT_WALL - 20.0)
 		var sh_proj := Projectile.new()
 		sh_proj.setup(player_idx, "earth_spire", Vector2(sh_x, FLOOR_Y - 48.0), Vector2.ZERO, 66.0 * float(data["power_mult"]), 44.0, data["colors"]["accent"], data["colors"]["ink"], 1, 0.65, false)
@@ -2390,6 +2425,8 @@ func _enter_attack_active(opponent: Fighter) -> void:
 
 	# Aqua 3-Flow Tsunami Surge heal + bonus tidal wave!
 	if bool(current_move.get("aqua_tsunami", false)):
+		trait_value = 0.0
+		trait_active_flag = false
 		hp = minf(max_hp, hp + 35.0)
 		spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), data["colors"]["accent"], GameState.t("call_tsunami_flow"))
 		var ex_wave := Projectile.new()
@@ -2548,8 +2585,11 @@ func _update_attack_movement(dt: float) -> void:
 	var d_spd: float = float(current_move.get("dash_speed", 0.0))
 	if state == State.ATTACK_ACTIVE and d_spd > 0.0:
 		velocity.x = float(facing) * d_spd
-		if str(current_move.get("tag", "")) == "special_dash" and randf() < 0.6:
-			spawn_vfx.emit("spark", position + Vector2(-float(facing) * 30.0, -52.0), data["colors"]["accent"], "")
+		if str(current_move.get("tag", "")) == "special_dash":
+			_vfx_accum_trait += dt
+			if _vfx_accum_trait >= 0.028:
+				_vfx_accum_trait = fmod(_vfx_accum_trait, 0.028)
+				spawn_vfx.emit("spark", position + Vector2(-float(facing) * 30.0, -52.0), data["colors"]["accent"], "")
 	elif str(current_move.get("tag", "")) == "super_nova":
 		velocity.y = lerpf(velocity.y, 0.0, clampf(dt * 8.0, 0.0, 1.0))
 		velocity.x = lerpf(velocity.x, 0.0, clampf(dt * 10.0, 0.0, 1.0))
@@ -2615,6 +2655,7 @@ func enter_grappled(bubble_trap: bool = false) -> void:
 	velocity = Vector2.ZERO
 	current_move = {}
 	super_armor_hits = 0
+	round_armor_hits = 0
 
 
 func _release_grapple_throw() -> void:
@@ -2772,6 +2813,8 @@ func receive_hit(
 		if guard_crush:
 			var crush_dmg: int = int(roundf(raw_damage * 0.35))
 			hp = maxf(1.0, hp - float(crush_dmg))
+			if attacker != null:
+				attacker.register_combo_hit(crush_dmg)
 			state = State.HITSTUN
 			state_timer = 0.44
 			velocity.x = kb_dir_x * 260.0
@@ -2807,9 +2850,12 @@ func receive_hit(
 			return {"result": "ko", "damage": chip}
 		return {"result": "blocked", "damage": chip}
 
-	# Check Titan's Anchor Super Armor!
-	if super_armor_hits > 0 and not is_super:
-		super_armor_hits -= 1
+	# Check Titan's Anchor Super Armor & Golden Shell round-start Armor!
+	if (super_armor_hits > 0 or round_armor_hits > 0) and not is_super:
+		if super_armor_hits > 0:
+			super_armor_hits -= 1
+		else:
+			round_armor_hits -= 1
 		if codename == "titan":
 			trait_value = minf(100.0, trait_value + 35.0)
 			trait_active_flag = (trait_value >= 100.0)
@@ -2840,12 +2886,14 @@ func receive_hit(
 	if attacker != null:
 		attacker.register_combo_hit(final_dmg)
 
+	var triggered_venom_burst: bool = false
 	if applies_venom:
 		venom_timer = 3.0
 		venom_stacks += 1
 		venom_stack_timer = 4.5
-		if venom_stacks >= 3:
+		if venom_stacks >= 3 and hp > 0.0:
 			venom_stacks = 0
+			triggered_venom_burst = true
 			final_dmg += 65
 			hp = maxf(0.0, hp - 65.0)
 			if attacker != null:
@@ -2853,7 +2901,7 @@ func receive_hit(
 			SfxPlayer.play("clash", 0.04, -3.0, 1.3)
 			spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#00e5ff"), "")
 			spawn_vfx.emit("callout", position + Vector2(0.0, -134.0), Color("#00e5ff"), GameState.t("venom_burst"))
-		else:
+		elif hp > 0.0:
 			spawn_vfx.emit("callout", position + Vector2(0.0, -122.0), Color("#00e5ff"), GameState.t("venom"))
 	if applies_ink:
 		ink_slow_timer = 2.4
@@ -2871,7 +2919,7 @@ func receive_hit(
 	# Extra combo pushback prevents infinite loops
 	if attacker != null and attacker.combo_hits >= 3:
 		kb_applied.x *= 1.28
-	if applies_venom and venom_stacks == 0 and venom_stack_timer > 4.4:
+	if triggered_venom_burst:
 		kb_applied.y = minf(kb_applied.y, -260.0)
 
 	velocity = kb_applied
@@ -2883,6 +2931,7 @@ func receive_hit(
 	squash = Vector2(0.78, 1.24)
 	current_move = {}
 	super_armor_hits = 0
+	round_armor_hits = 0
 
 	if hp <= 0.0:
 		_enter_ko(kb_applied)
@@ -2908,6 +2957,7 @@ func _enter_ko(kb: Vector2) -> void:
 	grounded = false
 	current_move = {}
 	super_armor_hits = 0
+	round_armor_hits = 0
 	grapple_target = null
 	SfxPlayer.play("ko", 0.04, -3.0)
 
@@ -3005,9 +3055,16 @@ func _get_body_posture() -> Dictionary:
 	return {"bob_y": bob_y, "tilt": tilt}
 
 
+func _update_cached_posture() -> void:
+	var p: Dictionary = _get_body_posture()
+	_cached_bob_y = float(p["bob_y"])
+	_cached_tilt = float(p["tilt"])
+
+
 func _draw() -> void:
 	if data.is_empty():
 		return
+	var aa: bool = not _use_web_fast_render
 	var colors: Dictionary = data["colors"]
 	var s: float = float(data["body_scale"])
 
@@ -3026,20 +3083,18 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 62.0, Color(0.0, 0.04, 0.10, 0.42 * sh_scale))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	var posture: Dictionary = _get_body_posture()
-	var bob_y: float = float(posture["bob_y"])
-	var mantle_pos := Vector2(0.0, -58.0 * s + bob_y)
+	var mantle_pos := Vector2(0.0, -58.0 * s + _cached_bob_y)
 
 	# Abyssal Rage soft crimson-gold halo behind fighter!
 	# Abyssal Rage / Gatekeeper Void / Phase 2 Boss Aura
 	if is_sub_boss and state != State.KO:
 		var sb_p: float = 0.65 + 0.35 * sin(anim_time * 8.0)
 		draw_circle(mantle_pos, 50.0 * s, Color(0.55, 0.22, 0.92, 0.16 * sb_p))
-		draw_arc(mantle_pos, (46.0 + sin(anim_time * 6.0) * 4.0) * s, 0.0, TAU, 22, Color(0.75, 0.38, 1.0, 0.38 * sb_p), 3.0, true)
+		draw_arc(mantle_pos, (46.0 + sin(anim_time * 6.0) * 4.0) * s, 0.0, TAU, 22, Color(0.75, 0.38, 1.0, 0.38 * sb_p), 3.0, aa)
 	if is_boss and boss_phase >= 2 and state != State.KO:
 		var bp: float = 0.68 + 0.32 * sin(anim_time * 13.0)
 		draw_circle(mantle_pos, (64.0 + sin(anim_time * 10.0) * 5.0) * s, Color(0.88, 0.16, 0.42, 0.20 * bp))
-		draw_arc(mantle_pos, 58.0 * s, anim_time * 2.2, anim_time * 2.2 + PI * 1.4, 24, Color(1.0, 0.78, 0.22, 0.46 * bp), 3.8, true)
+		draw_arc(mantle_pos, 58.0 * s, anim_time * 2.2, anim_time * 2.2 + PI * 1.4, 24, Color(1.0, 0.78, 0.22, 0.46 * bp), 3.8, aa)
 	if rage_active and state != State.KO:
 		var r_pulse: float = 0.55 + 0.35 * sin(anim_time * 14.0)
 		draw_circle(mantle_pos, (56.0 + sin(anim_time * 16.0) * 4.0) * s, Color(0.96, 0.22, 0.34, 0.16 * r_pulse))
@@ -3052,7 +3107,7 @@ func _draw() -> void:
 			var phase_a: float = fmod(anim_time * 3.2 + float(k) * 0.33, 1.0)
 			var aura_r: float = (44.0 + phase_a * 32.0) * s
 			var aura_a: float = (1.0 - phase_a) * 0.42
-			draw_arc(mantle_pos, aura_r, 0.0, TAU, 24, Color(acc.r, acc.g, acc.b, aura_a), 4.5, true)
+			draw_arc(mantle_pos, aura_r, 0.0, TAU, 24, Color(acc.r, acc.g, acc.b, aura_a), 4.5, aa)
 		var pulse_gold: float = 0.3 + 0.25 * sin(anim_time * 12.0)
 		draw_circle(mantle_pos, 48.0 * s, Color(1.0, 0.85, 0.25, pulse_gold * 0.28))
 
@@ -3065,29 +3120,26 @@ func _draw_body_inside_group(canvas: CanvasItem) -> void:
 	var s: float = float(data["body_scale"])
 	var arm_thick: float = float(data.get("arm_thickness", 1.0))
 	var active_atk: bool = (state == State.ATTACK_ACTIVE)
-	var is_all_free_air: bool = (not grounded and arm_system.count_move == 0 and state in [State.AIRBORNE, State.ATTACK_STARTUP, State.ATTACK_ACTIVE])
 
 	# 1. Back 4 arms (indices 0..3) behind the mantle
-	arm_system.draw_arm_layer(canvas, 0, colors, style, s, active_atk, is_anchored(), arm_thick, 1.0, is_all_free_air)
+	arm_system.draw_arm_layer(canvas, 0, colors, style, s, active_atk, arm_thick, 1.0)
 	# 2. Passive front arms (LOCOMOTION/IDLE) tucked cleanly beneath the sculpted mantle rim
-	arm_system.draw_arm_layer(canvas, 1, colors, style, s, active_atk, is_anchored(), arm_thick, 1.0, is_all_free_air)
+	arm_system.draw_arm_layer(canvas, 1, colors, style, s, active_atk, arm_thick, 1.0)
 
 	# 3. Painterly cel-shaded octopus mantle/head (naturally overlaps resting arm roots)
-	var posture: Dictionary = _get_body_posture()
-	var bob_y: float = float(posture["bob_y"])
-	var tilt: float = float(posture["tilt"])
-	var mantle_pos := Vector2(0.0, -58.0 * s + bob_y)
-	canvas.draw_set_transform(mantle_pos, tilt, squash)
+	var mantle_pos := Vector2(0.0, -58.0 * s + _cached_bob_y)
+	canvas.draw_set_transform(mantle_pos, _cached_tilt, squash)
 	_draw_mantle(canvas, colors, style, s, 1.0)
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 4. Active combat front arms (ATTACK/GUARD/GRAPPLE) crossing cleanly in front of the mantle
-	arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, is_anchored(), arm_thick, 1.0, is_all_free_air)
+	arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, arm_thick, 1.0)
 
 
 func _draw_overlay_layer(canvas: CanvasItem) -> void:
 	if data.is_empty():
 		return
+	var aa: bool = not _use_web_fast_render
 	var colors: Dictionary = data["colors"]
 	var s: float = float(data["body_scale"])
 	var active_atk: bool = (state == State.ATTACK_ACTIVE)
@@ -3096,8 +3148,7 @@ func _draw_overlay_layer(canvas: CanvasItem) -> void:
 	# Active attack slash smears & Anchor/Guard/Air-bonus rings outside CanvasGroup outline
 	arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, is_anchored(), is_all_free_air)
 
-	var posture: Dictionary = _get_body_posture()
-	var bob_y: float = float(posture["bob_y"])
+	var bob_y: float = _cached_bob_y
 	var mantle_pos := Vector2(0.0, -58.0 * s + bob_y)
 
 	# Venom Stacks / Venom Bubbles / Ink / Giant Bubble Trap overlays (Super Armor is rendered seamlessly in shader!)
@@ -3109,20 +3160,20 @@ func _draw_overlay_layer(canvas: CanvasItem) -> void:
 			var vb_p: Vector2 = mantle_pos + Vector2(vb_x, vb_y)
 			var vb_a: float = (1.0 - vb_t) * 0.78
 			canvas.draw_circle(vb_p, 4.2 * s, Color(0.0, 0.92, 1.0, vb_a * 0.45))
-			canvas.draw_arc(vb_p, 4.2 * s, 0.0, TAU, 10, Color(0.55, 0.98, 1.0, vb_a), 1.5, true)
+			canvas.draw_arc(vb_p, 4.2 * s, 0.0, TAU, 10, Color(0.55, 0.98, 1.0, vb_a), 1.5, aa)
 	if venom_stacks > 0:
 		for vs in range(venom_stacks):
 			var va: float = anim_time * 5.0 + float(vs) * (TAU / float(venom_stacks))
 			var vp: Vector2 = mantle_pos + Vector2(cos(va) * 52.0 * s, sin(va) * 28.0 * s)
 			canvas.draw_circle(vp, 7.0, Color(0.0, 0.95, 1.0, 0.85))
-			canvas.draw_arc(vp, 7.0, 0.0, TAU, 12, Color.WHITE, 2.0, true)
+			canvas.draw_arc(vp, 7.0, 0.0, TAU, 12, Color.WHITE, 2.0, aa)
 	if ink_slow_timer > 0.0:
 		canvas.draw_circle(mantle_pos + Vector2(-18.0, -14.0), 14.0, Color(0.1, 0.05, 0.2, 0.55))
 		canvas.draw_circle(mantle_pos + Vector2(20.0, 8.0), 11.0, Color(0.1, 0.05, 0.2, 0.55))
 	if is_bubble_trapped:
 		var b_center := Vector2(0.0, -52.0 * s)
 		canvas.draw_circle(b_center, 66.0 * s, Color(0.34, 0.94, 1.0, 0.28))
-		canvas.draw_arc(b_center, 66.0 * s, 0.0, TAU, 28, Color(0.75, 0.98, 1.0, 0.92), 4.0, true)
+		canvas.draw_arc(b_center, 66.0 * s, 0.0, TAU, 28, Color(0.75, 0.98, 1.0, 0.92), 4.0, aa)
 		canvas.draw_circle(b_center + Vector2(-22.0 * s, -22.0 * s), 12.0 * s, Color(1.0, 1.0, 1.0, 0.72))
 
 	# Player tag badge above head (P1 / P2 / CPU) with subtle crisp rim
@@ -3143,6 +3194,7 @@ func _draw_overlay_layer(canvas: CanvasItem) -> void:
 
 
 func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: float, alpha_mult: float = 1.0) -> void:
+	var aa: bool = not _use_web_fast_render
 	var body_col: Color = colors["body"]
 	var hi_col: Color = colors["highlight"]
 	var sh_col: Color = colors["shadow"]
@@ -3198,8 +3250,8 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			var fin_out := _expand_poly(fin_pts, ear_root.lerp(ear_tip, 0.5), 1.6 * s)
 			canvas.draw_colored_polygon(fin_out, inner_line_col)
 			canvas.draw_colored_polygon(fin_pts, body_col.lightened(0.10))
-			var inner_rib: PackedVector2Array = _sample_cubic_bezier(ear_root, ear_root.lerp(ear_top, 0.65), ear_tip + Vector2(-side * 10.0 * s, -4.0 * s), ear_tip - Vector2(side * 5.0 * s, 0.0), 8)
-			canvas.draw_polyline(inner_rib, Color(acc_col.r, acc_col.g, acc_col.b, 0.78 * alpha_mult), 3.4 * s, true)
+			var inner_rib: PackedVector2Array = GameState.sample_cubic_bezier(ear_root, ear_root.lerp(ear_top, 0.65), ear_tip + Vector2(-side * 10.0 * s, -4.0 * s), ear_tip - Vector2(side * 5.0 * s, 0.0), 8)
+			canvas.draw_polyline(inner_rib, Color(acc_col.r, acc_col.g, acc_col.b, 0.78 * alpha_mult), 3.4 * s, aa)
 			canvas.draw_circle(ear_tip - Vector2(side * 6.0 * s, 1.0 * s), 6.5 * s, Color(acc_col.r, acc_col.g, acc_col.b, 0.85 * alpha_mult))
 			canvas.draw_circle(ear_tip - Vector2(side * 7.5 * s, 2.5 * s), 2.5 * s, Color(1.0, 1.0, 1.0, alpha_mult))
 	elif style == "air":
@@ -3228,7 +3280,7 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			var ang: float = float(spec["ang"])
 			var p_h: float = (float(spec["h"]) + sin(anim_time * 16.0 + ph * 1.4) * 5.5) * s
 			var p_tip: Vector2 = p_base + Vector2(sin(ang) * p_h + fl_sway, -cos(ang) * p_h)
-			_draw_flame_plume(
+			GameState.draw_flame_plume(
 				canvas,
 				p_base,
 				p_tip,
@@ -3236,7 +3288,8 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 				fl_sway,
 				Color(0.88, 0.16, 0.05, 0.94 * alpha_mult),
 				Color(1.0, 0.56, 0.10, 0.96 * alpha_mult),
-				Color(1.0, 0.95, 0.55, 0.95 * alpha_mult)
+				Color(1.0, 0.95, 0.55, 0.95 * alpha_mult),
+				true
 			)
 
 	# --- B. SCULPTED PAINTERLY 3-TONE MANTLE SILHOUETTE (cached 36-segment unit geometry!) ---
@@ -3252,7 +3305,7 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 	_draw_cached_mantle(canvas, dome_off + Vector2(f * 2.5 * s, -4.0 * s), rx * 0.84, ry * 0.78, style, f, body_col)
 
 	# Glossy wet anime rim & soft top-edge specular sheen
-	canvas.draw_arc(dome_off + Vector2(-f * 2.0 * s, -3.5 * s), minf(rx, ry) * 0.88, PI * 1.16, PI * 1.82, 18, Color(0.84, 0.99, 1.0, 0.46 * alpha_mult), 2.4 * s, not _use_web_fast_render)
+	canvas.draw_arc(dome_off + Vector2(-f * 2.0 * s, -3.5 * s), minf(rx, ry) * 0.88, PI * 1.16, PI * 1.82, 18, Color(0.84, 0.99, 1.0, 0.46 * alpha_mult), 2.4 * s, aa)
 	_draw_ellipse(canvas, dome_off + Vector2(-f * 9.0 * s, -ry * 0.44), rx * 0.36, ry * 0.21, Color(hi_col.r, hi_col.g, hi_col.b, 0.56 * alpha_mult))
 	_draw_ellipse(canvas, dome_off + Vector2(-f * 13.5 * s, -ry * 0.55), rx * 0.12, ry * 0.08, Color(1.0, 1.0, 1.0, 0.82 * alpha_mult))
 
@@ -3266,7 +3319,7 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			var p: Vector2 = dome_off + rp * s
 			canvas.draw_circle(p, 9.2 * s, Color(acc_col.r, acc_col.g, acc_col.b, pulse * 0.25))
 			canvas.draw_circle(p, 6.4 * s, Color(0.03, 0.10, 0.22, 0.78))
-			canvas.draw_arc(p, 5.0 * s, 0.0, TAU, 16, Color(acc_col.r, acc_col.g, acc_col.b, pulse), 2.3 * s, true)
+			canvas.draw_arc(p, 5.0 * s, 0.0, TAU, 16, Color(acc_col.r, acc_col.g, acc_col.b, pulse), 2.3 * s, aa)
 		var z_a: float = anim_time * 6.5
 		var arc_pts := PackedVector2Array([
 			dome_off + Vector2(-18.0 * s, -ry * 0.82),
@@ -3274,21 +3327,21 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			dome_off + Vector2(10.0 * s + cos(z_a * 2.5) * 6.0 * s, -ry * 0.98),
 			dome_off + Vector2(22.0 * s, -ry * 0.72),
 		])
-		canvas.draw_polyline(arc_pts, Color(acc_col.r, acc_col.g, acc_col.b, 0.85 * alpha_mult), 3.2 * s, true)
-		canvas.draw_polyline(arc_pts, Color(1.0, 1.0, 1.0, 0.92 * alpha_mult), 1.5 * s, true)
+		canvas.draw_polyline(arc_pts, Color(acc_col.r, acc_col.g, acc_col.b, 0.85 * alpha_mult), 3.2 * s, aa)
+		canvas.draw_polyline(arc_pts, Color(1.0, 1.0, 1.0, 0.92 * alpha_mult), 1.5 * s, aa)
 	elif style == "mimic":
 		for k in range(-2, 3):
 			var sy: float = dome_off.y + float(k) * 12.0 * s
 			var ratio: float = clampf((sy - dome_off.y) / ry, -0.92, 0.92)
 			var half_w: float = rx * sqrt(maxf(0.08, 1.0 - ratio * ratio)) * 0.86
-			var band: PackedVector2Array = _sample_cubic_bezier(
+			var band: PackedVector2Array = GameState.sample_cubic_bezier(
 				Vector2(dome_off.x - half_w, sy + 2.0 * s),
 				Vector2(dome_off.x - half_w * 0.35, sy - 4.0 * s),
 				Vector2(dome_off.x + half_w * 0.35, sy - 6.0 * s),
 				Vector2(dome_off.x + half_w, sy - 2.0 * s),
 				8
 			)
-			canvas.draw_polyline(band, Color(sh_col.r, sh_col.g, sh_col.b, 0.82 * alpha_mult), 4.2 * s, true)
+			canvas.draw_polyline(band, Color(sh_col.r, sh_col.g, sh_col.b, 0.82 * alpha_mult), 4.2 * s, aa)
 		var collar := PackedVector2Array([
 			Vector2(-26.0 * s, 15.0 * s),
 			Vector2(0.0, 21.0 * s),
@@ -3299,17 +3352,17 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 		])
 		canvas.draw_colored_polygon(_expand_poly(collar, Vector2(0.0, 22.0 * s), 1.5 * s), inner_line_col)
 		canvas.draw_colored_polygon(collar, Color(0.06, 0.46, 0.43, alpha_mult))
-		canvas.draw_polyline(PackedVector2Array([Vector2(-22.0 * s, 17.5 * s), Vector2(0.0, 22.5 * s), Vector2(22.0 * s, 17.5 * s)]), acc_col, 2.2 * s, true)
+		canvas.draw_polyline(PackedVector2Array([Vector2(-22.0 * s, 17.5 * s), Vector2(0.0, 22.5 * s), Vector2(22.0 * s, 17.5 * s)]), acc_col, 2.2 * s, aa)
 	elif style == "titan":
 		var hb_y: float = dome_off.y - 4.0 * s
-		var hb_top: PackedVector2Array = _sample_cubic_bezier(
+		var hb_top: PackedVector2Array = GameState.sample_cubic_bezier(
 			Vector2(dome_off.x - rx * 0.94, hb_y - 3.0 * s),
 			Vector2(dome_off.x - rx * 0.32, hb_y - 7.5 * s),
 			Vector2(dome_off.x + rx * 0.32, hb_y - 6.0 * s),
 			Vector2(dome_off.x + rx * 0.94, hb_y - 1.0 * s),
 			10
 		)
-		var hb_bot: PackedVector2Array = _sample_cubic_bezier(
+		var hb_bot: PackedVector2Array = GameState.sample_cubic_bezier(
 			Vector2(dome_off.x + rx * 0.94, hb_y + 8.5 * s),
 			Vector2(dome_off.x + rx * 0.32, hb_y + 4.0 * s),
 			Vector2(dome_off.x - rx * 0.32, hb_y + 2.5 * s),
@@ -3321,8 +3374,8 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 		hb_poly.append_array(hb_bot)
 		canvas.draw_colored_polygon(_expand_poly(hb_poly, Vector2(dome_off.x, hb_y), 1.5 * s), inner_line_col)
 		canvas.draw_colored_polygon(hb_poly, Color("#f59e0b", alpha_mult))
-		canvas.draw_polyline(hb_top, Color("#fef08a", 0.90 * alpha_mult), 2.2 * s, true)
-		canvas.draw_line(dome_off + Vector2(-f * 14.0 * s, 12.0 * s), dome_off + Vector2(-f * 4.0 * s, 21.0 * s), inner_line_col, 2.0 * s, true)
+		canvas.draw_polyline(hb_top, Color("#fef08a", 0.90 * alpha_mult), 2.2 * s, aa)
+		canvas.draw_line(dome_off + Vector2(-f * 14.0 * s, 12.0 * s), dome_off + Vector2(-f * 4.0 * s, 21.0 * s), inner_line_col, 2.0 * s, aa)
 	elif style == "dumbo":
 		_draw_ellipse(canvas, Vector2(-f * 2.0 * s, 14.0 * s), 7.5 * s, 4.2 * s, Color(acc_col.r, acc_col.g, acc_col.b, 0.40 * alpha_mult))
 		_draw_ellipse(canvas, Vector2(f * 30.0 * s, 14.0 * s), 6.5 * s, 3.8 * s, Color(acc_col.r, acc_col.g, acc_col.b, 0.40 * alpha_mult))
@@ -3330,12 +3383,12 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			var ba: float = anim_time * 3.0 + float(b_i) * (TAU / 3.0)
 			var bp: Vector2 = dome_off + Vector2(cos(ba) * 35.0 * s, -ry * 0.68 + sin(ba * 2.0) * 6.0 * s)
 			canvas.draw_circle(bp, 4.8 * s, Color(acc_col.r, acc_col.g, acc_col.b, 0.45 * alpha_mult))
-			canvas.draw_arc(bp, 4.8 * s, 0.0, TAU, 12, Color(0.92, 0.99, 1.0, 0.8 * alpha_mult), 1.4 * s, true)
+			canvas.draw_arc(bp, 4.8 * s, 0.0, TAU, 12, Color(0.92, 0.99, 1.0, 0.8 * alpha_mult), 1.4 * s, aa)
 			canvas.draw_circle(bp + Vector2(-1.4 * s, -1.4 * s), 1.6 * s, Color(1.0, 1.0, 1.0, alpha_mult))
 	elif style == "air":
 		var crown_p: Vector2 = dome_off + Vector2(-f * 2.0 * s, -ry * 0.92)
-		canvas.draw_arc(crown_p, 13.0 * s, anim_time * 3.0, anim_time * 3.0 + PI * 1.65, 16, Color(0.92, 0.99, 1.0, 0.85 * alpha_mult), 3.0 * s, true)
-		canvas.draw_arc(crown_p + Vector2(f * 8.0 * s, 4.0 * s), 7.5 * s, -anim_time * 4.0, -anim_time * 4.0 + PI * 1.5, 12, Color(acc_col.r, acc_col.g, acc_col.b, 0.9 * alpha_mult), 2.2 * s, true)
+		canvas.draw_arc(crown_p, 13.0 * s, anim_time * 3.0, anim_time * 3.0 + PI * 1.65, 16, Color(0.92, 0.99, 1.0, 0.85 * alpha_mult), 3.0 * s, aa)
+		canvas.draw_arc(crown_p + Vector2(f * 8.0 * s, 4.0 * s), 7.5 * s, -anim_time * 4.0, -anim_time * 4.0 + PI * 1.5, 12, Color(acc_col.r, acc_col.g, acc_col.b, 0.9 * alpha_mult), 2.2 * s, aa)
 		var front_w := sin(anim_time * 7.5) * 6.0 * s
 		_draw_bezier_ribbon(
 			canvas,
@@ -3347,14 +3400,14 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 		)
 	elif style == "earth":
 		# Organic contoured curved dome granite carapace (replaces harsh trapezoid & black bar)
-		var cap_top: PackedVector2Array = _sample_cubic_bezier(
+		var cap_top: PackedVector2Array = GameState.sample_cubic_bezier(
 			dome_off + Vector2(-rx * 0.84, -7.0 * s),
 			dome_off + Vector2(-rx * 0.44, -ry * 0.90),
 			dome_off + Vector2(rx * 0.44, -ry * 0.90),
 			dome_off + Vector2(rx * 0.84, -7.0 * s),
 			12
 		)
-		var cap_bot: PackedVector2Array = _sample_cubic_bezier(
+		var cap_bot: PackedVector2Array = GameState.sample_cubic_bezier(
 			dome_off + Vector2(rx * 0.78, -5.0 * s),
 			dome_off + Vector2(rx * 0.30, -10.5 * s),
 			dome_off + Vector2(-rx * 0.30, -10.5 * s),
@@ -3365,13 +3418,13 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 		cap_poly.append_array(cap_top)
 		cap_poly.append_array(cap_bot)
 		canvas.draw_colored_polygon(cap_poly, body_col.darkened(0.20))
-		canvas.draw_polyline(cap_top, Color(hi_col.r, hi_col.g, hi_col.b, 0.34 * alpha_mult), 2.2 * s, true)
-		canvas.draw_polyline(cap_bot, Color(outline_col.r, outline_col.g, outline_col.b, 0.48 * alpha_mult), 1.6 * s, true)
+		canvas.draw_polyline(cap_top, Color(hi_col.r, hi_col.g, hi_col.b, 0.34 * alpha_mult), 2.2 * s, aa)
+		canvas.draw_polyline(cap_bot, Color(outline_col.r, outline_col.g, outline_col.b, 0.48 * alpha_mult), 1.6 * s, aa)
 
 		# Branching glowing emerald magma veins radiating organically from the crown
 		var vein_glow := Color(acc_col.r, acc_col.g, acc_col.b, 0.34 * alpha_mult)
 		var vein_core := Color(acc_col.lightened(0.32).r, acc_col.lightened(0.32).g, acc_col.lightened(0.32).b, 0.88 * alpha_mult)
-		var vein_main: PackedVector2Array = _sample_cubic_bezier(
+		var vein_main: PackedVector2Array = GameState.sample_cubic_bezier(
 			dome_off + Vector2(-rx * 0.44, -18.0 * s),
 			dome_off + Vector2(-12.0 * s, -12.0 * s),
 			dome_off + Vector2(8.0 * s, -11.0 * s),
@@ -3382,10 +3435,10 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			dome_off + Vector2(-2.0 * s, -12.0 * s),
 			dome_off + Vector2(f * 3.0 * s, -ry * 0.62),
 		])
-		canvas.draw_polyline(vein_main, vein_glow, 4.6 * s, true)
-		canvas.draw_polyline(vein_main, vein_core, 1.9 * s, true)
-		canvas.draw_polyline(vein_branch, vein_glow, 4.0 * s, true)
-		canvas.draw_polyline(vein_branch, vein_core, 1.7 * s, true)
+		canvas.draw_polyline(vein_main, vein_glow, 4.6 * s, aa)
+		canvas.draw_polyline(vein_main, vein_core, 1.9 * s, aa)
+		canvas.draw_polyline(vein_branch, vein_glow, 4.0 * s, aa)
+		canvas.draw_polyline(vein_branch, vein_core, 1.7 * s, aa)
 
 		# 3 Real 3D Dual-Facet Beveled Emerald Crystals nestled into dark stone sockets
 		var cy: float = dome_off.y - ry * 0.76
@@ -3400,7 +3453,7 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			var cw: float = float(cs["w"])
 			canvas.draw_circle(cb, cw * 1.15, Color(acc_col.r, acc_col.g, acc_col.b, 0.22 * alpha_mult))
 			_draw_ellipse(canvas, cb + Vector2(0.0, 2.0 * s), cw * 0.95, cw * 0.45, body_col.darkened(0.36))
-			_draw_beveled_crystal(canvas, cb, ct, cw, acc_col.lightened(0.28), acc_col.darkened(0.26), Color(outline_col.r, outline_col.g, outline_col.b, 0.62 * alpha_mult))
+			GameState.draw_beveled_crystal(canvas, cb, ct, cw, acc_col.lightened(0.28), acc_col.darkened(0.26), Color(outline_col.r, outline_col.g, outline_col.b, 0.62 * alpha_mult), 1.5, aa)
 	elif style == "fire":
 		var lava_col := Color(1.0, 0.78, 0.22, (0.78 + 0.22 * sin(anim_time * 12.0)) * alpha_mult)
 		canvas.draw_polyline(PackedVector2Array([
@@ -3409,8 +3462,8 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			dome_off + Vector2(-rx * 0.04, -ry * 0.54),
 			dome_off + Vector2(rx * 0.26, -ry * 0.26),
 			dome_off + Vector2(rx * 0.54, -ry * 0.46),
-		]), lava_col, 2.4 * s, true)
-		_draw_flame_plume(
+		]), lava_col, 2.4 * s, aa)
+		GameState.draw_flame_plume(
 			canvas,
 			dome_off + Vector2(0.0, -ry * 0.80),
 			dome_off + Vector2(vel_lag * 0.65, -ry * 1.18 + sin(anim_time * 15.0) * 3.0 * s),
@@ -3418,7 +3471,8 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			vel_lag * 0.6,
 			Color(1.0, 0.48, 0.08, 0.90 * alpha_mult),
 			Color(1.0, 0.82, 0.25, 0.94 * alpha_mult),
-			Color(1.0, 0.98, 0.78, 0.96 * alpha_mult)
+			Color(1.0, 0.98, 0.78, 0.96 * alpha_mult),
+			true
 		)
 		for e_i in range(4):
 			var ep_t: float = fmod(anim_time * 1.8 + float(e_i) * 0.25, 1.0)
@@ -3427,7 +3481,7 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			canvas.draw_circle(Vector2(ex, ey), (3.4 - ep_t * 2.2) * s, Color(1.0, 0.88 - ep_t * 0.4, 0.2, (1.0 - ep_t) * alpha_mult))
 	elif style == "water":
 		var caust_a: float = (0.35 + 0.18 * sin(anim_time * 5.0)) * alpha_mult
-		canvas.draw_arc(dome_off + Vector2(-f * 6.0 * s, -6.0 * s), rx * 0.56, 0.2, 2.5, 12, Color(0.82, 0.99, 1.0, caust_a), 2.2 * s, true)
+		canvas.draw_arc(dome_off + Vector2(-f * 6.0 * s, -6.0 * s), rx * 0.56, 0.2, 2.5, 12, Color(0.82, 0.99, 1.0, caust_a), 2.2 * s, aa)
 		var w_base: Vector2 = dome_off + Vector2(0.0, -ry * 0.78)
 		var wave_sway: float = sin(anim_time * 5.5) * 3.5 * s
 		var outer_wave := PackedVector2Array([
@@ -3448,7 +3502,7 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			w_base + Vector2(0.0, -19.0 * s + wave_sway),
 			w_base + Vector2(19.0 * f * s, -21.0 * s + wave_sway),
 			w_base + Vector2(27.0 * f * s, -11.0 * s + wave_sway),
-		]), Color(0.92, 0.99, 1.0, 0.95 * alpha_mult), 3.4 * s, true)
+		]), Color(0.92, 0.99, 1.0, 0.95 * alpha_mult), 3.4 * s, aa)
 		canvas.draw_circle(w_base + Vector2(26.0 * f * s, -12.0 * s + wave_sway), 4.0 * s, Color(1.0, 1.0, 1.0, 0.92 * alpha_mult))
 		for d_i in range(3):
 			var da: float = anim_time * 3.6 + float(d_i) * (TAU / 3.0)
@@ -3470,14 +3524,14 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			])
 			canvas.draw_colored_polygon(_expand_poly(fin_pts, fin_root, 1.5 * s), inner_line_col)
 			canvas.draw_colored_polygon(fin_pts, fin_col)
-			canvas.draw_polyline(PackedVector2Array([fin_root, fin_root + Vector2(side * 26.0 * s, -12.0 * s)]), Color(acc_col.r, acc_col.g, acc_col.b, 0.75 * p2_glow * alpha_mult), 2.4 * s, true)
+			canvas.draw_polyline(PackedVector2Array([fin_root, fin_root + Vector2(side * 26.0 * s, -12.0 * s)]), Color(acc_col.r, acc_col.g, acc_col.b, 0.75 * p2_glow * alpha_mult), 2.4 * s, aa)
 		var rune_col := Color(1.0, 0.42, 0.48, 0.90 * p2_glow * alpha_mult) if boss_phase >= 2 else Color(0.82, 0.45, 1.0, 0.84 * p2_glow * alpha_mult)
 		for side in [-1.0, 1.0]:
 			canvas.draw_polyline(PackedVector2Array([
 				dome_off + Vector2(side * rx * 0.62, -16.0 * s),
 				dome_off + Vector2(side * rx * 0.34, -6.0 * s),
 				dome_off + Vector2(side * rx * 0.54, 8.0 * s),
-			]), rune_col, 2.5 * s, true)
+			]), rune_col, 2.5 * s, aa)
 
 	# Ancient Fossil Bone & Gold Crown for Abyssos Boss!
 	if is_boss:
@@ -3494,7 +3548,7 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			Vector2(dome_off.x + 28.0 * s, cr_y + 8.0 * s),
 		])
 		canvas.draw_colored_polygon(bone_poly, bone_col)
-		canvas.draw_polyline(bone_poly, inner_line_col, 2.0 * s, true)
+		canvas.draw_polyline(bone_poly, inner_line_col, 2.0 * s, aa)
 		var trim_poly := PackedVector2Array([
 			Vector2(dome_off.x - 24.0 * s, cr_y + 8.0 * s),
 			Vector2(dome_off.x - 12.0 * s, cr_y - 6.0 * s),
@@ -3503,7 +3557,7 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 			Vector2(dome_off.x + 24.0 * s, cr_y + 8.0 * s),
 		])
 		canvas.draw_colored_polygon(trim_poly, Color("#fbbf24"))
-		canvas.draw_polyline(trim_poly, inner_line_col, 1.5 * s, true)
+		canvas.draw_polyline(trim_poly, inner_line_col, 1.5 * s, aa)
 		for gx in [-18.0, 0.0, 18.0]:
 			var gy: float = cr_y - (4.0 if absf(gx) < 1.0 else -1.0) * s
 			canvas.draw_circle(Vector2(dome_off.x + gx * s, gy), (5.0 if absf(gx) < 1.0 else 3.4) * s, gem_col)
@@ -3513,6 +3567,7 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 
 
 func _draw_expressive_eyes(canvas: CanvasItem, colors: Dictionary, style: String, s: float, f: float, alpha_mult: float) -> void:
+	var aa: bool = not _use_web_fast_render
 	var sh_col: Color = colors["shadow"]
 	var outline_col: Color = sh_col.darkened(0.54)
 	outline_col.a *= alpha_mult
@@ -3551,8 +3606,8 @@ func _draw_expressive_eyes(canvas: CanvasItem, colors: Dictionary, style: String
 		if state == State.KO:
 			var dx: float = ew * 0.62
 			var dy: float = eh * 0.65
-			canvas.draw_line(e_pos + Vector2(-dx, -dy), e_pos + Vector2(dx, dy), outline_col, 3.2 * s, true)
-			canvas.draw_line(e_pos + Vector2(dx, -dy), e_pos + Vector2(-dx, dy), outline_col, 3.2 * s, true)
+			canvas.draw_line(e_pos + Vector2(-dx, -dy), e_pos + Vector2(dx, dy), outline_col, 3.2 * s, aa)
+			canvas.draw_line(e_pos + Vector2(dx, -dy), e_pos + Vector2(-dx, dy), outline_col, 3.2 * s, aa)
 			continue
 
 		if state == State.HITSTUN or state == State.KNOCKDOWN:
@@ -3563,44 +3618,44 @@ func _draw_expressive_eyes(canvas: CanvasItem, colors: Dictionary, style: String
 				e_pos + Vector2(sgn * ew * 0.45, 0.0),
 				e_pos + Vector2(-sgn * ew * 0.55, eh * 0.55),
 			])
-			canvas.draw_polyline(w_pts, outline_col, 3.0 * s, true)
+			canvas.draw_polyline(w_pts, outline_col, 3.0 * s, aa)
 			continue
 
 		if state == State.TAUNT or state == State.VICTORY:
 			# Happy confident '^ ^' curved squint
-			var arc_h: PackedVector2Array = _sample_cubic_bezier(
+			var arc_h: PackedVector2Array = GameState.sample_cubic_bezier(
 				e_pos + Vector2(-ew * 0.72, eh * 0.25),
 				e_pos + Vector2(-ew * 0.24, -eh * 0.75),
 				e_pos + Vector2(ew * 0.24, -eh * 0.75),
 				e_pos + Vector2(ew * 0.72, eh * 0.25),
 				8
 			)
-			canvas.draw_polyline(arc_h, outline_col, 3.2 * s, true)
+			canvas.draw_polyline(arc_h, outline_col, 3.2 * s, aa)
 			continue
 
 		if blink_duration > 0.0:
-			var blink_pts: PackedVector2Array = _sample_cubic_bezier(
+			var blink_pts: PackedVector2Array = GameState.sample_cubic_bezier(
 				e_pos + Vector2(-ew * 0.78, 0.5 * s),
 				e_pos + Vector2(-ew * 0.25, eh * 0.38),
 				e_pos + Vector2(ew * 0.25, eh * 0.38),
 				e_pos + Vector2(ew * 0.78, 0.5 * s),
 				8
 			)
-			canvas.draw_polyline(blink_pts, outline_col, 2.8 * s, true)
+			canvas.draw_polyline(blink_pts, outline_col, 2.8 * s, aa)
 			continue
 
 		# Sculpted almond/fierce/cute Bezier eye contour
 		var tilt_in: float = (0.34 if (is_fierce or is_sleek or combat_glare) else 0.14) * eh
 		var left_y: float = -tilt_in * f * (-side)
 		var right_y: float = tilt_in * f * (-side)
-		var top_curve: PackedVector2Array = _sample_cubic_bezier(
+		var top_curve: PackedVector2Array = GameState.sample_cubic_bezier(
 			e_pos + Vector2(-ew, left_y),
 			e_pos + Vector2(-ew * 0.40, -eh * (1.16 if not is_fierce else 0.96)),
 			e_pos + Vector2(ew * 0.40, -eh * (1.16 if not is_fierce else 0.96)),
 			e_pos + Vector2(ew, right_y),
 			9
 		)
-		var bot_curve: PackedVector2Array = _sample_cubic_bezier(
+		var bot_curve: PackedVector2Array = GameState.sample_cubic_bezier(
 			e_pos + Vector2(ew, right_y),
 			e_pos + Vector2(ew * 0.38, eh * 1.06),
 			e_pos + Vector2(-ew * 0.38, eh * 1.06),
@@ -3640,15 +3695,15 @@ func _draw_expressive_eyes(canvas: CanvasItem, colors: Dictionary, style: String
 		canvas.draw_circle(iris_pos + Vector2(iris_rx * 0.36, iris_ry * 0.34), maxf(1.0 * s, iris_rx * 0.17), Color(1.0, 1.0, 1.0, 0.85 * alpha_mult))
 
 		# Upper eyelid lash line + tailored expressive curved brow
-		canvas.draw_polyline(top_curve, outline_col, (2.4 if is_cute else 2.8) * s, true)
+		canvas.draw_polyline(top_curve, outline_col, (2.4 if is_cute else 2.8) * s, aa)
 		if not is_cute:
 			var brow_lift: float = -eh * (0.55 if combat_glare else 0.78)
 			var brow_slope: float = (3.6 if combat_glare else (2.4 if is_fierce else 1.4)) * s
 			var inner_b: Vector2 = e_pos + Vector2(-side * f * ew * 0.88, brow_lift + brow_slope)
 			var outer_b: Vector2 = e_pos + Vector2(side * f * ew * 0.86, brow_lift - brow_slope * 0.6)
 			var mid_b: Vector2 = inner_b.lerp(outer_b, 0.5) + Vector2(0.0, -2.2 * s)
-			var brow_pts := _sample_cubic_bezier(inner_b, inner_b.lerp(mid_b, 0.6), mid_b.lerp(outer_b, 0.6), outer_b, 7)
-			canvas.draw_polyline(brow_pts, outline_col, (3.1 if is_fierce else 2.4) * s, true)
+			var brow_pts := GameState.sample_cubic_bezier(inner_b, inner_b.lerp(mid_b, 0.6), mid_b.lerp(outer_b, 0.6), outer_b, 7)
+			canvas.draw_polyline(brow_pts, outline_col, (3.1 if is_fierce else 2.4) * s, aa)
 
 	# Abyssos's Iconic 3rd Forehead Eye (blazes brighter in Phase 2!)
 	if style == "kraken" and state != State.KO:
@@ -3742,19 +3797,9 @@ func _draw_cached_mantle(canvas: CanvasItem, center: Vector2, rx: float, ry: flo
 	canvas.draw_colored_polygon(_work_mantle_poly, col)
 
 
-func _sample_cubic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, count: int) -> PackedVector2Array:
-	var arr := PackedVector2Array()
-	arr.resize(count)
-	for j in range(count):
-		var t: float = float(j) / float(maxi(count - 1, 1))
-		var omt: float = 1.0 - t
-		arr[j] = p0 * (omt * omt * omt) + p1 * (3.0 * omt * omt * t) + p2 * (3.0 * omt * t * t) + p3 * (t * t * t)
-	return arr
-
-
 func _draw_bezier_ribbon(canvas: CanvasItem, p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, r0: float, r1: float, col: Color, outline_col: Color, outline_w: float) -> void:
 	var n: int = 10
-	var pts: PackedVector2Array = _sample_cubic_bezier(p0, p1, p2, p3, n)
+	var pts: PackedVector2Array = GameState.sample_cubic_bezier(p0, p1, p2, p3, n)
 	var poly := PackedVector2Array()
 	var out_poly := PackedVector2Array()
 	poly.resize(n * 2)
@@ -3773,56 +3818,6 @@ func _draw_bezier_ribbon(canvas: CanvasItem, p0: Vector2, p1: Vector2, p2: Vecto
 		out_poly[n * 2 - 1 - j] = pts[j] - nm * (r + outline_w)
 	canvas.draw_colored_polygon(out_poly, outline_col)
 	canvas.draw_colored_polygon(poly, col)
-
-
-func _draw_flame_plume(canvas: CanvasItem, base: Vector2, tip: Vector2, base_w: float, sway: float, outer_col: Color, mid_col: Color, core_col: Color) -> void:
-	var axis: Vector2 = tip - base
-	var len_f: float = maxf(axis.length(), 4.0)
-	var dir: Vector2 = axis / len_f
-	var perp := Vector2(-dir.y, dir.x)
-	for pass_i in range(3):
-		var scale_w: float = 1.0 if pass_i == 0 else (0.64 if pass_i == 1 else 0.34)
-		var scale_h: float = 1.0 if pass_i == 0 else (0.76 if pass_i == 1 else 0.50)
-		var col: Color = outer_col if pass_i == 0 else (mid_col if pass_i == 1 else core_col)
-		var cur_tip: Vector2 = base + axis * scale_h
-		var left_curve: PackedVector2Array = _sample_cubic_bezier(
-			base - perp * (base_w * scale_w),
-			base + axis * (0.28 * scale_h) - perp * (base_w * 0.92 * scale_w) + Vector2(sway * 0.25, 0.0),
-			base + axis * (0.65 * scale_h) - perp * (base_w * 0.36 * scale_w) - Vector2(sway * 0.15, 0.0),
-			cur_tip,
-			6
-		)
-		var right_curve: PackedVector2Array = _sample_cubic_bezier(
-			cur_tip,
-			base + axis * (0.65 * scale_h) + perp * (base_w * 0.36 * scale_w) - Vector2(sway * 0.15, 0.0),
-			base + axis * (0.28 * scale_h) + perp * (base_w * 0.92 * scale_w) + Vector2(sway * 0.25, 0.0),
-			base + perp * (base_w * scale_w),
-			6
-		)
-		var f_poly := PackedVector2Array()
-		f_poly.append_array(left_curve)
-		f_poly.append_array(right_curve)
-		canvas.draw_colored_polygon(f_poly, col)
-
-
-func _draw_beveled_crystal(canvas: CanvasItem, base: Vector2, tip: Vector2, half_w: float, bright_col: Color, dark_col: Color, outline_col: Color) -> void:
-	var axis: Vector2 = tip - base
-	var len_c: float = maxf(axis.length(), 4.0)
-	var dir: Vector2 = axis / len_c
-	var perp := Vector2(-dir.y, dir.x)
-	var mid_l: Vector2 = base + axis * 0.42 - perp * half_w
-	var mid_r: Vector2 = base + axis * 0.42 + perp * half_w
-	var ridge: Vector2 = base + axis * 0.35
-	var b_l: Vector2 = base - perp * (half_w * 0.65)
-	var b_r: Vector2 = base + perp * (half_w * 0.65)
-	var full_poly := PackedVector2Array([b_l, mid_l, tip, mid_r, b_r])
-	var left_face := PackedVector2Array([b_l, mid_l, tip, ridge])
-	var right_face := PackedVector2Array([ridge, tip, mid_r, b_r])
-	canvas.draw_colored_polygon(full_poly, dark_col)
-	canvas.draw_colored_polygon(left_face, bright_col)
-	canvas.draw_colored_polygon(right_face, dark_col)
-	canvas.draw_polyline(full_poly, outline_col, 1.5, true)
-	canvas.draw_line(ridge, tip, Color(1.0, 1.0, 1.0, 0.72), 1.4, true)
 
 
 func _expand_poly(pts: PackedVector2Array, center: Vector2, pad: float) -> PackedVector2Array:

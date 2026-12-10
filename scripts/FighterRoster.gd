@@ -1,10 +1,14 @@
 class_name FighterRoster
 extends RefCounted
-## Balanced roster of 4 distinct real-world octopus fighters with unique proportions,
+## Balanced roster of 8 distinct octopus fighters + 2-phase final boss Abyssos with unique proportions,
 ## passives, special mechanics, and move lists.
 
+static var _cached_roster: Array[Dictionary] = []
+
 static func get_all() -> Array[Dictionary]:
-	return [
+	if not _cached_roster.is_empty():
+		return _cached_roster
+	_cached_roster = [
 		{
 			"id": 0,
 			"codename": "titan",
@@ -525,12 +529,12 @@ static func get_all() -> Array[Dictionary]:
 			],
 			"stat_bars": {"hp": 7, "spd": 8, "pwr": 9, "rch": 7},
 			"moves_he": [
-				"חום געשי: פגיעות ולחץ על הגנה מעלות חום! מ-60%: כווייה מחוזקת; ב-100%: EX מיוחד ב-0 דיו!",
+				"חום געשי: פגיעות ולחץ על הגנה מעלות חום! מ-60%: מגביר נזק להבה; ב-100%: EX מיוחד ב-0 דיו!",
 				"חזקה: שוט להבה (Burn) | מיוחד EX: כדור אש כפול חודר / אפרקאט דרקון 3-מכות!",
 				"לפיתה: פיצוץ הר-געש (מצית כווייה) | סופר: סופר-נובה של להבות!",
 			],
 			"moves_en": [
-				"Magma Heat: Hits & block pressure build Heat! 60%+=Boosted Burn; 100%=FREE EX Special!",
+				"Magma Heat: Hits & block pressure build Heat! 60%+=Boosted Flame DMG; 100%=FREE EX Special!",
 				"Heavy: Flame Whip (Burn) | EX Special: Twin Piercing Fireballs / 3-Hit Flame Upper!",
 				"Grab: Volcano Burst (+Burn) | Super: Inferno Nova — 4-hit firestorm!",
 			],
@@ -610,6 +614,7 @@ static func get_all() -> Array[Dictionary]:
 			],
 		},
 	]
+	return _cached_roster
 
 
 static func get_by_id(fighter_id: int) -> Dictionary:

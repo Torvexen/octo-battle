@@ -1,6 +1,6 @@
 class_name ArcadeMapScreen
 extends Control
-## Interactive 6-Stage Branching Arcade Campaign Hub:
+## Interactive 8-Stage Abyssal Arcade Campaign Hub:
 ## Handles Abyssal Depth Map selection, Pre-Fight Story Dialogues, Abyssal Blessing (Relic) draft,
 ## and Unique Character Ending Epilogues with S/A/B/C Ranking.
 
@@ -76,8 +76,15 @@ func _is_run_in_progress() -> bool:
 func _build_confirm_modal() -> void:
 	_confirm_overlay = ColorRect.new()
 	_confirm_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_confirm_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_confirm_overlay.color = Color(0.005, 0.02, 0.06, 0.86)
 	_confirm_overlay.visible = false
+	_confirm_overlay.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			if _confirm_panel == null or not _confirm_panel.get_global_rect().has_point(ev.global_position):
+				SfxPlayer.play("ui_move", 0.04, -7.0)
+				_close_quit_confirm()
+	)
 	add_child(_confirm_overlay)
 
 	var center := CenterContainer.new()
@@ -144,6 +151,9 @@ func _open_quit_confirm() -> void:
 	if _confirm_overlay == null:
 		return
 	_sync_viewport_layout()
+	for b in [_btn_primary, _btn_secondary, _btn_tertiary]:
+		if b != null:
+			b.focus_mode = Control.FOCUS_NONE
 	_confirm_overlay.visible = true
 	move_child(_confirm_overlay, -1)
 	SfxPlayer.play("ui_move", 0.04, -7.0)
@@ -154,6 +164,12 @@ func _open_quit_confirm() -> void:
 func _close_quit_confirm() -> void:
 	if _confirm_overlay != null:
 		_confirm_overlay.visible = false
+	if mode == Mode.ENDING:
+		for b in [_btn_primary, _btn_secondary, _btn_tertiary]:
+			if b != null:
+				b.focus_mode = Control.FOCUS_ALL
+		if _btn_primary != null:
+			_btn_primary.grab_focus()
 
 
 func _switch_mode(new_mode: int) -> void:
@@ -231,17 +247,20 @@ func _rebuild_buttons() -> void:
 		_action_bar.add_child(_btn_primary)
 	elif mode == Mode.ENDING:
 		_btn_primary = _make_btn(GameState.t("restart_arcade"), Color("#059669"), true, 200.0)
+		_btn_primary.focus_mode = Control.FOCUS_ALL
 		_btn_primary.pressed.connect(func():
 			SfxPlayer.play("ui_confirm", 0.04, -5.0)
 			GameState.start_arcade_run(GameState.p1_fighter_id)
 			_switch_mode(Mode.MAP)
 		)
 		_btn_secondary = _make_btn(GameState.t("char_select"), Color("#0284c7"), false, 190.0)
+		_btn_secondary.focus_mode = Control.FOCUS_ALL
 		_btn_secondary.pressed.connect(func():
 			SfxPlayer.play("ui_move", 0.04, -6.0)
 			back_to_char_select.emit()
 		)
 		_btn_tertiary = _make_btn(GameState.t("back_menu"), Color("#475569"), false, 180.0)
+		_btn_tertiary.focus_mode = Control.FOCUS_ALL
 		_btn_tertiary.pressed.connect(func():
 			SfxPlayer.play("ui_move", 0.04, -6.0)
 			back_to_main_menu.emit()
@@ -249,6 +268,7 @@ func _rebuild_buttons() -> void:
 		_action_bar.add_child(_btn_primary)
 		_action_bar.add_child(_btn_secondary)
 		_action_bar.add_child(_btn_tertiary)
+		_btn_primary.grab_focus()
 	if _confirm_overlay != null:
 		move_child(_confirm_overlay, -1)
 
@@ -347,10 +367,10 @@ func _process(dt: float) -> void:
 	elif mode == Mode.RELIC:
 		var rc: int = maxi(relic_choices.size(), 1)
 		if Input.is_action_just_pressed("ui_left"):
-			relic_focus = (relic_focus + (1 if GameState.is_rtl() else rc - 1)) % rc
+			relic_focus = (relic_focus + rc - 1) % rc
 			SfxPlayer.play("ui_move", 0.04, -7.0)
 		elif Input.is_action_just_pressed("ui_right"):
-			relic_focus = (relic_focus + (rc - 1 if GameState.is_rtl() else 1)) % rc
+			relic_focus = (relic_focus + 1) % rc
 			SfxPlayer.play("ui_move", 0.04, -7.0)
 		elif Input.is_action_just_pressed("ui_accept") or Input.is_action_just_pressed("menu_start"):
 			_pick_relic(relic_focus)
@@ -490,8 +510,11 @@ func _draw_map_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 		var dp_txt: String = str(nd.get("depth_m", ""))
 		var top_bar := Rect2(r.position.x + 10.0, r.position.y + 8.0, r.size.x - 20.0, 24.0)
 		GameState.draw_ocean_card(self, top_bar, Color(0.015, 0.045, 0.11, 0.72), Color(border_c.r, border_c.g, border_c.b, 0.45), 8, 1, 0)
-		var milestone_suffix: String = " ♦" if (not is_done and ArcadeData.grants_relic_after_stage(d)) else ""
-		GameState.draw_ui_text(self, f_bold, Vector2(top_bar.position.x + 8.0, top_bar.position.y + 18.0), st_badge + milestone_suffix, HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT, top_bar.size.x - 16.0, 12, Color("#ffd166") if is_cur else Color("#e0f2fe"))
+		var has_blessing: bool = (not is_done and ArcadeData.grants_relic_after_stage(d))
+		GameState.draw_ui_text(self, f_bold, Vector2(top_bar.position.x + 8.0, top_bar.position.y + 18.0), st_badge, HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT, top_bar.size.x - 16.0, 12, Color("#ffd166") if is_cur else Color("#e0f2fe"))
+		if has_blessing:
+			var bx_star: float = top_bar.position.x + top_bar.size.x * 0.5 - 12.0 if is_he else top_bar.position.x + top_bar.size.x * 0.5 + 12.0
+			GameState.draw_vector_icon(self, "star", Vector2(bx_star, top_bar.position.y + 12.0), 6.5, Color("#ffd166"), not OS.has_feature("web"))
 		GameState.draw_ui_text(self, f_bold, Vector2(top_bar.position.x + 8.0, top_bar.position.y + 18.0), dp_txt, HORIZONTAL_ALIGNMENT_LEFT if is_he else HORIZONTAL_ALIGNMENT_RIGHT, top_bar.size.x - 16.0, 12, Color("#7dd3fc"), TextServer.DIRECTION_LTR)
 
 		# Portrait & Fighter / Tag details side-by-side cleanly
@@ -535,7 +558,7 @@ func _draw_map_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 		GameState.draw_ui_text(self, f_bold, Vector2(tx_x, py + 58.0), sub_txt, align_c, tx_w, 12, sub_col)
 
 		if is_cur:
-			var go_txt: String = "► הבא בתור" if is_he else "► NEXT"
+			var go_txt: String = "◄ הבא בתור" if is_he else "► NEXT"
 			GameState.draw_ui_text(self, f_bold, Vector2(tx_x, py + 82.0), go_txt, align_c, tx_w, 12, Color("#ffd166"))
 
 	# Bottom Info Bar: Current Stage Details + Relics + Score + Continues
@@ -554,7 +577,11 @@ func _draw_map_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 		str(cfdata.get(name_k, "")),
 		GameState.t("stage_%d" % int(cnode.get("stage_id", 0)))
 	]
-	GameState.draw_ui_text(self, f_bold, Vector2(info_r.position.x + 20.0, info_r.position.y + 30.0), hdr_line, align, info_r.size.x - 40.0, 20, Color("#ffd166"))
+	GameState.draw_ui_text(self, f_bold, Vector2(info_r.position.x + 20.0, info_r.position.y + 30.0), hdr_line, align, info_r.size.x - 240.0 if not is_he else info_r.size.x - 40.0, 20, Color("#ffd166"))
+	var leg_x: float = (info_r.position.x + 24.0) if is_he else (info_r.end.x - 230.0)
+	GameState.draw_vector_icon(self, "star", Vector2(leg_x + 8.0, info_r.position.y + 23.0), 6.0, Color("#ffd166"), not OS.has_feature("web"))
+	var leg_txt: String = "ברכה   |   ♦ אתגר" if is_he else "Blessing   |   ♦ Trial"
+	GameState.draw_ui_text(self, f_bold, Vector2(leg_x + 20.0, info_r.position.y + 28.0), leg_txt, HORIZONTAL_ALIGNMENT_LEFT, 195.0, 13, Color("#bae6fd"))
 
 	var sub_line: String = GameState.t("map_pick_path")
 	if mod_id != "":

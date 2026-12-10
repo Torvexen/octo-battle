@@ -17,6 +17,7 @@ var super_flash_color: Color = Color("#00e5ff")
 var boss_phase2_active: bool = false
 var _embers: Array[Dictionary] = []
 var _is_web: bool = false
+var paused: bool = false
 
 
 func set_boss_phase2(active: bool) -> void:
@@ -167,6 +168,8 @@ func trigger_super_flash(col: Color) -> void:
 
 
 func _process(dt: float) -> void:
+	if paused:
+		return
 	time += dt
 	if super_flash_alpha > 0.0:
 		super_flash_alpha = maxf(0.0, super_flash_alpha - dt * 1.45)
@@ -202,6 +205,10 @@ func _draw() -> void:
 		var is_throne: bool = (stage_id == GameState.StageId.KRAKEN_THRONE)
 		var bg_y: float = -188.0 if is_throne else -132.0
 		var bg_h: float = 940.0 if is_throne else 900.0
+		var top_fill: Color = Color("#130a2a") if is_throne else (Color("#041226") if stage_id == GameState.StageId.ABYSSAL_TRENCH else Color("#063352"))
+		var bot_fill: Color = Color("#1a0c2e") if is_throne else (Color("#0a192e") if stage_id == GameState.StageId.ABYSSAL_TRENCH else Color("#1e3645"))
+		draw_rect(Rect2(-480.0, bg_y - 240.0, 2240.0, 246.0), top_fill)
+		draw_rect(Rect2(-480.0, bg_y + bg_h - 4.0, 2240.0, 320.0), bot_fill)
 		draw_texture_rect(bg_tex, Rect2(-360.0 - px * 0.08, bg_y, 2000.0, bg_h), false)
 		# Soft diagonal volumetric underwater sunlit god-rays!
 		var ray_col := Color(0.55, 0.98, 1.0, 0.065) if stage_id == GameState.StageId.CORAL_REEF else (Color(0.28, 0.95, 0.85, 0.055) if stage_id == GameState.StageId.SUNKEN_TEMPLE else Color(0.45, 0.68, 1.0, 0.045))

@@ -15,7 +15,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="Octo Battle"
-config/description="Arcade fighting game featuring 4 octopus species with dynamic 8-arm movement and combat mechanics."
+config/description="2D underwater arcade fighting game featuring 8 octopus fighters + 2-phase boss Abyssos with dynamic 8-arm combat."
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"

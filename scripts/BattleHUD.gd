@@ -24,8 +24,6 @@ var round_num: int = 1
 var round_timer: float = 99.0
 var training_best_combo: int = 0
 var training_last_dmg: int = 0
-var is_bonus_stage: bool = false
-var bonus_chest: BonusChest = null
 var input_history: Array[Dictionary] = []
 var current_trial: Dictionary = {}
 var trial_idx: int = 0
@@ -90,6 +88,7 @@ var _suppress_focus_sfx: bool = false
 var _last_touch_layout: bool = false
 var _cached_has_pad: bool = false
 var _pad_poll_timer: float = 0.0
+var paused: bool = false
 
 
 func _ready() -> void:
@@ -151,8 +150,6 @@ func _sync_viewport_layout() -> void:
 	var off: Vector2 = GameState.get_viewport_offset(vp)
 	if hud_root != null:
 		hud_root.position = off
-	if _pause_panel != null:
-		_pause_panel.position = Vector2(maxf(12.0, (vp.x - _pause_panel.size.x) * 0.5), maxf(12.0, (vp.y - _pause_panel.size.y) * 0.5))
 
 
 func _layout_for_touch(touch_on: bool) -> void:
@@ -261,7 +258,7 @@ func bind_fighters(f1: Fighter, f2: Fighter) -> void:
 	p2_portrait = GameState.load_texture(str(p2.data.get("portrait", "")))
 	p1_hp_trail = 1.0
 	p2_hp_trail = 1.0
-	ink_bar_p2.visible = not is_bonus_stage
+	ink_bar_p2.visible = true
 
 	if ink_bar_p1.material is ShaderMaterial:
 		var m1: ShaderMaterial = ink_bar_p1.material
@@ -348,7 +345,7 @@ func show_match_over(
 	GameState.apply_font(match_winner_label, 34, true)
 	GameState.apply_font(match_extra_label, 21, true)
 	GameState.apply_font(match_stats_label, 16, false)
-	match_winner_label.text = winner_name if is_bonus_stage else (GameState.t("match_winner") + "  " + winner_name)
+	match_winner_label.text = GameState.t("match_winner") + "  " + winner_name
 	match_extra_label.visible = (extra_banner != "")
 	match_extra_label.text = extra_banner
 	match_stats_label.visible = (stats_text != "")
@@ -387,33 +384,31 @@ func hide_match_over() -> void:
 
 
 func _process(dt: float) -> void:
-	hud_time += dt
-	_pad_poll_timer -= dt
-	if _pad_poll_timer <= 0.0:
-		_pad_poll_timer = 0.5
-		_cached_has_pad = not Input.get_connected_joypads().is_empty()
 	var touch_now: bool = GameState.is_touch_active()
 	if touch_now != _last_touch_layout:
 		_layout_for_touch(touch_now)
-	if banner_timer > 0.0:
-		banner_timer = maxf(0.0, banner_timer - dt)
-		if banner_timer <= 0.0:
-			show_vs_splash = false
-	if cutin_timer > 0.0:
-		cutin_timer = maxf(0.0, cutin_timer - dt)
-	if p1 != null:
-		var r1: float = clampf(p1.hp / p1.max_hp, 0.0, 1.0)
-		p1_hp_trail = lerpf(p1_hp_trail, r1, clampf(dt * 4.5, 0.0, 1.0)) if p1_hp_trail > r1 else r1
-		if ink_bar_p1.material is ShaderMaterial:
-			(ink_bar_p1.material as ShaderMaterial).set_shader_parameter("fill_ratio", clampf(p1.ink / Fighter.INK_MAX, 0.0, 1.0))
-	if is_bonus_stage and bonus_chest != null:
-		var cb: float = clampf(bonus_chest.hp / bonus_chest.max_hp, 0.0, 1.0)
-		p2_hp_trail = lerpf(p2_hp_trail, cb, clampf(dt * 4.5, 0.0, 1.0)) if p2_hp_trail > cb else cb
-	elif p2 != null:
-		var r2: float = clampf(p2.hp / p2.max_hp, 0.0, 1.0)
-		p2_hp_trail = lerpf(p2_hp_trail, r2, clampf(dt * 4.5, 0.0, 1.0)) if p2_hp_trail > r2 else r2
-		if ink_bar_p2.material is ShaderMaterial:
-			(ink_bar_p2.material as ShaderMaterial).set_shader_parameter("fill_ratio", clampf(p2.ink / Fighter.INK_MAX, 0.0, 1.0))
+	if not paused:
+		hud_time += dt
+		_pad_poll_timer -= dt
+		if _pad_poll_timer <= 0.0:
+			_pad_poll_timer = 0.5
+			_cached_has_pad = not Input.get_connected_joypads().is_empty()
+		if banner_timer > 0.0:
+			banner_timer = maxf(0.0, banner_timer - dt)
+			if banner_timer <= 0.0:
+				show_vs_splash = false
+		if cutin_timer > 0.0:
+			cutin_timer = maxf(0.0, cutin_timer - dt)
+		if p1 != null:
+			var r1: float = clampf(p1.hp / p1.max_hp, 0.0, 1.0)
+			p1_hp_trail = lerpf(p1_hp_trail, r1, clampf(dt * 4.5, 0.0, 1.0)) if p1_hp_trail > r1 else r1
+			if ink_bar_p1.material is ShaderMaterial:
+				(ink_bar_p1.material as ShaderMaterial).set_shader_parameter("fill_ratio", clampf(p1.ink / Fighter.INK_MAX, 0.0, 1.0))
+		if p2 != null:
+			var r2: float = clampf(p2.hp / p2.max_hp, 0.0, 1.0)
+			p2_hp_trail = lerpf(p2_hp_trail, r2, clampf(dt * 4.5, 0.0, 1.0)) if p2_hp_trail > r2 else r2
+			if ink_bar_p2.material is ShaderMaterial:
+				(ink_bar_p2.material as ShaderMaterial).set_shader_parameter("fill_ratio", clampf(p2.ink / Fighter.INK_MAX, 0.0, 1.0))
 	hud_canvas.queue_redraw()
 
 
@@ -433,7 +428,10 @@ func _refresh_move_lists() -> void:
 		else:
 			ctrl1 = "שליטה: WASD + Space | J=קלה  K=חזקה  L=מיוחד  I=לפיתה  J+K/O=סופר  (Xbox: X/Y/B/A + RT)" if is_he else "1P: WASD+Space | J=Light K=Heavy L=Special I=Grab J+K/O=Super (Xbox: X/Y/B/A + RT)"
 		if GameState.game_mode == GameState.GameMode.TRAINING:
-			ctrl2 = "בובת אימון (F1 החלפת מצב | F2 איפוס)" if is_he else "Training Dummy (F1 Mode | F2 Reset)"
+			if GameState.is_touch_active():
+				ctrl2 = "בובת אימון (שליטה בכפתורי בובה / איפוס / אתגר למטה)" if is_he else "Training Dummy (Use Dummy / Reset / Trial buttons below)"
+			else:
+				ctrl2 = "בובת אימון (F1 החלפת מצב | F2 איפוס)" if is_he else "Training Dummy (F1 Mode | F2 Reset)"
 		else:
 			ctrl2 = "יריב: מחשב (AI)" if is_he else "Opponent: CPU"
 	else:
@@ -452,12 +450,18 @@ func _build_pause_overlay() -> void:
 	pause_overlay.visible = false
 	add_child(pause_overlay)
 
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pause_overlay.add_child(center)
+
 	var panel := PanelContainer.new()
 	_pause_panel = panel
-	panel.position = Vector2(120.0, 68.0)
-	panel.size = Vector2(1040.0, 584.0)
+	panel.custom_minimum_size = Vector2(1040.0, 560.0)
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 22, 24))
-	pause_overlay.add_child(panel)
+	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 14)
@@ -652,8 +656,15 @@ func _build_match_over_overlay() -> void:
 func _build_confirm_overlay() -> void:
 	confirm_overlay = ColorRect.new()
 	confirm_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	confirm_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	confirm_overlay.color = Color(0.005, 0.02, 0.06, 0.86)
 	confirm_overlay.visible = false
+	confirm_overlay.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			if _confirm_panel == null or not _confirm_panel.get_global_rect().has_point(ev.global_position):
+				SfxPlayer.play("ui_move", 0.04, -7.0)
+				close_confirm()
+	)
 	add_child(confirm_overlay)
 
 	var center := CenterContainer.new()
@@ -717,8 +728,16 @@ func _build_confirm_overlay() -> void:
 	btn_row.add_child(_confirm_leave_btn)
 
 
+func _set_bg_modal_focus(enabled: bool) -> void:
+	var fm: Control.FocusMode = Control.FOCUS_ALL if enabled else Control.FOCUS_NONE
+	for b in [pause_resume_btn, pause_rematch_btn, pause_chars_btn, pause_menu_btn, match_next_btn, match_rematch_btn, match_chars_btn, match_menu_btn]:
+		if b != null:
+			b.focus_mode = fm
+
+
 func _open_quit_confirm(on_confirm: Callable) -> void:
 	_confirm_callback = on_confirm
+	_set_bg_modal_focus(false)
 	confirm_overlay.visible = true
 	SfxPlayer.play("ui_move", 0.04, -7.0)
 	if _confirm_stay_btn != null:
@@ -734,6 +753,7 @@ func is_confirm_open() -> bool:
 func close_confirm() -> void:
 	if confirm_overlay != null:
 		confirm_overlay.visible = false
+	_set_bg_modal_focus(true)
 	_suppress_focus_sfx = true
 	if pause_overlay != null and pause_overlay.visible and pause_resume_btn != null:
 		pause_resume_btn.grab_focus()
@@ -789,26 +809,21 @@ class _HudDrawCanvas extends Control:
 		var p1_rim: Color = Color("#fb7185") if hud.p1.rage_active else Color("#38bdf8")
 		_draw_skew_outline(p1_x, bar_y, bar_w, bar_h, skew, p1_rim, 3.6 if hud.p1.rage_active else 2.8)
 
-		# P2 / Bonus Chest Bar (Right side, mirrored inward toward center timer)
+		# P2 Bar (Right side, mirrored inward toward center timer)
 		var p2_x: float = 720.0
-		var p2_ratio: float = 1.0
-		if hud.is_bonus_stage and hud.bonus_chest != null:
-			p2_ratio = clampf(hud.bonus_chest.hp / hud.bonus_chest.max_hp, 0.0, 1.0)
-		else:
-			p2_ratio = clampf(hud.p2.hp / hud.p2.max_hp, 0.0, 1.0)
+		var p2_ratio: float = clampf(hud.p2.hp / hud.p2.max_hp, 0.0, 1.0)
 		_draw_skew_bar(p2_x, bar_y, bar_w, bar_h, -skew, 1.0, Color(0.03, 0.07, 0.14, 0.94), 3.5)
 		_draw_skew_bar(p2_x, bar_y, bar_w, bar_h, -skew, 1.0, Color(0.16, 0.06, 0.12, 0.92), 0.0)
 		_draw_skew_bar_fill(p2_x, bar_y, bar_w, bar_h, -skew, hud.p2_hp_trail, false, Color("#facc15"))
-		var p2_hp_col: Color = Color("#fbbf24") if hud.is_bonus_stage else (Color("#22c55e") if p2_ratio > 0.35 else Color("#ef4444"))
+		var p2_hp_col: Color = Color("#22c55e") if p2_ratio > 0.35 else Color("#ef4444")
 		_draw_skew_bar_fill(p2_x, bar_y, bar_w, bar_h, -skew, p2_ratio, false, p2_hp_col)
 		_draw_skew_bar_fill(p2_x, bar_y, bar_w, 9.0, -skew * 0.3, p2_ratio, false, Color(1.0, 1.0, 1.0, 0.30))
-		var p2_rim: Color = Color("#fbbf24") if hud.is_bonus_stage else (Color("#fb7185") if hud.p2.rage_active else Color("#f43f5e"))
-		_draw_skew_outline(p2_x, bar_y, bar_w, bar_h, -skew, p2_rim, 3.6 if (not hud.is_bonus_stage and hud.p2.rage_active) else 2.8)
+		var p2_rim: Color = Color("#fb7185") if hud.p2.rage_active else Color("#f43f5e")
+		_draw_skew_outline(p2_x, bar_y, bar_w, bar_h, -skew, p2_rim, 3.6 if hud.p2.rage_active else 2.8)
 
 		# Painted High-Res Anime Portraits on Top Left & Right!
 		_draw_portrait_frame(Rect2(16.0, 14.0, 74.0, 74.0), hud.p1_portrait, hud.p1.data["colors"], Color("#38bdf8"))
-		if not hud.is_bonus_stage:
-			_draw_portrait_frame(Rect2(1190.0, 14.0, 74.0, 74.0), hud.p2_portrait, hud.p2.data["colors"], Color("#f43f5e"))
+		_draw_portrait_frame(Rect2(1190.0, 14.0, 74.0, 74.0), hud.p2_portrait, hud.p2.data["colors"], Color("#f43f5e"))
 
 		# Hexagonal Center Round Timer Emblem
 		var t_poly := PackedVector2Array([
@@ -831,18 +846,16 @@ class _HudDrawCanvas extends Control:
 
 		# Fighter Names & Golden Round Win Stars
 		var p1_name: String = str(hud.p1.data[k_name])
-		var p2_name: String = GameState.t("bonus_title")
-		if not hud.is_bonus_stage:
-			var p2_suffix: String = ""
-			if GameState.game_mode == GameState.GameMode.TRAINING:
-				p2_suffix = " (" + GameState.t("dummy_short") + ")"
-			elif hud.p2.is_ai and not hud.p2.is_boss:
-				p2_suffix = " (" + GameState.t("cpu_short") + ")"
-			p2_name = str(hud.p2.data[k_name]) + p2_suffix
+		var p2_suffix: String = ""
+		if GameState.game_mode == GameState.GameMode.TRAINING:
+			p2_suffix = " (" + GameState.t("dummy_short") + ")"
+		elif hud.p2.is_ai and not hud.p2.is_boss:
+			p2_suffix = " (" + GameState.t("cpu_short") + ")"
+		var p2_name: String = str(hud.p2.data[k_name]) + p2_suffix
 		GameState.draw_ui_text(self, f_bold, Vector2(106.0, 23.0), p1_name, HORIZONTAL_ALIGNMENT_LEFT, 360.0, 19, Color.WHITE)
-		GameState.draw_ui_text(self, f_bold, Vector2(814.0, 23.0), p2_name, HORIZONTAL_ALIGNMENT_RIGHT, 360.0, 19, Color("#ffd166") if hud.is_bonus_stage else Color.WHITE)
+		GameState.draw_ui_text(self, f_bold, Vector2(814.0, 23.0), p2_name, HORIZONTAL_ALIGNMENT_RIGHT, 360.0, 19, Color.WHITE)
 
-		if GameState.game_mode != GameState.GameMode.TRAINING and not hud.is_bonus_stage:
+		if GameState.game_mode != GameState.GameMode.TRAINING:
 			for w in range(2):
 				var c1: Color = Color("#ffd166") if w < hud.p1_wins else Color(0.20, 0.28, 0.42, 0.8)
 				draw_circle(Vector2(544.0 - float(w) * 24.0, 17.0), 8.5, c1)
@@ -854,14 +867,12 @@ class _HudDrawCanvas extends Control:
 		# --- LIVE 8-ARM ALLOCATION INDICATOR BAR & ARCHETYPE TRAIT GAUGE ---
 		_draw_arm_status_bar(Vector2(104.0, 70.0), hud.p1.arm_system, true, f_reg)
 		_draw_trait_gauge(Vector2(104.0, 88.0), hud.p1, true, f_bold)
-		if not hud.is_bonus_stage:
-			_draw_arm_status_bar(Vector2(720.0, 70.0), hud.p2.arm_system, false, f_reg)
-			_draw_trait_gauge(Vector2(720.0, 88.0), hud.p2, false, f_bold)
+		_draw_arm_status_bar(Vector2(720.0, 70.0), hud.p2.arm_system, false, f_reg)
+		_draw_trait_gauge(Vector2(720.0, 88.0), hud.p2, false, f_bold)
 
 		# --- INK / SUPER METER FRAMES & BURST BADGES ---
 		_draw_ink_frame(hud.ink_bar_p1.position, hud.ink_bar_p1.size.x, hud.ink_bar_p1.size.y, hud.p1.ink, true, f_bold, hud.p1.burst_ready)
-		if not hud.is_bonus_stage:
-			_draw_ink_frame(hud.ink_bar_p2.position, hud.ink_bar_p2.size.x, hud.ink_bar_p2.size.y, hud.p2.ink, false, f_bold, hud.p2.burst_ready)
+		_draw_ink_frame(hud.ink_bar_p2.position, hud.ink_bar_p2.size.x, hud.ink_bar_p2.size.y, hud.p2.ink, false, f_bold, hud.p2.burst_ready)
 
 		# Quick 4-button hint above Pause button (hidden in Touch mode for clean mobile viewport)
 		if not GameState.is_touch_active():
@@ -891,11 +902,16 @@ class _HudDrawCanvas extends Control:
 
 		# --- CENTER ROUND / VS / KO BANNER ---
 		if hud.banner_timer > 0.0 and hud.banner_text != "":
+			var vp_b: Vector2 = get_viewport().get_visible_rect().size
+			var off_b: Vector2 = hud.hud_root.position if hud.hud_root != null else Vector2.ZERO
+			var bx_min: float = minf(-360.0, -off_b.x - 20.0)
+			var bx_max: float = maxf(1640.0, vp_b.x - off_b.x + 20.0)
+			var bw_full: float = bx_max - bx_min
 			var prog: float = 1.0 - (hud.banner_timer / hud.banner_duration)
 			var alpha: float = 1.0 if prog < 0.78 else (1.0 - (prog - 0.78) / 0.22)
-			draw_rect(Rect2(-360.0, 260.0, 2000.0, 146.0), Color(0.02, 0.06, 0.15, 0.78 * alpha))
-			draw_line(Vector2(-360.0, 260.0), Vector2(1640.0, 260.0), Color(hud.banner_color.r, hud.banner_color.g, hud.banner_color.b, alpha), 4.5)
-			draw_line(Vector2(-360.0, 406.0), Vector2(1640.0, 406.0), Color(hud.banner_color.r, hud.banner_color.g, hud.banner_color.b, alpha), 4.5)
+			draw_rect(Rect2(bx_min, 260.0, bw_full, 146.0), Color(0.02, 0.06, 0.15, 0.78 * alpha))
+			draw_line(Vector2(bx_min, 260.0), Vector2(bx_max, 260.0), Color(hud.banner_color.r, hud.banner_color.g, hud.banner_color.b, alpha), 4.5)
+			draw_line(Vector2(bx_min, 406.0), Vector2(bx_max, 406.0), Color(hud.banner_color.r, hud.banner_color.g, hud.banner_color.b, alpha), 4.5)
 
 			if hud.show_vs_splash:
 				if hud.p1_portrait != null:
@@ -912,9 +928,6 @@ class _HudDrawCanvas extends Control:
 
 
 	func _draw_training_panel(hud: BattleHUD, f_bold: Font, f_reg: Font) -> void:
-		var panel_r := Rect2(848.0, 108.0, 414.0, 248.0)
-		GameState.draw_ocean_card(self, panel_r, Color(0.025, 0.075, 0.16, 0.84), Color(0.49, 0.23, 0.93, 0.85), 14, 2, 8)
-
 		var d_key: String = "dummy_stand"
 		if GameState.training_dummy_mode == GameState.DummyMode.GUARD:
 			d_key = "dummy_guard"
@@ -923,8 +936,37 @@ class _HudDrawCanvas extends Control:
 
 		var is_he: bool = (GameState.language == "he")
 		var align := HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT
-		GameState.draw_ui_text(self, f_bold, Vector2(862.0, 130.0), GameState.t(d_key), align, 386.0, 16, Color("#c084fc"))
 		var stats_str: String = "%s: %d  |  %s: %d" % [GameState.t("last_hit"), hud.training_last_dmg, GameState.t("max_combo"), hud.training_best_combo]
+
+		if GameState.is_touch_active():
+			# Compact card safely between P2 Ink bar (y<=144) and Touch Burst button (y>=394)
+			var mob_r := Rect2(884.0, 152.0, 378.0, 118.0)
+			GameState.draw_ocean_card(self, mob_r, Color(0.025, 0.075, 0.16, 0.84), Color(0.49, 0.23, 0.93, 0.85), 12, 2, 6)
+			GameState.draw_ui_text(self, f_bold, Vector2(898.0, 174.0), GameState.t(d_key), align, 350.0, 15, Color("#c084fc"))
+			GameState.draw_ui_text(self, f_bold, Vector2(898.0, 196.0), stats_str, align, 350.0, 14, Color("#ffd166"))
+			if not hud.current_trial.is_empty():
+				var cleared_m: bool = hud.trials_cleared[clampi(hud.trial_idx, 0, hud.trials_cleared.size() - 1)]
+				var tr_hdr_m: String = "%s %d/3" % [GameState.t("trial_title"), hud.trial_idx + 1]
+				if cleared_m:
+					tr_hdr_m += (" (הושלם)" if is_he else " (OK)")
+				var k_tr_m: String = "title_he" if is_he else "title_en"
+				GameState.draw_ui_text(self, f_bold, Vector2(898.0, 224.0), tr_hdr_m, align, 350.0, 13, Color("#4ade80") if cleared_m else Color("#fbbf24"))
+				GameState.draw_ui_text(self, f_reg, Vector2(898.0, 248.0), str(hud.current_trial.get(k_tr_m, "")), align, 350.0, 13, Color.WHITE)
+
+			# Compact Input History cleanly above left stick grab zone (y < 302)
+			var mob_h_cnt: int = mini(hud.input_history.size(), 5)
+			for h_i in range(mob_h_cnt):
+				var h_item: Dictionary = hud.input_history[h_i]
+				var hy: float = 156.0 + float(h_i) * 24.0
+				var hc: Color = h_item["col"]
+				GameState.draw_ocean_card(self, Rect2(18.0, hy, 86.0, 20.0), Color(0.03, 0.085, 0.17, 0.88), hc, 7, 2, 4)
+				GameState.draw_ui_text(self, f_bold, Vector2(22.0, hy + 15.0), str(h_item["label"]), HORIZONTAL_ALIGNMENT_CENTER, 78.0, 12, Color.WHITE)
+			return
+
+		var panel_r := Rect2(848.0, 108.0, 414.0, 248.0)
+		GameState.draw_ocean_card(self, panel_r, Color(0.025, 0.075, 0.16, 0.84), Color(0.49, 0.23, 0.93, 0.85), 14, 2, 8)
+
+		GameState.draw_ui_text(self, f_bold, Vector2(862.0, 130.0), GameState.t(d_key), align, 386.0, 16, Color("#c084fc"))
 		GameState.draw_ui_text(self, f_bold, Vector2(862.0, 151.0), stats_str, align, 386.0, 14, Color("#ffd166"))
 
 		var k_moves: String = "moves_he" if is_he else "moves_en"
@@ -957,6 +999,10 @@ class _HudDrawCanvas extends Control:
 
 
 	func _draw_super_cutin(hud: BattleHUD, font: Font) -> void:
+		var vp_c: Vector2 = get_viewport().get_visible_rect().size
+		var off_c: Vector2 = hud.hud_root.position if hud.hud_root != null else Vector2.ZERO
+		var cx_min: float = minf(-360.0, -off_c.x - 20.0)
+		var cx_max: float = maxf(1640.0, vp_c.x - off_c.x + 20.0)
 		var prog: float = 1.0 - (hud.cutin_timer / hud.cutin_duration)
 		var slide_in: float = clampf(prog * 5.0, 0.0, 1.0)
 		var fade_out: float = 1.0 if prog < 0.72 else (1.0 - (prog - 0.72) / 0.28)
@@ -964,18 +1010,18 @@ class _HudDrawCanvas extends Control:
 
 		# Slanted anime dark band across full expanded screen
 		var band := PackedVector2Array([
-			Vector2(-360.0, 232.0), Vector2(1640.0, 188.0),
-			Vector2(1640.0, 388.0), Vector2(-360.0, 432.0),
+			Vector2(cx_min, 232.0), Vector2(cx_max, 188.0),
+			Vector2(cx_max, 388.0), Vector2(cx_min, 432.0),
 		])
 		draw_colored_polygon(band, Color(0.02, 0.04, 0.12, 0.88 * fade_out))
 		var c: Color = hud.cutin_color
-		draw_line(Vector2(-360.0, 232.0), Vector2(1640.0, 188.0), Color(c.r, c.g, c.b, fade_out), 6.0)
-		draw_line(Vector2(-360.0, 432.0), Vector2(1640.0, 388.0), Color(1.0, 0.84, 0.25, fade_out), 6.0)
+		draw_line(Vector2(cx_min, 232.0), Vector2(cx_max, 188.0), Color(c.r, c.g, c.b, fade_out), 6.0)
+		draw_line(Vector2(cx_min, 432.0), Vector2(cx_max, 388.0), Color(1.0, 0.84, 0.25, fade_out), 6.0)
 
 		# High-speed anime streak lines inside band
 		for i in range(10):
 			var ly: float = 230.0 + float(i) * 18.0
-			draw_line(Vector2(-360.0, ly + 8.0), Vector2(1640.0, ly - 34.0), Color(c.r, c.g, c.b, 0.28 * fade_out), 3.0)
+			draw_line(Vector2(cx_min, ly + 8.0), Vector2(cx_max, ly - 34.0), Color(c.r, c.g, c.b, 0.28 * fade_out), 3.0)
 
 		# Portrait + Super Name!
 		var px: float = (130.0 if hud.cutin_from_left else 940.0) + slide_x
@@ -1054,10 +1100,19 @@ class _HudDrawCanvas extends Control:
 			draw_rect(Rect2(rx, pos.y, cap_w, 4.0), Color(1.0, 1.0, 1.0, 0.30))
 			draw_rect(Rect2(rx, pos.y, cap_w, cap_h), Color(0.02, 0.05, 0.1, 0.8), false, 1.5)
 
-		var summary: String = "%s: %d  |  %s: %d" % [
-			GameState.t("arms_move"), arms.count_move,
-			GameState.t("arms_free"), arms.count_free + arms.count_atk + arms.count_grd + arms.count_grp
-		]
+		var combat_arms: int = arms.count_atk + arms.count_grd + arms.count_grp
+		var summary: String
+		if combat_arms > 0:
+			summary = "%s: %d | %s: %d | %s: %d" % [
+				GameState.t("arms_move"), arms.count_move,
+				GameState.t("arms_atk"), combat_arms,
+				GameState.t("arms_free"), arms.count_free
+			]
+		else:
+			summary = "%s: %d  |  %s: %d" % [
+				GameState.t("arms_move"), arms.count_move,
+				GameState.t("arms_free"), arms.count_free
+			]
 		var txt_x: float = (start_x + total_w + 10.0) if align_left else (start_x - 220.0)
 		GameState.draw_ui_text(self, font, Vector2(txt_x, pos.y + 11.0), summary, HORIZONTAL_ALIGNMENT_LEFT if align_left else HORIZONTAL_ALIGNMENT_RIGHT, 210.0, 13, Color(0.90, 0.97, 1.0, 0.95))
 

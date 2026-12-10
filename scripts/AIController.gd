@@ -10,11 +10,21 @@ var breather_timer: float = 0.0
 var move_hold: float = 0.0
 var block_timer: float = 0.0
 var crouch_timer: float = 0.0
+var _cancel_rolled: bool = false
 
 
 func _init(diff: int = GameState.AIDifficulty.MEDIUM, boss: bool = false) -> void:
 	difficulty = diff
 	is_boss = boss
+
+
+func reset_for_round() -> void:
+	think_timer = 0.0
+	breather_timer = 0.0
+	move_hold = 0.0
+	block_timer = 0.0
+	crouch_timer = 0.0
+	_cancel_rolled = false
 
 
 func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) -> Dictionary:
@@ -39,7 +49,8 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) 
 		return inp
 
 	# Medium/Hard Boss AI or Hard AI can occasionally use Ink Burst once per round to escape long combos!
-	if (difficulty == GameState.AIDifficulty.HARD or (is_boss and difficulty != GameState.AIDifficulty.EASY)) and me.burst_ready and me.state == Fighter.State.HITSTUN and opp.combo_hits >= 3 and randf() < 0.045:
+	var burst_chance: float = 1.0 - pow(1.0 - 0.045, dt * 60.0)
+	if (difficulty == GameState.AIDifficulty.HARD or (is_boss and difficulty != GameState.AIDifficulty.EASY)) and me.burst_ready and me.state == Fighter.State.HITSTUN and opp.combo_hits >= 3 and randf() < burst_chance:
 		inp["burst_just"] = true
 		return inp
 
@@ -117,7 +128,10 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) 
 				return inp
 
 	# Archetype Hit-Cancel habits (Spark Overdrive Dash-Cancel / Zephyr Air-Chase Jump-Cancel)
-	if me.cancel_window and breather_timer <= 0.0:
+	if not me.cancel_window:
+		_cancel_rolled = false
+	elif breather_timer <= 0.0 and not _cancel_rolled:
+		_cancel_rolled = true
 		if codename == "spark" and me.trait_active_flag and randf() < aggro_prob * 0.65:
 			inp["dash_just"] = true
 			return inp
@@ -130,19 +144,24 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) 
 
 	think_timer = randf_range(react_min, react_max)
 
-	# 1. React to incoming projectiles (Aqua slides underneath!)
+	# 1. React to incoming projectiles & stationary floor hazards (Aqua slides under high/mid shots)
 	for p in incoming_projs:
 		if is_instance_valid(p) and p.alive and p.owner_idx != me.player_idx:
 			var p_dist: float = absf(p.position.x - me.position.x)
-			var approaching: bool = signf(p.velocity.x) == signf(me.position.x - p.position.x)
-			if approaching and p_dist < 230.0:
-				if codename == "aqua" and me.grounded and me.ink >= Fighter.SPECIAL_COST and randf() < special_prob:
+			var is_stationary: bool = absf(p.velocity.x) < 1.0
+			var is_ground_hazard: bool = p.kind in ["earth_spire", "geyser", "shockwave", "abyss_tentacle"]
+			var threatening: bool = (p_dist < 115.0) if is_stationary else (signf(p.velocity.x) == signf(me.position.x - p.position.x) and p_dist < 230.0)
+			if threatening:
+				if codename == "aqua" and not is_ground_hazard and me.grounded and me.ink >= Fighter.SPECIAL_COST and randf() < special_prob:
 					inp["special_just"] = true
 					inp["down"] = true
 					move_hold = 0.0
 					return inp
 				if randf() < block_prob:
-					if randf() < 0.45 and me.grounded:
+					if is_stationary and me.grounded:
+						inp["up_just"] = true
+						move_hold = -dir_to_opp if p_dist < 70.0 else dir_to_opp
+					elif randf() < 0.45 and me.grounded:
 						inp["up_just"] = true
 						move_hold = dir_to_opp
 					else:
