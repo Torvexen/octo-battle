@@ -13,6 +13,7 @@ var _prev_stage_id: int = 0
 var _stage_fade_t: float = 1.0
 var _hovered_card: int = -1
 var _hovered_showcase: int = -1
+var _hovered_stage: int = -1
 var picking_slot: int = 0 # 0 = choosing P1, 1 = choosing P2/CPU
 var p1_id: int = 0
 var p2_id: int = 1
@@ -34,8 +35,7 @@ var p2_info_btn: Button
 var arcade_lbl: Label
 var btn_back: Button
 var btn_go: Button
-var st_row: HBoxContainer
-var stage_btns: Array[Button] = []
+var stage_rects: Array[Rect2] = []
 
 var info_open: bool = false
 var info_fighter_id: int = 0
@@ -92,7 +92,7 @@ func _build_ui() -> void:
 	for c in get_children():
 		c.queue_free()
 	card_rects.clear()
-	stage_btns.clear()
+	stage_rects.clear()
 
 	# 8 interactive fighter cards in a clean 2x4 center grid flanked by P1 & P2 showcase panels
 	var start_x: float = 350.0
@@ -108,7 +108,7 @@ func _build_ui() -> void:
 		card_rects.append(r)
 
 	# Slot switcher & palette toggle buttons
-	p1_btn = _make_pill_btn("", Color("#0284c7"), false, 14)
+	p1_btn = _make_pill_btn("", Color("#0284c7"), false, 15)
 	p1_btn.position = Vector2(24.0, 480.0)
 	p1_btn.size = Vector2(292.0, 46.0)
 	p1_btn.pressed.connect(func():
@@ -118,7 +118,7 @@ func _build_ui() -> void:
 	)
 	add_child(p1_btn)
 
-	p1_pal_btn = _make_pill_btn("", Color("#334155"), false, 14)
+	p1_pal_btn = _make_pill_btn("", Color("#334155"), false, 15)
 	p1_pal_btn.position = Vector2(324.0, 480.0)
 	p1_pal_btn.size = Vector2(142.0, 46.0)
 	p1_pal_btn.pressed.connect(func():
@@ -128,7 +128,7 @@ func _build_ui() -> void:
 	)
 	add_child(p1_pal_btn)
 
-	p1_info_btn = _make_pill_btn(GameState.t("p1_info_btn"), Color("#0369a1"), false, 14)
+	p1_info_btn = _make_pill_btn(GameState.t("p1_info_btn"), Color("#0369a1"), false, 15)
 	p1_info_btn.position = Vector2(474.0, 480.0)
 	p1_info_btn.size = Vector2(158.0, 46.0)
 	p1_info_btn.pressed.connect(func():
@@ -136,7 +136,7 @@ func _build_ui() -> void:
 	)
 	add_child(p1_info_btn)
 
-	p2_info_btn = _make_pill_btn(GameState.t("p2_info_btn"), Color("#be123c"), false, 14)
+	p2_info_btn = _make_pill_btn(GameState.t("p2_info_btn"), Color("#be123c"), false, 15)
 	p2_info_btn.position = Vector2(648.0, 480.0)
 	p2_info_btn.size = Vector2(158.0, 46.0)
 	p2_info_btn.pressed.connect(func():
@@ -144,7 +144,7 @@ func _build_ui() -> void:
 	)
 	add_child(p2_info_btn)
 
-	p2_btn = _make_pill_btn("", Color("#e11d48"), false, 14)
+	p2_btn = _make_pill_btn("", Color("#e11d48"), false, 15)
 	p2_btn.position = Vector2(814.0, 480.0)
 	p2_btn.size = Vector2(292.0, 46.0)
 	p2_btn.pressed.connect(func():
@@ -154,7 +154,7 @@ func _build_ui() -> void:
 	)
 	add_child(p2_btn)
 
-	p2_pal_btn = _make_pill_btn("", Color("#334155"), false, 14)
+	p2_pal_btn = _make_pill_btn("", Color("#334155"), false, 15)
 	p2_pal_btn.position = Vector2(1114.0, 480.0)
 	p2_pal_btn.size = Vector2(142.0, 46.0)
 	p2_pal_btn.pressed.connect(func():
@@ -176,33 +176,16 @@ func _build_ui() -> void:
 	arcade_lbl.visible = (GameState.game_mode == GameState.GameMode.ARCADE)
 	add_child(arcade_lbl)
 
-	# Stage picker row (4 arenas including Kraken's Throne)
-	st_row = HBoxContainer.new()
-	st_row.position = Vector2(180.0, 548.0)
-	st_row.size = Vector2(920.0, 46.0)
-	st_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	st_row.add_theme_constant_override("separation", 10)
-	GameState.apply_row_dir(st_row)
-	st_row.visible = (GameState.game_mode != GameState.GameMode.ARCADE)
-	add_child(st_row)
-
-	var st_lbl := Label.new()
-	st_lbl.text = GameState.t("stage_label")
-	st_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	GameState.apply_font(st_lbl, 18, true)
-	st_lbl.add_theme_color_override("font_color", Color("#bae6fd"))
-	st_row.add_child(st_lbl)
-
-	for s_idx in range(4):
-		var sb := _make_pill_btn(GameState.t("stage_%d" % s_idx), Color("#334155"), false, 14)
-		sb.custom_minimum_size = Vector2(162.0, 42.0)
-		sb.pressed.connect(func():
-			_set_stage(s_idx)
-			SfxPlayer.play("ui_move", 0.04, -7.0)
-			_refresh_labels()
-		)
-		st_row.add_child(sb)
-		stage_btns.append(sb)
+	# Visual Arena Thumbnail Cards (4 painted stages, ordered LTR or RTL cleanly)
+	if GameState.game_mode != GameState.GameMode.ARCADE:
+		var is_he: bool = GameState.is_rtl()
+		var st_w: float = 188.0
+		var st_h: float = 68.0
+		var st_gap: float = 18.0
+		var st_start_x: float = (1280.0 - (4.0 * st_w + 3.0 * st_gap)) * 0.5
+		for s_idx in range(4):
+			var slot_i: int = (3 - s_idx) if is_he else s_idx
+			stage_rects.append(Rect2(st_start_x + float(slot_i) * (st_w + st_gap), 536.0, st_w, st_h))
 
 	# Bottom Back + Start Fight buttons (mirrored Back side for RTL)
 	btn_back = _make_pill_btn(GameState.t("back"), Color("#475569"), false, 18)
@@ -277,11 +260,6 @@ func _refresh_labels() -> void:
 	p1_pal_btn.add_theme_color_override("font_color", c1["accent"])
 	p2_pal_btn.add_theme_color_override("font_color", c2["accent"])
 
-	for i in range(stage_btns.size()):
-		var active: bool = (i == stage_id)
-		var st_col: Color = Color("#0284c7") if active else Color("#334155")
-		var st_txt: Color = Color("#fef9c3") if active else Color("#cbd5e1")
-		GameState.style_ocean_button(stage_btns[i], st_col, 12, active, st_txt, 10, 6)
 	queue_redraw()
 
 
@@ -325,9 +303,22 @@ func _gui_input(event: InputEvent) -> void:
 			_hovered_showcase = 1
 		else:
 			_hovered_showcase = -1
+		_hovered_stage = -1
+		if GameState.game_mode != GameState.GameMode.ARCADE:
+			for s_i in range(stage_rects.size()):
+				if stage_rects[s_i].has_point(mp):
+					_hovered_stage = s_i
+					break
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var mp: Vector2 = event.position
+		if GameState.game_mode != GameState.GameMode.ARCADE:
+			for s_i in range(stage_rects.size()):
+				if stage_rects[s_i].has_point(mp):
+					_set_stage(s_i)
+					SfxPlayer.play("ui_move", 0.04, -7.0)
+					_refresh_labels()
+					return
 		if Rect2(24.0, 82.0, 306.0, 382.0).has_point(mp):
 			_open_dossier(p1_id, p1_pal)
 			return
@@ -645,6 +636,23 @@ func _draw() -> void:
 				star_pts[s_k] = sc_c + Vector2(cos(sa) * sr, sin(sa) * sr)
 			draw_colored_polygon(star_pts, Color.WHITE)
 
+	# Visual Arena Thumbnail Cards
+	if GameState.game_mode != GameState.GameMode.ARCADE:
+		for s_idx in range(stage_rects.size()):
+			var sr: Rect2 = stage_rects[s_idx]
+			var is_sel: bool = (s_idx == stage_id)
+			var is_hov: bool = (s_idx == _hovered_stage)
+			if is_hov:
+				sr.position.y -= 2.0
+			var rim_c: Color = Color("#ffd166") if is_sel else (Color("#bae6fd") if is_hov else Color(0.24, 0.38, 0.56, 0.85))
+			GameState.draw_ocean_card(self, sr, Color(0.02, 0.06, 0.14, 0.92), rim_c, 12, 3 if is_sel else 2, 10 if is_sel else 4)
+			var s_tex: Texture2D = stage_bgs[s_idx] if s_idx < stage_bgs.size() else null
+			var inner := sr.grow(-3.0)
+			if s_tex != null:
+				draw_texture_rect(s_tex, inner, false, Color.WHITE if (is_sel or is_hov) else Color(0.72, 0.78, 0.88, 0.88))
+			draw_rect(Rect2(inner.position.x, inner.end.y - 24.0, inner.size.x, 24.0), Color(0.015, 0.045, 0.11, 0.84))
+			GameState.draw_ui_text(self, f_bold, Vector2(inner.position.x + 4.0, inner.end.y - 6.0), GameState.t("stage_%d" % s_idx), HORIZONTAL_ALIGNMENT_CENTER, inner.size.x - 8.0, 14, Color("#ffd166") if is_sel else Color.WHITE)
+
 	# Calm Rounded Golden Focus Highlight for Xbox Controller / Keyboard Navigation
 	var pulse: float = 0.68 + 0.24 * sin(anim_t * 4.5)
 	var focus_col := Color(1.0, 0.84, 0.28, pulse)
@@ -652,8 +660,9 @@ func _draw() -> void:
 		GameState.draw_ocean_card(self, Rect2(p1_btn.position, p1_btn.size).grow(4.0), Color(0, 0, 0, 0), focus_col, 14, 3, 0)
 	elif nav_row == 1 and p2_btn != null:
 		GameState.draw_ocean_card(self, Rect2(p2_btn.position, p2_btn.size).grow(4.0), Color(0, 0, 0, 0), focus_col, 14, 3, 0)
-	elif nav_row == 2 and st_row != null:
-		GameState.draw_ocean_card(self, Rect2(st_row.position, st_row.size).grow(5.0), Color(0, 0, 0, 0), focus_col, 14, 3, 0)
+	elif nav_row == 2 and not stage_rects.is_empty():
+		var sr_foc: Rect2 = stage_rects[clampi(stage_id, 0, stage_rects.size() - 1)]
+		GameState.draw_ocean_card(self, sr_foc.grow(5.0), Color(0, 0, 0, 0), focus_col, 15, 3, 0)
 	elif nav_row == 3:
 		var target_ctrl: Button = btn_go if bottom_col == 0 else btn_back
 		if target_ctrl != null:
@@ -673,9 +682,9 @@ func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, 
 		rim_col = rim_col.lightened(0.28)
 	GameState.draw_ocean_card(self, r, Color(0.025, 0.085, 0.18, 0.90), rim_col, 18, 3 if is_hovered else 2, 14)
 
-	var p_sz: float = 148.0
+	var p_sz: float = 162.0
 	var p_rect := Rect2(r.position.x + (r.size.x - p_sz) * 0.5, r.position.y + 12.0, p_sz, p_sz)
-	draw_circle(p_rect.get_center(), 84.0, Color(acc_c.r, acc_c.g, acc_c.b, 0.10))
+	draw_circle(p_rect.get_center(), 90.0, Color(acc_c.r, acc_c.g, acc_c.b, 0.10))
 	var p_tex: Texture2D = portraits[fighter_id] if fighter_id < portraits.size() else null
 	if p_tex != null:
 		draw_texture_rect(p_tex, p_rect, false)
@@ -683,40 +692,41 @@ func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, 
 
 	var nm: String = str(fdata["name_he"] if is_he else fdata["name_en"])
 	var rl: String = str(fdata["role_he"] if is_he else fdata["role_en"])
-	var ds: String = str(fdata["desc_he"] if is_he else fdata["desc_en"])
-	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.position.y + 184.0), nm, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 19, Color.WHITE)
-	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.position.y + 205.0), rl, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 13, acc_c)
-	GameState.draw_ui_multiline(self, f_reg, Vector2(r.position.x + 14.0, r.position.y + 225.0), ds, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 28.0, 13, 3, Color("#cbd5e1"))
+	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.position.y + 198.0), nm, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 20, Color.WHITE)
+	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.position.y + 220.0), rl, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 14, acc_c)
 
 	var stats: Dictionary = fdata["stat_bars"]
 	var stat_list: Array = [
-		[GameState.t("stat_hp"), int(stats["hp"]), Color("#4ade80")],
-		[GameState.t("stat_spd"), int(stats["spd"]), Color("#38bdf8")],
-		[GameState.t("stat_pwr"), int(stats["pwr"]), Color("#fb923c")],
-		[GameState.t("stat_rch"), int(stats["rch"]), Color("#c084fc")],
+		[GameState.t("stat_hp"), int(stats["hp"]), Color("#4ade80"), "heart"],
+		[GameState.t("stat_spd"), int(stats["spd"]), Color("#38bdf8"), "speed"],
+		[GameState.t("stat_pwr"), int(stats["pwr"]), Color("#fb923c"), "power"],
+		[GameState.t("stat_rch"), int(stats["rch"]), Color("#c084fc"), "reach"],
 	]
 	for s_i in range(stat_list.size()):
-		var sy: float = r.position.y + 286.0 + float(s_i) * 18.0
+		var sy: float = r.position.y + 244.0 + float(s_i) * 26.0
 		var s_name: String = str(stat_list[s_i][0])
 		var s_val: int = int(stat_list[s_i][1])
 		var s_col: Color = stat_list[s_i][2]
-		var bw: float = r.size.x - 98.0
+		var s_icon: String = str(stat_list[s_i][3])
+		var bw: float = r.size.x - 122.0
 		var fill_w: float = bw * (float(s_val) / 10.0)
 		if is_he:
-			GameState.draw_ui_text(self, f_reg, Vector2(r.end.x - 76.0, sy + 10.0), s_name, HORIZONTAL_ALIGNMENT_RIGHT, 62.0, 13, Color("#94a3b8"))
+			GameState.draw_vector_icon(self, s_icon, Vector2(r.end.x - 22.0, sy + 7.0), 7.5, s_col, not OS.has_feature("web"))
+			GameState.draw_ui_text(self, f_bold, Vector2(r.end.x - 96.0, sy + 12.0), s_name, HORIZONTAL_ALIGNMENT_RIGHT, 60.0, 14, Color("#cbd5e1"))
 			var bx: float = r.position.x + 16.0
-			GameState.draw_ocean_card(self, Rect2(bx, sy + 1.0, bw, 10.0), Color("#0f172a"), Color(1, 1, 1, 0.14), 5, 1, 0)
+			GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, bw, 11.0), Color("#0f172a"), Color(1, 1, 1, 0.14), 5, 1, 0)
 			if fill_w > 2.0:
-				GameState.draw_ocean_card(self, Rect2(bx + bw - fill_w, sy + 1.0, fill_w, 10.0), s_col, s_col.lightened(0.25), 5, 1, 0)
+				GameState.draw_ocean_card(self, Rect2(bx + bw - fill_w, sy + 2.0, fill_w, 11.0), s_col, s_col.lightened(0.25), 5, 1, 0)
 		else:
-			GameState.draw_ui_text(self, f_reg, Vector2(r.position.x + 16.0, sy + 10.0), s_name, HORIZONTAL_ALIGNMENT_LEFT, 62.0, 13, Color("#94a3b8"))
-			var bx: float = r.position.x + 80.0
-			GameState.draw_ocean_card(self, Rect2(bx, sy + 1.0, bw, 10.0), Color("#0f172a"), Color(1, 1, 1, 0.14), 5, 1, 0)
+			GameState.draw_vector_icon(self, s_icon, Vector2(r.position.x + 22.0, sy + 7.0), 7.5, s_col, not OS.has_feature("web"))
+			GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 36.0, sy + 12.0), s_name, HORIZONTAL_ALIGNMENT_LEFT, 62.0, 14, Color("#cbd5e1"))
+			var bx: float = r.position.x + 102.0
+			GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, bw, 11.0), Color("#0f172a"), Color(1, 1, 1, 0.14), 5, 1, 0)
 			if fill_w > 2.0:
-				GameState.draw_ocean_card(self, Rect2(bx, sy + 1.0, fill_w, 10.0), s_col, s_col.lightened(0.25), 5, 1, 0)
+				GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, fill_w, 11.0), s_col, s_col.lightened(0.25), 5, 1, 0)
 
-	var hint_col: Color = Color("#ffd166") if is_hovered else Color(0.62, 0.85, 0.98, 0.72)
-	GameState.draw_ui_text(self, f_reg, Vector2(r.position.x + 10.0, r.end.y - 10.0), GameState.t("click_info_hint"), HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 12, hint_col)
+	var hint_col: Color = Color("#ffd166") if is_hovered else Color(0.68, 0.88, 1.0, 0.82)
+	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.end.y - 12.0), GameState.t("click_info_hint"), HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 13, hint_col)
 
 
 func _draw_arcade_ladder_panel(r: Rect2, f_bold: Font, _f_reg: Font, is_he: bool) -> void:

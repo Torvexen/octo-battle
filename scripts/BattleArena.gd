@@ -204,9 +204,13 @@ func _on_next_arcade_stage() -> void:
 	if is_boss_fight or GameState.arcade_pending_ending:
 		GameState.arcade_pending_ending = false
 		request_arcade_map.emit(ArcadeMapScreen.Mode.ENDING)
-	else:
+	elif GameState.arcade_pending_relic:
 		GameState.arcade_pending_relic = false
 		request_arcade_map.emit(ArcadeMapScreen.Mode.RELIC)
+	else:
+		if GameState.arcade_stage < ArcadeData.TOTAL_STAGES - 1:
+			GameState.arcade_stage += 1
+		request_arcade_map.emit(ArcadeMapScreen.Mode.MAP)
 
 
 func _on_boss_phase2_triggered(boss: Fighter) -> void:
@@ -637,10 +641,11 @@ func _present_match_over() -> void:
 				extra = "%s  |  %s: %s  |  %s: %d" % [GameState.t("arcade_champion"), GameState.t("ending_rank"), rank, GameState.t("score"), GameState.arcade_score]
 			else:
 				GameState.record_win(false)
-				GameState.arcade_pending_relic = true
+				var grants_blessing: bool = ArcadeData.grants_relic_after_stage(GameState.arcade_stage)
+				GameState.arcade_pending_relic = grants_blessing
 				show_next = true
 				confirm_exit = true
-				next_lbl = GameState.t("to_relics")
+				next_lbl = GameState.t("to_relics") if grants_blessing else GameState.t("next_stage")
 				extra = "%s %d/%d  |  %s: %d" % [GameState.t("arcade_banner"), GameState.arcade_stage + 1, ArcadeData.TOTAL_STAGES, GameState.t("score"), GameState.arcade_score]
 		elif GameState.game_mode == GameState.GameMode.VS_AI:
 			GameState.record_win(false)

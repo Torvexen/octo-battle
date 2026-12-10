@@ -167,14 +167,20 @@ func _layout_for_touch(touch_on: bool) -> void:
 		pause_btn.position = Vector2(574.0, 106.0)
 		pause_btn.size = Vector2(132.0, 38.0)
 		if train_dummy_btn != null:
-			train_dummy_btn.position = Vector2(434.0, 678.0)
-			train_dummy_btn.size = Vector2(132.0, 32.0)
+			train_dummy_btn.text = GameState.t("cycle_dummy_touch")
+			GameState.apply_font(train_dummy_btn, 15, true)
+			train_dummy_btn.position = Vector2(434.0, 676.0)
+			train_dummy_btn.size = Vector2(132.0, 36.0)
 		if train_reset_btn != null:
-			train_reset_btn.position = Vector2(574.0, 678.0)
-			train_reset_btn.size = Vector2(132.0, 32.0)
+			train_reset_btn.text = GameState.t("reset_pos_touch")
+			GameState.apply_font(train_reset_btn, 15, true)
+			train_reset_btn.position = Vector2(574.0, 676.0)
+			train_reset_btn.size = Vector2(132.0, 36.0)
 		if train_trial_btn != null:
-			train_trial_btn.position = Vector2(714.0, 678.0)
-			train_trial_btn.size = Vector2(132.0, 32.0)
+			train_trial_btn.text = GameState.t("next_trial_touch")
+			GameState.apply_font(train_trial_btn, 15, true)
+			train_trial_btn.position = Vector2(714.0, 676.0)
+			train_trial_btn.size = Vector2(132.0, 36.0)
 	else:
 		ink_bar_p1.position = Vector2(44.0, 668.0)
 		ink_bar_p1.size = Vector2(330.0, 24.0)
@@ -186,12 +192,18 @@ func _layout_for_touch(touch_on: bool) -> void:
 			pause_btn.position = Vector2(515.0, 678.0)
 			pause_btn.size = Vector2(122.0, 32.0)
 			if train_dummy_btn != null:
+				train_dummy_btn.text = GameState.t("cycle_dummy")
+				GameState.apply_font(train_dummy_btn, 12, true)
 				train_dummy_btn.position = Vector2(387.0, 678.0)
 				train_dummy_btn.size = Vector2(122.0, 32.0)
 			if train_reset_btn != null:
+				train_reset_btn.text = GameState.t("reset_pos")
+				GameState.apply_font(train_reset_btn, 12, true)
 				train_reset_btn.position = Vector2(643.0, 678.0)
 				train_reset_btn.size = Vector2(122.0, 32.0)
 			if train_trial_btn != null:
+				train_trial_btn.text = GameState.t("next_trial")
+				GameState.apply_font(train_trial_btn, 12, true)
 				train_trial_btn.position = Vector2(771.0, 678.0)
 				train_trial_btn.size = Vector2(122.0, 32.0)
 		else:
