@@ -490,7 +490,8 @@ func _draw_map_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 		var dp_txt: String = str(nd.get("depth_m", ""))
 		var top_bar := Rect2(r.position.x + 10.0, r.position.y + 8.0, r.size.x - 20.0, 24.0)
 		GameState.draw_ocean_card(self, top_bar, Color(0.015, 0.045, 0.11, 0.72), Color(border_c.r, border_c.g, border_c.b, 0.45), 8, 1, 0)
-		GameState.draw_ui_text(self, f_bold, Vector2(top_bar.position.x + 8.0, top_bar.position.y + 18.0), st_badge, HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT, top_bar.size.x - 16.0, 12, Color("#ffd166") if is_cur else Color("#e0f2fe"))
+		var milestone_suffix: String = " ♦" if (not is_done and ArcadeData.grants_relic_after_stage(d)) else ""
+		GameState.draw_ui_text(self, f_bold, Vector2(top_bar.position.x + 8.0, top_bar.position.y + 18.0), st_badge + milestone_suffix, HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT, top_bar.size.x - 16.0, 12, Color("#ffd166") if is_cur else Color("#e0f2fe"))
 		GameState.draw_ui_text(self, f_bold, Vector2(top_bar.position.x + 8.0, top_bar.position.y + 18.0), dp_txt, HORIZONTAL_ALIGNMENT_LEFT if is_he else HORIZONTAL_ALIGNMENT_RIGHT, top_bar.size.x - 16.0, 12, Color("#7dd3fc"), TextServer.DIRECTION_LTR)
 
 		# Portrait & Fighter / Tag details side-by-side cleanly
@@ -655,17 +656,19 @@ func _draw_relic_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 		var tag_txt: String = GameState.t("rare_tag") if is_rare else str(rel.get("tag", ""))
 		GameState.draw_ui_text(self, f_bold, Vector2(tag_r.position.x, tag_r.position.y + 21.0), tag_txt, HORIZONTAL_ALIGNMENT_CENTER, tag_r.size.x, 14, border_c)
 
-		# Bioluminescent emblem orb
-		var orb_c := Vector2(r.position.x + r.size.x * 0.5, r.position.y + 132.0)
-		draw_circle(orb_c, 58.0, Color(r_col.r, r_col.g, r_col.b, 0.18 + 0.06 * sin(anim_t * 3.5 + float(i))))
-		draw_arc(orb_c, 48.0, 0.0, TAU, 28, r_col, 3.5, true)
-		draw_circle(orb_c, 32.0, Color(r_col.r, r_col.g, r_col.b, 0.35))
-		GameState.draw_ui_text(self, f_bold, Vector2(orb_c.x - 40.0, orb_c.y + 9.0), str(rel.get("tag", "")).substr(0, 4), HORIZONTAL_ALIGNMENT_CENTER, 80.0, 22, Color.WHITE, TextServer.DIRECTION_LTR)
+		# Bioluminescent emblem orb with crisp vector icon
+		var orb_c := Vector2(r.position.x + r.size.x * 0.5, r.position.y + 124.0)
+		draw_circle(orb_c, 56.0, Color(r_col.r, r_col.g, r_col.b, 0.18 + 0.06 * sin(anim_t * 3.5 + float(i))))
+		draw_arc(orb_c, 46.0, 0.0, TAU, 24, r_col, 3.4, not OS.has_feature("web"))
+		draw_circle(orb_c, 32.0, Color(r_col.r, r_col.g, r_col.b, 0.36))
+		GameState.draw_vector_icon(self, str(rel.get("icon", "star")), orb_c, 26.0, Color.WHITE, not OS.has_feature("web"))
 
 		var nm: String = str(rel["name_he"] if is_he else rel["name_en"])
+		var stat_s: String = str(rel.get("stat_short_he" if is_he else "stat_short_en", ""))
 		var ds: String = str(rel["desc_he"] if is_he else rel["desc_en"])
-		GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 18.0, r.position.y + 240.0), nm, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 36.0, 22, Color.WHITE)
-		GameState.draw_ui_multiline(self, f_reg, Vector2(r.position.x + 22.0, r.position.y + 282.0), ds, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 44.0, 17, 4, Color("#e0f2fe"))
+		GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 18.0, r.position.y + 224.0), nm, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 36.0, 22, Color.WHITE)
+		GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 18.0, r.position.y + 258.0), stat_s, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 36.0, 19, r_col)
+		GameState.draw_ui_multiline(self, f_reg, Vector2(r.position.x + 22.0, r.position.y + 296.0), ds, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 44.0, 16, 4, Color("#e0f2fe"))
 
 
 func _draw_ending_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:

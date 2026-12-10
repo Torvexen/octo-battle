@@ -137,38 +137,43 @@ static func generate_run_tree(player_id: int) -> Array[Dictionary]:
 	]
 
 
+static func grants_relic_after_stage(stage_idx: int) -> bool:
+	## Milestones after Stages 2, 4, and 6 (3 meaningful drafts per 8-stage run, zero bloat).
+	return stage_idx in [1, 3, 5]
+
+
 static func get_modifier_info(mod_id: String) -> Dictionary:
 	match mod_id:
 		"charged_tide":
 			return {
 				"name_he": "זרם טעון (+40% דיו)",
 				"name_en": "Charged Current (+40% Ink)",
-				"desc_he": "שני הלוחמים צוברים דיו מהר יותר — קרבות סופר אינטנסיביים + ברכה נדירה!",
-				"desc_en": "Both fighters gain +40% faster Ink regen + guaranteed Rare Blessing!",
+				"desc_he": "שני הלוחמים צוברים דיו מהר יותר — קרבות סופר אינטנסיביים!",
+				"desc_en": "Both fighters gain +40% faster Ink regen for explosive Super clashes!",
 				"col": Color("#38bdf8"),
 			}
 		"surge_speed":
 			return {
 				"name_he": "מערבולת מהירה (+14% מהירות)",
 				"name_en": "Riptide Surge (+14% Speed)",
-				"desc_he": "תנועה מואצת לשני הצדדים ובונוס ניקוד + ברכה נדירה!",
-				"desc_en": "14% faster movement & dashes for both + bonus score + Rare Blessing!",
+				"desc_he": "תנועה וסילון מואצים לשני הצדדים ובונוס ניקוד גבוה!",
+				"desc_en": "14% faster movement & Jet Dashes for both fighters + bonus score!",
 				"col": Color("#2dd4bf"),
 			}
 		"high_stakes":
 			return {
 				"name_he": "תהום לוהטת (+15% נזק)",
 				"name_en": "Abyssal Heat (+15% Power)",
-				"desc_he": "כל פגיעה מכאיבה יותר לשני הצדדים — קרב קצר ומסוכן + ברכה נדירה!",
-				"desc_en": "Both fighters deal +15% damage — high-stakes clash + Rare Blessing!",
+				"desc_he": "כל פגיעה מכאיבה יותר לשני הצדדים — קרב קצר ומסוכן!",
+				"desc_en": "Both fighters deal +15% damage — high-stakes deep-sea duel!",
 				"col": Color("#fb923c"),
 			}
 		"iron_guard":
 			return {
 				"name_he": "לחץ קרקעית (+15% חיים ליריב)",
 				"name_en": "Deep Pressure (+15% Foe HP)",
-				"desc_he": "יריב קשוח עם עמידות מעמקים — הפרס הוא ברכה נדירה!",
-				"desc_en": "Fortified deep-sea challenger — rewards a Rare Blessing!",
+				"desc_he": "יריב קשוח עם עמידות מעמקים — המבחן האחרון לפני כס הקראקן!",
+				"desc_en": "Fortified gatekeeper with extra endurance before the Kraken's Throne!",
 				"col": Color("#c084fc"),
 			}
 	return {"name_he": "", "name_en": "", "desc_he": "", "desc_en": "", "col": Color("#38bdf8")}
@@ -180,92 +185,131 @@ static func get_all_relics() -> Array[Dictionary]:
 			"id": "tide_heart",
 			"name_he": "לב הגאות",
 			"name_en": "Heart of the Tide",
-			"desc_he": "+160 חיים מרביים לכל שאר הקרבות!",
-			"desc_en": "+160 Max HP for the rest of the run!",
-			"tag": "HP+",
+			"stat_short_he": "+120 חיים",
+			"stat_short_en": "+120 HP",
+			"desc_he": "חיים מרביים גבוהים יותר לכל שאר המסע",
+			"desc_en": "+120 Max HP for the rest of the run",
+			"icon": "heart",
+			"tag": "CORE",
 			"color": Color("#4ade80"),
 			"rare": false,
-			"bonus_hp": 160.0,
-		},
-		{
-			"id": "ink_well",
-			"name_he": "מעיין הדיו הנצחי",
-			"name_en": "Abyssal Ink Well",
-			"desc_he": "טעינת דיו מהירה ב-32% + התחלת סיבוב עם 45 דיו!",
-			"desc_en": "+32% faster Ink gain & start rounds with 45 Ink!",
-			"tag": "INK+",
-			"color": Color("#38bdf8"),
-			"rare": false,
-			"ink_mult": 0.32,
-			"start_ink": 20.0,
-		},
-		{
-			"id": "storm_fins",
-			"name_he": "תנופת הסופה",
-			"name_en": "Tempest Fins",
-			"desc_he": "+14% מהירות תנועה וסילון מתחדש מהר יותר!",
-			"desc_en": "+14% Move & Jet Dash speed!",
-			"tag": "SPD+",
-			"color": Color("#22d3ee"),
-			"rare": false,
-			"speed_mult": 0.14,
+			"bonus_hp": 120.0,
 		},
 		{
 			"id": "titan_grip",
 			"name_he": "אחיזת הלווייתן",
 			"name_en": "Leviathan Might",
-			"desc_he": "+14% נזק לכל המכות והסופר!",
-			"desc_en": "+14% Damage to all attacks & Supers!",
-			"tag": "PWR+",
+			"stat_short_he": "+12% נזק",
+			"stat_short_en": "+12% DMG",
+			"desc_he": "מכות ומתקפות סופר חזקות יותר",
+			"desc_en": "+12% Damage on all strikes and Supers",
+			"icon": "power",
+			"tag": "CORE",
 			"color": Color("#fb923c"),
 			"rare": false,
-			"dmg_mult": 0.14,
+			"dmg_mult": 0.12,
+		},
+		{
+			"id": "storm_fins",
+			"name_he": "תנופת הסופה",
+			"name_en": "Tempest Fins",
+			"stat_short_he": "+12% מהירות",
+			"stat_short_en": "+12% SPD",
+			"desc_he": "תנועה וסילון זריזים יותר בקרב",
+			"desc_en": "+12% Move and Jet Dash speed",
+			"icon": "speed",
+			"tag": "CORE",
+			"color": Color("#22d3ee"),
+			"rare": false,
+			"speed_mult": 0.12,
+		},
+		{
+			"id": "ink_well",
+			"name_he": "מעיין הדיו",
+			"name_en": "Abyssal Ink Well",
+			"stat_short_he": "+28% דיו",
+			"stat_short_en": "+28% INK",
+			"desc_he": "טעינת דיו מואצת + 35 דיו בתחילת סיבוב",
+			"desc_en": "+28% Ink gain & start rounds with +35 Ink",
+			"icon": "ink",
+			"tag": "CORE",
+			"color": Color("#38bdf8"),
+			"rare": false,
+			"ink_mult": 0.28,
+			"start_ink": 35.0,
 		},
 		{
 			"id": "coral_aegis",
-			"name_he": "שריון האלמוג העתיק",
+			"name_he": "שריון האלמוג",
 			"name_en": "Coral Aegis",
-			"desc_he": "חצי נזק חסימה + חלון הדיפה (Parry) רחב יותר!",
-			"desc_en": "50% less chip damage & +0.07s Parry window!",
-			"tag": "DEF+",
+			"stat_short_he": "הגנה והדיפה",
+			"stat_short_en": "-40% CHIP",
+			"desc_he": "פחות נזק חסימה וחלון הדיפה רחב יותר",
+			"desc_en": "40% less block chip & +0.06s Parry window",
+			"icon": "shield",
+			"tag": "CORE",
 			"color": Color("#a78bfa"),
 			"rare": false,
-			"chip_mult": -0.50,
-			"parry_bonus": 0.07,
+			"chip_mult": -0.40,
+			"parry_bonus": 0.06,
+		},
+		{
+			"id": "riptide_edge",
+			"name_he": "זרימת קומבו",
+			"name_en": "Riptide Momentum",
+			"stat_short_he": "+4% לקומבו",
+			"stat_short_en": "+4% COMBO",
+			"desc_he": "כל פגיעה ברצף מגדילה את הנזק",
+			"desc_en": "Each consecutive combo hit deals +4% damage",
+			"icon": "combo",
+			"tag": "CORE",
+			"color": Color("#f472b6"),
+			"rare": false,
+			"combo_bonus": 0.04,
 		},
 		{
 			"id": "vampiric_super",
-			"name_he": "ברכת הדם הקדום",
+			"name_he": "דם המעמקים",
 			"name_en": "Primordial Renewal",
-			"desc_he": "נדיר! מתקפת סופר 8-זרועות מרפאת 16% מהחיים שלך!",
-			"desc_en": "RARE! Using 8-Arm Super heals 16% of your Max HP!",
-			"tag": "RARE ♦",
+			"stat_short_he": "ריפוי בסופר",
+			"stat_short_en": "SUPER HEAL",
+			"desc_he": "נדיר! מתקפת סופר 8-זרועות מרפאת 14% חיים",
+			"desc_en": "RARE! 8-Arm Super restores 14% Max HP",
+			"icon": "heal",
+			"tag": "RARE",
 			"color": Color("#ffd166"),
 			"rare": true,
-			"super_heal_pct": 0.16,
-		},
-		{
-			"id": "combo_surge",
-			"name_he": "סערת שמונה הזרועות",
-			"name_en": "Eight-Arm Frenzy",
-			"desc_he": "נדיר! כל פגיעה בקומבו מוסיפה +6% נזק (עד +30%)!",
-			"desc_en": "RARE! Every hit in a combo adds +6% bonus damage (up to +30%)!",
-			"tag": "RARE ♦",
-			"color": Color("#f472b6"),
-			"rare": true,
-			"combo_bonus": 0.06,
+			"super_heal_pct": 0.14,
 		},
 		{
 			"id": "burst_spark",
-			"name_he": "לב הריפוד הזהוב",
-			"name_en": "Golden Shell Mantle",
-			"desc_he": "נדיר! מתחיל כל סיבוב עם שריון-על ו-+120 חיים מרביים!",
-			"desc_en": "RARE! Start every round with 1 Anchor Armor + 120 Max HP!",
-			"tag": "RARE ♦",
+			"name_he": "מגן הזהב",
+			"name_en": "Golden Shell",
+			"stat_short_he": "שריון +90 חיים",
+			"stat_short_en": "ARMOR +90 HP",
+			"desc_he": "נדיר! פותח כל סיבוב עם שריון-על ו-+90 חיים",
+			"desc_en": "RARE! Start rounds with 1 Armor + 90 Max HP",
+			"icon": "crown",
+			"tag": "RARE",
 			"color": Color("#facc15"),
 			"rare": true,
-			"bonus_hp": 120.0,
+			"bonus_hp": 90.0,
 			"round_armor": true,
+		},
+		{
+			"id": "abyss_overdrive",
+			"name_he": "עוצמת התהום",
+			"name_en": "Abyss Overdrive",
+			"stat_short_he": "+8% נזק / +25% דיו",
+			"stat_short_en": "+8% DMG / +25% INK",
+			"desc_he": "נדיר! שילוב מאוזן של נזק מוגבר וטעינת דיו",
+			"desc_en": "RARE! Balanced boost to Attack Power & Ink",
+			"icon": "star",
+			"tag": "RARE",
+			"color": Color("#34d399"),
+			"rare": true,
+			"dmg_mult": 0.08,
+			"ink_mult": 0.25,
 		},
 	]
 
@@ -275,7 +319,7 @@ static func roll_relic_choices(owned: Array, rare_boost: bool) -> Array[Dictiona
 	for r in owned:
 		owned_ids.append(str(r.get("id", "")))
 	var rares: Array[Dictionary] = []
-	var normals: Array[Dictionary] = []
+	var cores: Array[Dictionary] = []
 	for rel in get_all_relics():
 		var rid: String = str(rel["id"])
 		if rid in owned_ids:
@@ -283,33 +327,38 @@ static func roll_relic_choices(owned: Array, rare_boost: bool) -> Array[Dictiona
 		if bool(rel.get("rare", false)):
 			rares.append(rel)
 		else:
-			normals.append(rel)
+			cores.append(rel)
 	rares.shuffle()
-	normals.shuffle()
+	cores.shuffle()
 
 	var picks: Array[Dictionary] = []
-	if rare_boost and not rares.is_empty():
-		picks.append(rares.pop_front())
-	var pool: Array[Dictionary] = []
-	pool.append_array(rares)
-	pool.append_array(normals)
-	pool.shuffle()
-	for item in pool:
-		if picks.size() >= 3:
-			break
-		picks.append(item)
-	# If player collected almost all 8, allow repeating stat-stacking relics cleanly
-	if picks.size() < 3:
-		for rel in get_all_relics():
+	if rare_boost:
+		# Milestone 3 (Stage 6 Rival): guarantee up to 2 Rare Keystones + Core variety
+		while picks.size() < 2 and not rares.is_empty():
+			picks.append(rares.pop_front())
+		for item in cores:
 			if picks.size() >= 3:
 				break
-			var already: bool = false
-			for pk in picks:
-				if str(pk["id"]) == str(rel["id"]):
-					already = true
-					break
-			if not already:
-				picks.append(rel)
+			picks.append(item)
+		for item in rares:
+			if picks.size() >= 3:
+				break
+			picks.append(item)
+	else:
+		# Earlier milestones (Stages 2 & 4): 2 Core + 1 optional Rare mix
+		for item in cores:
+			if picks.size() >= 2:
+				break
+			picks.append(item)
+		var rest: Array[Dictionary] = []
+		for i in range(picks.size(), cores.size()):
+			rest.append(cores[i])
+		rest.append_array(rares)
+		rest.shuffle()
+		for item in rest:
+			if picks.size() >= 3:
+				break
+			picks.append(item)
 	return picks
 
 

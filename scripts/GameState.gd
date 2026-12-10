@@ -18,7 +18,7 @@ var p2_fighter_id: int = 1
 var p1_palette: int = 0
 var p2_palette: int = 0
 var stage_id: int = StageId.CORAL_REEF
-var language: String = "he" # "he" or "en"
+var language: String = "en" # "he" or "en"
 var sound_enabled: bool = true
 var music_enabled: bool = true
 
@@ -68,12 +68,24 @@ const STRINGS: Dictionary = {
 	"he": {
 		"title": "OCTO BATTLE",
 		"subtitle": "קרב שמונה הזרועות",
-		"play_ai": "שחקן יחיד מול מחשב (1P vs AI)",
-		"play_2p": "שני שחקנים על אותו מחשב (2P)",
-		"play_training": "מצב אימון (מול בובת אימון)",
-		"play_arcade": "טורניר ארקייד + בוס! (Arcade)",
-		"how_to_play": "שליטה וחוקי 8 הזרועות",
-		"lang_toggle": "Language: English",
+		"play_ai": "קרב מהיר",
+		"play_2p": "2 שחקנים",
+		"play_training": "אימון",
+		"play_arcade": "ארקייד",
+		"how_to_play": "מדריך",
+		"lang_toggle": "English",
+		"records_btn": "שיאים",
+		"guide_btn": "מדריך",
+		"settings_btn": "הגדרות",
+		"settings_title": "הגדרות",
+		"records_title": "שיאים והישגים",
+		"guide_tab_controls": "שליטה",
+		"guide_tab_mechanics": "חוקי הקרב",
+		"high_score": "שיא ניקוד",
+		"gold_status_on": "סקין זהב: פתוח!",
+		"gold_status_off": "סקין זהב: סיים ארקייד או קומבו 8",
+		"cleared_roster": "תמנונים שסיימו ארקייד",
+		"controller_label": "בקר משחק",
 		"sound_on": "אפקטים: פעיל",
 		"sound_off": "אפקטים: מושתק",
 		"music_on": "מוזיקה: פעילה",
@@ -159,6 +171,9 @@ const STRINGS: Dictionary = {
 		"dummy_jump": "בובה: קופצת",
 		"reset_pos": "איפוס מיקום [F2]",
 		"cycle_dummy": "מצב בובה [F1]",
+		"cycle_dummy_touch": "בובה",
+		"reset_pos_touch": "איפוס",
+		"next_trial_touch": "אתגר",
 		"max_combo": "שיא קומבו",
 		"last_hit": "מכה אחרונה",
 		"ready": "מוכן!",
@@ -280,12 +295,24 @@ const STRINGS: Dictionary = {
 	"en": {
 		"title": "OCTO BATTLE",
 		"subtitle": "8-Arm Underwater Fighter",
-		"play_ai": "1 Player vs CPU",
-		"play_2p": "2 Players Local (Same PC)",
-		"play_training": "Training Mode (Practice)",
-		"play_arcade": "Arcade Tournament + Boss!",
-		"how_to_play": "Controls & 8-Arm Guide",
-		"lang_toggle": "שפה: עברית",
+		"play_ai": "VS CPU",
+		"play_2p": "2P LOCAL",
+		"play_training": "TRAINING",
+		"play_arcade": "ARCADE",
+		"how_to_play": "Guide",
+		"lang_toggle": "עברית",
+		"records_btn": "Records",
+		"guide_btn": "Guide",
+		"settings_btn": "Settings",
+		"settings_title": "SETTINGS",
+		"records_title": "RECORDS & TROPHIES",
+		"guide_tab_controls": "Controls",
+		"guide_tab_mechanics": "Mechanics",
+		"high_score": "Best Score",
+		"gold_status_on": "Champion Gold: Unlocked!",
+		"gold_status_off": "Champion Gold: Clear Arcade or 8-Hit Combo",
+		"cleared_roster": "ARCADE CLEARS",
+		"controller_label": "Controller",
 		"sound_on": "SFX: ON",
 		"sound_off": "SFX: OFF",
 		"music_on": "Music: ON",
@@ -371,6 +398,9 @@ const STRINGS: Dictionary = {
 		"dummy_jump": "Dummy: Jump",
 		"reset_pos": "Reset Pos [F2]",
 		"cycle_dummy": "Dummy Mode [F1]",
+		"cycle_dummy_touch": "Dummy",
+		"reset_pos_touch": "Reset",
+		"next_trial_touch": "Trial",
 		"max_combo": "BEST COMBO",
 		"last_hit": "LAST HIT",
 		"ready": "READY!",
@@ -596,7 +626,7 @@ func _build_baked_textures() -> void:
 func load_save() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) == OK:
-		language = str(cfg.get_value("settings", "language", "he"))
+		language = str(cfg.get_value("settings", "language", "en"))
 		sound_enabled = bool(cfg.get_value("settings", "sound_enabled", true))
 		music_enabled = bool(cfg.get_value("settings", "music_enabled", true))
 		ai_difficulty = int(cfg.get_value("settings", "ai_difficulty", AIDifficulty.MEDIUM))
@@ -874,6 +904,153 @@ func draw_ui_multiline(
 		TextServer.JUSTIFICATION_NONE,
 		d
 	)
+
+
+func draw_vector_icon(canvas: CanvasItem, kind: String, c: Vector2, r: float, col: Color, aa: bool = true) -> void:
+	var w: float = maxf(1.8, r * 0.16)
+	match kind:
+		"globe":
+			canvas.draw_arc(c, r * 0.88, 0.0, TAU, 20, col, w, aa)
+			canvas.draw_line(c + Vector2(-r * 0.86, 0.0), c + Vector2(r * 0.86, 0.0), col, w * 0.8, aa)
+			canvas.draw_line(c + Vector2(0.0, -r * 0.86), c + Vector2(0.0, r * 0.86), col, w * 0.8, aa)
+			var rx_pts := PackedVector2Array()
+			var lx_pts := PackedVector2Array()
+			for k in range(13):
+				var ang: float = -PI * 0.5 + (float(k) / 12.0) * PI
+				rx_pts.append(c + Vector2(cos(ang) * r * 0.44, sin(ang) * r * 0.86))
+				lx_pts.append(c + Vector2(-cos(ang) * r * 0.44, sin(ang) * r * 0.86))
+			canvas.draw_polyline(rx_pts, col, w * 0.78, aa)
+			canvas.draw_polyline(lx_pts, col, w * 0.78, aa)
+		"trophy":
+			var cup := PackedVector2Array([
+				c + Vector2(-r * 0.62, -r * 0.75),
+				c + Vector2(r * 0.62, -r * 0.75),
+				c + Vector2(r * 0.44, r * 0.08),
+				c + Vector2(0.0, r * 0.34),
+				c + Vector2(-r * 0.44, r * 0.08),
+			])
+			canvas.draw_colored_polygon(cup, col)
+			canvas.draw_arc(c + Vector2(-r * 0.58, -r * 0.36), r * 0.28, PI * 0.45, PI * 1.65, 8, col, w * 0.8, aa)
+			canvas.draw_arc(c + Vector2(r * 0.58, -r * 0.36), r * 0.28, -PI * 0.65, PI * 0.55, 8, col, w * 0.8, aa)
+			canvas.draw_line(c + Vector2(0.0, r * 0.28), c + Vector2(0.0, r * 0.76), col, w * 1.25, aa)
+			canvas.draw_line(c + Vector2(-r * 0.48, r * 0.80), c + Vector2(r * 0.48, r * 0.80), col, w * 1.25, aa)
+		"help":
+			canvas.draw_arc(c, r * 0.86, 0.0, TAU, 20, col, w, aa)
+			canvas.draw_arc(c + Vector2(0.0, -r * 0.16), r * 0.30, PI * 0.95, PI * 2.25, 10, col, w, aa)
+			canvas.draw_line(c + Vector2(0.0, r * 0.10), c + Vector2(0.0, r * 0.32), col, w, aa)
+			canvas.draw_circle(c + Vector2(0.0, r * 0.54), maxf(1.8, r * 0.12), col)
+		"gear":
+			canvas.draw_arc(c, r * 0.52, 0.0, TAU, 16, col, w * 1.35, aa)
+			for i in range(8):
+				var a: float = float(i) * (TAU / 8.0)
+				var dv := Vector2(cos(a), sin(a))
+				canvas.draw_line(c + dv * (r * 0.58), c + dv * (r * 0.92), col, w * 1.25, aa)
+		"crown":
+			var cr := PackedVector2Array([
+				c + Vector2(-r * 0.86, r * 0.56),
+				c + Vector2(-r * 0.92, -r * 0.42),
+				c + Vector2(-r * 0.36, r * 0.06),
+				c + Vector2(0.0, -r * 0.74),
+				c + Vector2(r * 0.36, r * 0.06),
+				c + Vector2(r * 0.92, -r * 0.42),
+				c + Vector2(r * 0.86, r * 0.56),
+			])
+			canvas.draw_colored_polygon(cr, col)
+		"sword":
+			canvas.draw_line(c + Vector2(-r * 0.76, -r * 0.76), c + Vector2(r * 0.78, r * 0.78), col, w * 1.35, aa)
+			canvas.draw_line(c + Vector2(r * 0.76, -r * 0.76), c + Vector2(-r * 0.78, r * 0.78), col, w * 1.35, aa)
+			canvas.draw_line(c + Vector2(-r * 0.68, r * 0.32), c + Vector2(-r * 0.32, r * 0.68), col, w, aa)
+			canvas.draw_line(c + Vector2(r * 0.68, r * 0.32), c + Vector2(r * 0.32, r * 0.68), col, w, aa)
+		"cpu":
+			var r_box := Rect2(c.x - r * 0.58, c.y - r * 0.58, r * 1.16, r * 1.16)
+			canvas.draw_rect(r_box, col, false, w)
+			canvas.draw_rect(Rect2(c.x - r * 0.28, c.y - r * 0.28, r * 0.56, r * 0.56), col)
+			for p in [-0.30, 0.30]:
+				canvas.draw_line(c + Vector2(r * p, -r * 0.58), c + Vector2(r * p, -r * 0.88), col, w * 0.8, aa)
+				canvas.draw_line(c + Vector2(r * p, r * 0.58), c + Vector2(r * p, r * 0.88), col, w * 0.8, aa)
+				canvas.draw_line(c + Vector2(-r * 0.58, r * p), c + Vector2(-r * 0.88, r * p), col, w * 0.8, aa)
+				canvas.draw_line(c + Vector2(r * 0.58, r * p), c + Vector2(r * 0.88, r * p), col, w * 0.8, aa)
+		"players":
+			for side in [-0.42, 0.42]:
+				var cx: float = c.x + r * side
+				canvas.draw_circle(Vector2(cx, c.y - r * 0.32), r * 0.28, col)
+				canvas.draw_arc(Vector2(cx, c.y + r * 0.58), r * 0.44, PI, TAU, 10, col, w * 1.1, aa)
+		"target":
+			canvas.draw_arc(c, r * 0.86, 0.0, TAU, 18, col, w, aa)
+			canvas.draw_arc(c, r * 0.48, 0.0, TAU, 14, col, w * 0.9, aa)
+			canvas.draw_circle(c, maxf(2.5, r * 0.20), col)
+		"heart":
+			canvas.draw_circle(c + Vector2(-r * 0.34, -r * 0.22), r * 0.40, col)
+			canvas.draw_circle(c + Vector2(r * 0.34, -r * 0.22), r * 0.40, col)
+			var tri := PackedVector2Array([
+				c + Vector2(-r * 0.72, -r * 0.06),
+				c + Vector2(r * 0.72, -r * 0.06),
+				c + Vector2(0.0, r * 0.82),
+			])
+			canvas.draw_colored_polygon(tri, col)
+		"power":
+			var pts := PackedVector2Array()
+			pts.resize(12)
+			for i in range(12):
+				var a: float = -PI * 0.5 + float(i) * (TAU / 12.0)
+				var rr: float = r * 0.95 if i % 2 == 0 else r * 0.44
+				pts[i] = c + Vector2(cos(a) * rr, sin(a) * rr)
+			canvas.draw_colored_polygon(pts, col)
+		"speed":
+			var bolt := PackedVector2Array([
+				c + Vector2(r * 0.22, -r * 0.92),
+				c + Vector2(-r * 0.56, r * 0.06),
+				c + Vector2(r * 0.04, r * 0.06),
+				c + Vector2(-r * 0.24, r * 0.92),
+				c + Vector2(r * 0.58, -r * 0.08),
+				c + Vector2(-r * 0.02, -r * 0.08),
+			])
+			canvas.draw_colored_polygon(bolt, col)
+		"ink":
+			var drop := PackedVector2Array([
+				c + Vector2(0.0, -r * 0.92),
+				c + Vector2(r * 0.64, r * 0.14),
+				c + Vector2(r * 0.42, r * 0.72),
+				c + Vector2(0.0, r * 0.88),
+				c + Vector2(-r * 0.42, r * 0.72),
+				c + Vector2(-r * 0.64, r * 0.14),
+			])
+			canvas.draw_colored_polygon(drop, col)
+		"shield":
+			var sh := PackedVector2Array([
+				c + Vector2(-r * 0.70, -r * 0.70),
+				c + Vector2(0.0, -r * 0.90),
+				c + Vector2(r * 0.70, -r * 0.70),
+				c + Vector2(r * 0.62, r * 0.18),
+				c + Vector2(0.0, r * 0.88),
+				c + Vector2(-r * 0.62, r * 0.18),
+			])
+			canvas.draw_colored_polygon(sh, col)
+		"combo":
+			for k in [-0.34, 0.30]:
+				var ox: float = r * k
+				var chev := PackedVector2Array([
+					c + Vector2(ox - r * 0.38, -r * 0.64),
+					c + Vector2(ox + r * 0.36, 0.0),
+					c + Vector2(ox - r * 0.38, r * 0.64),
+				])
+				canvas.draw_polyline(chev, col, w * 1.4, aa)
+		"heal":
+			var t_bar: float = r * 0.28
+			canvas.draw_rect(Rect2(c.x - t_bar, c.y - r * 0.78, t_bar * 2.0, r * 1.56), col)
+			canvas.draw_rect(Rect2(c.x - r * 0.78, c.y - t_bar, r * 1.56, t_bar * 2.0), col)
+		"reach":
+			canvas.draw_line(c + Vector2(-r * 0.78, 0.0), c + Vector2(r * 0.78, 0.0), col, w * 1.15, aa)
+			canvas.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.38, -r * 0.42), c + Vector2(-r * 0.84, 0.0), c + Vector2(-r * 0.38, r * 0.42)]), col, w * 1.1, aa)
+			canvas.draw_polyline(PackedVector2Array([c + Vector2(r * 0.38, -r * 0.42), c + Vector2(r * 0.84, 0.0), c + Vector2(r * 0.38, r * 0.42)]), col, w * 1.1, aa)
+		"star", _:
+			var st := PackedVector2Array()
+			st.resize(10)
+			for i in range(10):
+				var a: float = -PI * 0.5 + float(i) * (TAU / 10.0)
+				var rr: float = r * 0.94 if i % 2 == 0 else r * 0.42
+				st[i] = c + Vector2(cos(a) * rr, sin(a) * rr)
+			canvas.draw_colored_polygon(st, col)
 
 
 func make_ocean_panel_style(
