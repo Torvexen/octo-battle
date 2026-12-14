@@ -18,6 +18,20 @@ var boss_phase2_active: bool = false
 var _embers: Array[Dictionary] = []
 var _is_web: bool = false
 var paused: bool = false
+var wall_cracks_left: int = 0
+var wall_cracks_right: int = 0
+var interactive_state: Dictionary = {}
+var ink_veils: Array[Dictionary] = []
+
+
+func set_wall_cracks(left_dmg: int, right_dmg: int) -> void:
+	wall_cracks_left = left_dmg
+	wall_cracks_right = right_dmg
+
+
+func set_interactive_state(st: Dictionary, veils: Array[Dictionary]) -> void:
+	interactive_state = st
+	ink_veils = veils
 
 
 func set_boss_phase2(active: bool) -> void:
@@ -50,6 +64,10 @@ func setup(p_stage_id: int) -> void:
 	stage_id = p_stage_id
 	boss_phase2_active = false
 	_embers.clear()
+	wall_cracks_left = 0
+	wall_cracks_right = 0
+	interactive_state = {}
+	ink_veils = []
 	var bg_paths: Array[String] = [
 		"res://assets/bg_coral_reef.jpg",
 		"res://assets/bg_sunken_temple.jpg",
@@ -313,6 +331,11 @@ func _draw() -> void:
 		draw_line(base, mid, Color(k_col.r, k_col.g, k_col.b, 0.42), 11.0, aa)
 		draw_line(mid, top, Color(k_col.r, k_col.g, k_col.b, 0.36), 6.5, aa)
 
+	# 1e. Signature Interactive Stage Elements & Wall Crack Indicators
+	_draw_interactive_stage_elements(aa)
+	_draw_wall_cracks(aa)
+	_draw_ink_veil_backdrops(aa)
+
 	# 2. Ambient underwater volumetric bubbles rising across the stage (1 textured quad each!)
 	for em in _embers:
 		var ex: float = float(em["x"]) - px * 0.18 + sin(time * 2.5 + float(em["p"])) * 14.0
@@ -346,3 +369,147 @@ func _draw() -> void:
 			var p2 := center + Vector2(cos(a), sin(a)) * 820.0
 			var w: float = 7.0 if i % 2 == 0 else 3.5
 			draw_line(p1, p2, Color(super_flash_color.r, super_flash_color.g, super_flash_color.b, super_flash_alpha * 0.65), w, true)
+
+
+func _draw_wall_cracks(aa: bool) -> void:
+	for side_idx in range(2):
+		var dmg: int = wall_cracks_left if side_idx == 0 else wall_cracks_right
+		if dmg <= 0:
+			continue
+		var wx: float = (Fighter.LEFT_WALL - 14.0) if side_idx == 0 else (Fighter.RIGHT_WALL + 14.0)
+		var dir_in: float = 1.0 if side_idx == 0 else -1.0
+		var pulse: float = 0.68 + 0.32 * sin(time * 8.0)
+		var glow_col := Color(0.22, 0.92, 1.0, 0.48 * pulse)
+		var crack_col := Color(1.0, 0.85, 0.35, 0.92 * pulse)
+		var pts := PackedVector2Array([
+			Vector2(wx, 210.0),
+			Vector2(wx + dir_in * 24.0, 275.0),
+			Vector2(wx + dir_in * 6.0, 345.0),
+			Vector2(wx + dir_in * 28.0, 420.0),
+			Vector2(wx + dir_in * 10.0, 495.0),
+			Vector2(wx, 565.0),
+		])
+		draw_polyline(pts, glow_col, 9.0, aa)
+		draw_polyline(pts, crack_col, 3.2, aa)
+		for b_idx in [1, 3]:
+			var bp: Vector2 = pts[b_idx]
+			draw_line(bp, bp + Vector2(dir_in * 26.0, -28.0 if b_idx == 1 else 26.0), crack_col, 2.4, aa)
+
+
+func _draw_interactive_stage_elements(aa: bool) -> void:
+	if interactive_state.is_empty():
+		return
+	var st_type: String = str(interactive_state.get("type", ""))
+	if st_type == "vents":
+		for vent in interactive_state.get("items", []):
+			var vx: float = float(vent.get("x", 0.0))
+			var vst: String = str(vent.get("state", "idle"))
+			var mound := PackedVector2Array([
+				Vector2(vx - 34.0, Fighter.FLOOR_Y + 6.0),
+				Vector2(vx - 18.0, Fighter.FLOOR_Y - 14.0),
+				Vector2(vx + 18.0, Fighter.FLOOR_Y - 14.0),
+				Vector2(vx + 34.0, Fighter.FLOOR_Y + 6.0),
+			])
+			draw_colored_polygon(mound, Color("#0f4c5c"))
+			draw_polyline(mound, Color("#2dd4bf"), 2.2, aa)
+			if vst == "telegraph":
+				var tp: float = 0.55 + 0.45 * sin(time * 18.0)
+				draw_line(Vector2(vx - 22.0, Fighter.FLOOR_Y - 16.0), Vector2(vx + 22.0, Fighter.FLOOR_Y - 16.0), Color(0.35, 0.96, 1.0, tp), 4.0, aa)
+				for k in range(4):
+					var by: float = Fighter.FLOOR_Y - 26.0 - fmod(time * 95.0 + float(k) * 28.0, 95.0)
+					draw_circle(Vector2(vx + sin(time * 9.0 + float(k)) * 10.0, by), 5.0, Color(0.75, 0.98, 1.0, 0.72))
+			elif vst == "active":
+				var col_poly := PackedVector2Array([
+					Vector2(vx - 26.0, Fighter.FLOOR_Y - 10.0),
+					Vector2(vx - 36.0, Fighter.FLOOR_Y - 210.0),
+					Vector2(vx + 36.0, Fighter.FLOOR_Y - 210.0),
+					Vector2(vx + 26.0, Fighter.FLOOR_Y - 10.0),
+				])
+				draw_colored_polygon(col_poly, Color(0.22, 0.88, 1.0, 0.32))
+				draw_line(Vector2(vx, Fighter.FLOOR_Y - 12.0), Vector2(vx, Fighter.FLOOR_Y - 208.0), Color(0.85, 0.99, 1.0, 0.65), 10.0, aa)
+				for b_i in range(6):
+					var ry: float = Fighter.FLOOR_Y - 20.0 - fmod(time * 260.0 + float(b_i) * 34.0, 190.0)
+					var rx: float = vx + sin(float(b_i) * 2.1 + time * 12.0) * 18.0
+					draw_circle(Vector2(rx, ry), 7.5, Color(0.92, 0.99, 1.0, 0.75))
+	elif st_type == "pillars":
+		for pil in interactive_state.get("items", []):
+			var px_i: float = float(pil.get("x", 0.0))
+			var php: int = int(pil.get("hp", 0))
+			if php <= 0:
+				var stump := PackedVector2Array([
+					Vector2(px_i - 28.0, Fighter.FLOOR_Y + 4.0),
+					Vector2(px_i - 24.0, Fighter.FLOOR_Y - 24.0),
+					Vector2(px_i - 6.0, Fighter.FLOOR_Y - 32.0),
+					Vector2(px_i + 12.0, Fighter.FLOOR_Y - 20.0),
+					Vector2(px_i + 28.0, Fighter.FLOOR_Y + 4.0),
+				])
+				draw_colored_polygon(stump, Color("#1e3a4c"))
+				draw_polyline(stump, Color("#0f172a"), 2.2, aa)
+			else:
+				var col_r := Rect2(px_i - 22.0, Fighter.FLOOR_Y - 184.0, 44.0, 188.0)
+				draw_rect(col_r, Color("#244c63"))
+				draw_rect(Rect2(px_i - 28.0, Fighter.FLOOR_Y - 190.0, 56.0, 14.0), Color("#346985"))
+				draw_rect(Rect2(px_i - 28.0, Fighter.FLOOR_Y - 8.0, 56.0, 12.0), Color("#183647"))
+				draw_rect(col_r, Color("#0d2230"), false, 2.4)
+				draw_line(Vector2(px_i, Fighter.FLOOR_Y - 165.0), Vector2(px_i, Fighter.FLOOR_Y - 28.0), Color(0.20, 0.94, 0.86, 0.65), 3.0, aa)
+				if php == 1:
+					var crk := PackedVector2Array([
+						Vector2(px_i - 20.0, Fighter.FLOOR_Y - 135.0),
+						Vector2(px_i + 8.0, Fighter.FLOOR_Y - 102.0),
+						Vector2(px_i - 12.0, Fighter.FLOOR_Y - 68.0),
+						Vector2(px_i + 18.0, Fighter.FLOOR_Y - 38.0),
+					])
+					draw_polyline(crk, Color("#fbbf24"), 3.2, aa)
+	elif st_type == "current":
+		var cst: String = str(interactive_state.get("state", "idle"))
+		var cdir: float = float(interactive_state.get("dir", 1))
+		if cst == "telegraph" or cst == "active":
+			var is_act: bool = (cst == "active")
+			var a_c: float = (0.38 if is_act else (0.16 + 0.14 * sin(time * 10.0)))
+			var rib_col := Color(0.28, 0.88, 1.0, a_c) if is_act else Color(0.45, 0.82, 1.0, a_c)
+			var spd_c: float = 340.0 if is_act else 110.0
+			for row_i in range(4):
+				var ry: float = 250.0 + float(row_i) * 78.0
+				var travel: float = fmod(time * spd_c * cdir + float(row_i) * 260.0 + 2400.0, 1440.0) - 80.0
+				draw_line(Vector2(travel - cdir * 85.0, ry), Vector2(travel + cdir * 85.0, ry), rib_col, 4.5 if is_act else 2.5, aa)
+				var chev := PackedVector2Array([
+					Vector2(travel + cdir * 68.0, ry - 11.0),
+					Vector2(travel + cdir * 88.0, ry),
+					Vector2(travel + cdir * 68.0, ry + 11.0),
+				])
+				draw_polyline(chev, Color(0.85, 0.99, 1.0, a_c * 1.4), 3.0, aa)
+	elif st_type == "crystals":
+		for cry in interactive_state.get("items", []):
+			var cx: float = float(cry.get("x", 0.0))
+			var ready_c: bool = bool(cry.get("ready", true))
+			var hover_y: float = Fighter.FLOOR_Y - 76.0 + sin(time * 3.6 + cx * 0.01) * 8.0
+			var ped := PackedVector2Array([
+				Vector2(cx - 24.0, Fighter.FLOOR_Y + 4.0),
+				Vector2(cx - 14.0, Fighter.FLOOR_Y - 14.0),
+				Vector2(cx + 14.0, Fighter.FLOOR_Y - 14.0),
+				Vector2(cx + 24.0, Fighter.FLOOR_Y + 4.0),
+			])
+			draw_colored_polygon(ped, Color("#241242"))
+			draw_polyline(ped, Color("#7e22ce"), 2.0, aa)
+			if ready_c:
+				var gp: float = 0.65 + 0.35 * sin(time * 7.0)
+				draw_circle(Vector2(cx, hover_y), 32.0, Color(0.68, 0.32, 1.0, 0.22 * gp))
+				draw_arc(Vector2(cx, hover_y), 28.0, time * 2.5, time * 2.5 + PI * 1.3, 12 if _is_web else 18, Color("#fbbf24"), 2.4, aa)
+				GameState.draw_beveled_crystal(self, Vector2(cx, hover_y + 24.0), Vector2(cx, hover_y - 28.0), 15.0, Color("#c084fc"), Color("#581c87"), Color("#fde047"), 2.0, aa)
+			else:
+				var rec: float = clampf(float(cry.get("recharge", 0.0)) / 8.0, 0.0, 1.0)
+				draw_arc(Vector2(cx, hover_y), 18.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - rec), 12, Color("#64748b"), 2.2, aa)
+
+
+func _draw_ink_veil_backdrops(aa: bool) -> void:
+	for v in ink_veils:
+		var pos: Vector2 = Vector2(v.get("pos", Vector2.ZERO))
+		var rad: float = float(v.get("radius", 138.0))
+		var age: float = float(v.get("age", 0.0))
+		var dur: float = maxf(0.1, float(v.get("duration", 2.6)))
+		var fade: float = minf(1.0, age / 0.18) * (1.0 if age < dur - 0.35 else maxf(0.0, (dur - age) / 0.35))
+		var base_c: Color = v.get("ink_col", Color("#1b1336"))
+		var acc_c: Color = v.get("accent_col", Color("#2ec4b6"))
+		draw_circle(pos, rad * 0.96, Color(base_c.r, base_c.g, base_c.b, 0.42 * fade))
+		draw_circle(pos + Vector2(sin(time * 3.0) * 14.0, -14.0), rad * 0.64, Color(base_c.r, base_c.g, base_c.b, 0.52 * fade))
+		draw_arc(pos, rad * 0.88, time * 2.2, time * 2.2 + PI * 1.25, 16 if _is_web else 22, Color(acc_c.r, acc_c.g, acc_c.b, 0.48 * fade), 3.0, aa)

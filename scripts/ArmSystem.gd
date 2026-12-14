@@ -10,6 +10,8 @@ enum Role {
 	ATTACK,     # Actively winding up or whipping in an attack
 	GUARD,      # Curled in front of head/body as tentacle shield
 	GRAPPLE,    # Latched onto opponent with suction cups
+	ENTANGLED,  # Coiled/bound by enemy counter/clash
+	WALL_CLING, # Latched onto arena edge via suction cups
 }
 
 const ARM_COUNT: int = 8
@@ -45,6 +47,8 @@ var count_free: int = 4
 var count_atk: int = 0
 var count_grd: int = 0
 var count_grp: int = 0
+var count_entangled: int = 0
+var count_wall: int = 0
 var _is_web: bool = false
 
 # Precomputed indexed triangle-strip buffers (1 draw call per arm pass, zero triangulation failures)
@@ -172,7 +176,10 @@ func update_arms(
 	mantle_tilt: float = 0.0,
 	mantle_squash: Vector2 = Vector2.ONE,
 	is_dashing: bool = false,
-	dash_dir: int = 1
+	dash_dir: int = 1,
+	entangled_count: int = 0,
+	is_wall_clinging: bool = false,
+	wall_cling_side: int = 0
 ) -> void:
 	anim_time += dt
 	step_dust_events.clear()
@@ -204,7 +211,7 @@ func update_arms(
 	var atk_proj: String = str(attack_info.get("spawn_proj", ""))
 
 	var desired_ground: int = 0
-	if is_ko or is_dashing:
+	if is_ko or is_dashing or is_wall_clinging:
 		desired_ground = 0
 	elif not grounded:
 		desired_ground = 0
@@ -222,7 +229,7 @@ func update_arms(
 		desired_ground = mini(desired_ground, ARM_COUNT - combat_needed)
 
 	var desired_guard: int = 0
-	if is_guarding and combat_needed == 0 and not is_ko:
+	if is_guarding and combat_needed == 0 and not is_ko and not is_wall_clinging:
 		desired_guard = ARM_COUNT - desired_ground
 
 	for i in range(ARM_COUNT):
@@ -232,41 +239,60 @@ func update_arms(
 	var ground_order: Array[int] = [0, 6, 4, 2, 1, 5, 3, 7]
 	var combat_order: Array[int] = [7, 3, 6, 2, 5, 1, 4, 0]
 
-	var assigned_ground: int = 0
-	for idx in ground_order:
-		if assigned_ground >= desired_ground:
-			break
-		roles[idx] = Role.LOCOMOTION
-		assigned_ground += 1
+	if is_wall_clinging and not is_ko:
+		for idx in [0, 1, 4, 5]:
+			roles[idx] = Role.WALL_CLING
+	else:
+		var assigned_ground: int = 0
+		for idx in ground_order:
+			if assigned_ground >= desired_ground:
+				break
+			roles[idx] = Role.LOCOMOTION
+			assigned_ground += 1
 
-	var assigned_atk: int = 0
-	if atk_arms > 0:
-		for idx in combat_order:
-			if assigned_atk >= atk_arms:
+		var assigned_atk: int = 0
+		if atk_arms > 0:
+			for idx in combat_order:
+				if assigned_atk >= atk_arms:
+					break
+				roles[idx] = Role.ATTACK
+				assigned_atk += 1
+		elif grapple_arms > 0:
+			var assigned_grp: int = 0
+			for idx in combat_order:
+				if assigned_grp >= grapple_arms:
+					break
+				roles[idx] = Role.GRAPPLE
+				assigned_grp += 1
+		elif desired_guard > 0:
+			var assigned_grd: int = 0
+			for idx in combat_order:
+				if assigned_grd >= desired_guard:
+					break
+				if roles[idx] == Role.IDLE:
+					roles[idx] = Role.GUARD
+					assigned_grd += 1
+
+	if entangled_count > 0 and not is_ko:
+		var ent_left: int = clampi(entangled_count, 0, 2)
+		# Bind rear/secondary arms first during active attacks/clings, or front arms in idle
+		var ent_order: Array[int] = [6, 2, 5, 1, 4, 0]
+		if combat_needed > 0:
+			ent_order = [0, 4, 1, 5, 2, 6]
+		for idx in ent_order:
+			if ent_left <= 0:
 				break
-			roles[idx] = Role.ATTACK
-			assigned_atk += 1
-	elif grapple_arms > 0:
-		var assigned_grp: int = 0
-		for idx in combat_order:
-			if assigned_grp >= grapple_arms:
-				break
-			roles[idx] = Role.GRAPPLE
-			assigned_grp += 1
-	elif desired_guard > 0:
-		var assigned_grd: int = 0
-		for idx in combat_order:
-			if assigned_grd >= desired_guard:
-				break
-			if roles[idx] == Role.IDLE:
-				roles[idx] = Role.GUARD
-				assigned_grd += 1
+			if roles[idx] != Role.ATTACK and roles[idx] != Role.GRAPPLE:
+				roles[idx] = Role.ENTANGLED
+				ent_left -= 1
 
 	count_move = 0
 	count_free = 0
 	count_atk = 0
 	count_grd = 0
 	count_grp = 0
+	count_entangled = 0
+	count_wall = 0
 	for r in roles:
 		match r:
 			Role.LOCOMOTION: count_move += 1
@@ -274,6 +300,8 @@ func update_arms(
 			Role.ATTACK: count_atk += 1
 			Role.GUARD: count_grd += 1
 			Role.GRAPPLE: count_grp += 1
+			Role.ENTANGLED: count_entangled += 1
+			Role.WALL_CLING: count_wall += 1
 
 	# 2. Compute mantle-synced root points & target curves for all 8 arms
 	var mantle_center := Vector2(0.0, -58.0 * body_scale) + body_offset
@@ -296,6 +324,8 @@ func update_arms(
 	var idle_slot: int = 0
 	var guard_slot: int = 0
 	var grp_slot: int = 0
+	var wall_slot: int = 0
+	var ent_slot: int = 0
 
 	for i in range(ARM_COUNT):
 		var base_off: Vector2 = ATTACH_OFFSETS[i] * body_scale
@@ -335,6 +365,12 @@ func update_arms(
 		elif role == Role.GUARD:
 			target_pts = _curve_guard(root, guard_slot, maxi(count_grd, 1), f, body_scale)
 			guard_slot += 1
+		elif role == Role.WALL_CLING:
+			target_pts = _curve_wall_cling(root, wall_slot, maxi(count_wall, 1), wall_cling_side, body_scale)
+			wall_slot += 1
+		elif role == Role.ENTANGLED:
+			target_pts = _curve_entangled(root, ent_slot, f, body_scale)
+			ent_slot += 1
 		elif is_taunting:
 			target_pts = _curve_taunt(root, idle_slot, maxi(count_free, 1), f, body_scale)
 			idle_slot += 1
@@ -744,6 +780,25 @@ func _curve_guard(root: Vector2, slot: int, total: int, f: float, s: float) -> P
 	var p1 := root + Vector2(f * 26.0 * s, 10.0 * s)
 	var p2 := Vector2(shield_x + f * 14.0 * s, shield_y + 12.0 * s)
 	var tip := Vector2(shield_x - f * 6.0 * s, shield_y - 16.0 * s)
+	return _build_bezier(root, p1, p2, tip)
+
+
+func _curve_wall_cling(root: Vector2, slot: int, total: int, wall_side: int, s: float) -> PackedVector2Array:
+	var dir_w: float = float(wall_side) if wall_side != 0 else -1.0
+	var y_spread: float = lerpf(-52.0, 22.0, float(slot) / float(maxi(total - 1, 1))) * s
+	var wall_x: float = dir_w * 28.0 * s
+	var tip := Vector2(wall_x, root.y + y_spread)
+	var p1 := root + Vector2(dir_w * 10.0 * s, y_spread * 0.25 - 10.0 * s)
+	var p2 := Vector2(wall_x - dir_w * 12.0 * s, root.y + y_spread * 0.72)
+	return _build_bezier(root, p1, p2, tip)
+
+
+func _curve_entangled(root: Vector2, slot: int, f: float, s: float) -> PackedVector2Array:
+	var vib: float = sin(anim_time * 28.0 + float(slot) * 2.1) * 4.5 * s
+	var coil_c: Vector2 = Vector2(f * (18.0 + float(slot) * 8.0) * s, root.y + 8.0 * s + vib)
+	var p1 := root + Vector2(f * 22.0 * s, 16.0 * s)
+	var p2 := coil_c + Vector2(-f * 18.0 * s, -14.0 * s)
+	var tip := coil_c + Vector2(f * 10.0 * s, 10.0 * s)
 	return _build_bezier(root, p1, p2, tip)
 
 
@@ -1222,6 +1277,10 @@ func draw_arm_layer(
 			arm_col = base_col.lightened(0.14)
 		elif role == Role.GRAPPLE:
 			arm_col = base_col.lerp(accent_col, 0.25)
+		elif role == Role.ENTANGLED:
+			arm_col = base_col.lerp(Color("#a855f7"), 0.42)
+		elif role == Role.WALL_CLING:
+			arm_col = base_col.lerp(accent_col, 0.16)
 
 		# 1. Convex capsule-chain inner depth separation, base fill, cel shadow, and wet rim highlight
 		var thick: float = body_scale * arm_thickness * depth_thick
@@ -1373,6 +1432,15 @@ func draw_arm_vfx_overlay(
 			var tip_pt: Vector2 = pts[POINTS_PER_ARM - 1]
 			canvas.draw_circle(tip_pt, 8.5 * body_scale, Color(1.0, 0.84, 0.2, 0.35))
 			canvas.draw_arc(tip_pt, 7.5 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(1.0, 0.9, 0.35, 0.85), 2.2, aa)
+		elif role == Role.WALL_CLING:
+			var w_pt: Vector2 = pts[POINTS_PER_ARM - 1]
+			canvas.draw_circle(w_pt, 8.5 * body_scale, Color(0.18, 0.88, 1.0, 0.42))
+			canvas.draw_arc(w_pt, 8.0 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color("#fde047"), 2.3, aa)
+		elif role == Role.ENTANGLED:
+			var e_mid: Vector2 = pts[int(POINTS_PER_ARM * 0.65)]
+			var e_p: float = 0.68 + 0.32 * sin(anim_time * 18.0 + float(i))
+			canvas.draw_arc(e_mid, 11.5 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(0.75, 0.38, 1.0, 0.85 * e_p), 2.6, aa)
+			canvas.draw_arc(e_mid, 7.2 * body_scale, anim_time * 6.0, anim_time * 6.0 + PI * 1.4, 8 if _is_web else 12, Color("#38bdf8"), 2.0, aa)
 		elif role == Role.GUARD:
 			var g_pt: Vector2 = pts[POINTS_PER_ARM - 3]
 			canvas.draw_arc(g_pt, 11.0 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(0.35, 0.96, 1.0, 0.55), 2.4, aa)

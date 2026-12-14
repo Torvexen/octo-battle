@@ -34,6 +34,12 @@ var clash_cooldown: float = 0.0
 var dramatic_zoom: float = 0.0
 var frame_parity: int = 0
 var paused: bool = false
+var active_stage_id: int = GameState.StageId.CORAL_REEF
+var wall_integrity: Array[int] = [2, 2]
+var wall_hit_cd: Array[float] = [0.0, 0.0]
+var stage_props: Dictionary = {}
+var ink_veils: Array[Dictionary] = []
+var rounds_to_win: int = 2
 
 # Training Mode state
 var is_training: bool = false
@@ -96,6 +102,7 @@ func _ready() -> void:
 		f.wall_bounced.connect(_on_wall_bounced)
 		f.burst_triggered.connect(_on_burst_triggered)
 		f.floor_decal_requested.connect(_on_floor_decal)
+		f.ink_veil_requested.connect(_on_ink_veil_requested)
 	p2.boss_phase2_triggered.connect(_on_boss_phase2_triggered)
 
 	_start_new_match()
@@ -125,6 +132,9 @@ func _start_new_match() -> void:
 		active_stage = int(arc_node.get("stage_id", GameState.arcade_stage % 3))
 		stage_mod = str(arc_node.get("modifier", ""))
 		arc_bgm = str(arc_node.get("bgm", "stage_%d" % clampi(active_stage, 0, 2)))
+	active_stage_id = active_stage
+	rounds_to_win = GameState.get_effective_rounds_to_win()
+	hud.rounds_to_win = rounds_to_win
 	stage.setup(active_stage)
 	stage.paused = false
 	vfx.paused = false
@@ -232,6 +242,7 @@ func _cycle_trial() -> void:
 
 func _start_round(is_first: bool) -> void:
 	_clear_projectiles()
+	_reset_stage_mechanics()
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_music_climax(false)
 	stage.set_boss_phase2(false)
@@ -312,7 +323,7 @@ func _on_resume() -> void:
 
 func _on_rematch() -> void:
 	SfxPlayer.play("ui_confirm", 0.04, -6.0)
-	if is_arcade and phase == Phase.MATCH_OVER and p2_wins >= 2:
+	if is_arcade and phase == Phase.MATCH_OVER and p2_wins >= rounds_to_win:
 		if GameState.arcade_continues > 0:
 			GameState.arcade_continues -= 1
 			GameState.arcade_continues_used += 1
@@ -375,7 +386,7 @@ func _process(raw_dt: float) -> void:
 			hud.round_timer = round_clock
 
 			var music_intensity: float = 0.0
-			if not is_training and (p1.rage_active or p2.rage_active or (p1_wins == 1 and p2_wins == 1) or round_clock <= 20.0):
+			if not is_training and (p1.rage_active or p2.rage_active or (p1_wins == rounds_to_win - 1 and p2_wins == rounds_to_win - 1) or round_clock <= 20.0):
 				music_intensity = 1.0
 			else:
 				if maxi(p1.combo_hits, p2.combo_hits) >= 3:
@@ -394,10 +405,11 @@ func _process(raw_dt: float) -> void:
 			if is_training:
 				inp2 = _sample_dummy_input(dt)
 			elif ai_ctrl != null:
-				inp2 = ai_ctrl.compute_input(dt, p2, p1, projectiles)
+				inp2 = ai_ctrl.compute_input(dt, p2, p1, projectiles, stage_props)
 			else:
 				inp2 = _sample_human_input(1)
 			inp2["proj_threat"] = _has_incoming_projectile(p2)
+			_step_stage_mechanics(dt)
 			p1.step_fighter(dt, inp1, p2, true)
 			p2.step_fighter(dt, inp2, p1, true)
 			GameState.consume_touch_just_pressed()
@@ -423,7 +435,7 @@ func _process(raw_dt: float) -> void:
 			p2.step_fighter(dt, {}, p1, false)
 			_step_projectiles(dt)
 			if phase_timer <= 0.0:
-				if p1_wins >= 2 or p2_wins >= 2:
+				if p1_wins >= rounds_to_win or p2_wins >= rounds_to_win:
 					phase = Phase.MATCH_OVER
 					_present_match_over()
 				else:
@@ -562,7 +574,7 @@ func _present_match_over() -> void:
 	SfxPlayer.set_combat_intensity(0.0)
 	SfxPlayer.play_bgm("victory")
 	var k_name: String = "name_he" if GameState.language == "he" else "name_en"
-	var p1_won: bool = (p1_wins >= 2)
+	var p1_won: bool = (p1_wins >= rounds_to_win)
 	var champ: String = str(p1.data[k_name]) if p1_won else str(p2.data[k_name])
 	GameState.record_combo(maxi(p1.stat_max_combo, p2.stat_max_combo if not is_arcade else 0))
 
@@ -698,6 +710,8 @@ func _check_tentacle_clash() -> void:
 	var hb2: Rect2 = p2.get_active_hitbox_world()
 	if hb1.size.x > 0.0 and hb2.size.x > 0.0 and hb1.intersects(hb2):
 		clash_cooldown = 0.35
+		var p1_prio: int = (10 if bool(p1.current_move.get("heavy", false)) else 0) + int(p1.current_move.get("arms_used", 2))
+		var p2_prio: int = (10 if bool(p2.current_move.get("heavy", false)) else 0) + int(p2.current_move.get("arms_used", 2))
 		p1.multi_hits_left = 0
 		p2.multi_hits_left = 0
 		p1.cancel_window = true
@@ -705,6 +719,13 @@ func _check_tentacle_clash() -> void:
 		var dir_x: float = 1.0 if p2.position.x >= p1.position.x else -1.0
 		p1.velocity.x = -dir_x * 260.0
 		p2.velocity.x = dir_x * 260.0
+		if p1_prio > p2_prio:
+			p2.apply_entangle(2.5, 2)
+		elif p2_prio > p1_prio:
+			p1.apply_entangle(2.5, 2)
+		else:
+			p1.apply_entangle(1.4, 1)
+			p2.apply_entangle(1.4, 1)
 		var mid: Vector2 = p1.get_strike_visual_point().lerp(p2.get_strike_visual_point(), 0.5)
 		vfx.spawn("super_ring", mid, Color("#ffd166"))
 		vfx.spawn("hit_heavy", mid, Color("#38bdf8"))
@@ -746,6 +767,27 @@ func _on_wall_bounced(fighter: Fighter) -> void:
 	SfxPlayer.rumble(fighter.player_idx, 0.4, 0.7, 0.16)
 	hitstop_timer = 0.055
 	shake_mag = 11.0
+	var wall_idx: int = 0 if fighter.position.x < 640.0 else 1
+	var atk: Fighter = p2 if fighter == p1 else p1
+	_apply_wall_impact(fighter, atk, wall_idx)
+
+
+func _on_ink_veil_requested(fighter: Fighter) -> void:
+	fighter.in_ink_veil = true
+	var is_mirage: bool = (str(fighter.data.get("codename", "")) == "mirage")
+	ink_veils.append({
+		"owner_idx": fighter.player_idx,
+		"pos": Vector2(fighter.position.x, Fighter.FLOOR_Y - 72.0),
+		"radius": 138.0,
+		"age": 0.0,
+		"duration": 3.4 if is_mirage else 2.6,
+		"ink_col": fighter.data["colors"]["ink"],
+		"accent_col": fighter.data["colors"]["accent"],
+	})
+	if ink_veils.size() > 3:
+		ink_veils.remove_at(0)
+	vfx.set_ink_veils(ink_veils)
+	stage.set_interactive_state(stage_props, ink_veils)
 
 
 func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_world: Rect2) -> void:
@@ -757,6 +799,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			if def_hb.size.x > 0.0 and hitbox_world.intersects(def_hb):
 				_check_tentacle_clash()
 				return
+
+	_check_stage_props_hit_by_rect(hitbox_world, attacker, defender, bool(move_data.get("heavy", false)) or bool(move_data.get("is_super", false)) or bool(move_data.get("is_special", false)))
 
 	if not hitbox_world.intersects(defender.get_hurtbox_world()):
 		return
@@ -796,6 +840,7 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		attacker.multi_hits_left = 0
 		attacker.cancel_window = false
 		attacker.velocity.x = -kb_dir * 180.0
+		attacker.apply_entangle(3.0, 2)
 		hitstop_timer = 0.09
 		shake_mag = 7.0
 		dramatic_zoom = 0.08
@@ -808,6 +853,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 	var near_right_wall: bool = defender.position.x >= Fighter.RIGHT_WALL - 26.0 and kb_dir > 0.0
 	if (near_left_wall or near_right_wall) and outcome in ["hit", "blocked"] and not bool(move_data.get("pull_in", false)):
 		attacker.velocity.x = -kb_dir * clampf(absf(kb_vec.x) * 0.65, 110.0, 260.0)
+	if (near_left_wall or near_right_wall) and outcome in ["hit", "ko"] and (bool(move_data.get("heavy", false)) or bool(move_data.get("is_super", false)) or bool(move_data.get("knockdown", false))):
+		_apply_wall_impact(defender, attacker, 0 if near_left_wall else 1)
 
 	# Sync hit spark directly with striking tentacle tip!
 	var tip_pt: Vector2 = attacker.get_strike_visual_point()
@@ -903,6 +950,7 @@ func _step_projectiles(dt: float) -> void:
 
 		var target: Fighter = p2 if proj.owner_idx == 0 else p1
 		var owner_f: Fighter = p1 if proj.owner_idx == 0 else p2
+		_check_stage_props_hit_by_rect(p_rect, owner_f, target, true)
 		if proj.can_hit():
 			var hb: Rect2 = target.get_hurtbox_world()
 			if p_rect.intersects(hb):
@@ -1031,3 +1079,291 @@ func _update_camera(dt: float) -> void:
 	cam.offset = shake_off
 	cam.zoom = Vector2(z, z)
 	stage.set_camera_x(cam.position.x)
+
+
+func _reset_stage_mechanics() -> void:
+	wall_integrity = [2, 2]
+	wall_hit_cd = [0.0, 0.0]
+	ink_veils.clear()
+	match active_stage_id:
+		GameState.StageId.CORAL_REEF:
+			stage_props = {
+				"type": "vents",
+				"items": [
+					{"x": 340.0, "state": "idle", "timer": 2.4},
+					{"x": 940.0, "state": "idle", "timer": 5.6},
+				],
+			}
+		GameState.StageId.SUNKEN_TEMPLE:
+			stage_props = {
+				"type": "pillars",
+				"items": [
+					{"x": 260.0, "hp": 2, "hit_cd": 0.0},
+					{"x": 1020.0, "hp": 2, "hit_cd": 0.0},
+				],
+			}
+		GameState.StageId.ABYSSAL_TRENCH:
+			stage_props = {
+				"type": "current",
+				"state": "idle",
+				"timer": 4.8,
+				"dir": 1,
+			}
+		GameState.StageId.KRAKEN_THRONE:
+			stage_props = {
+				"type": "crystals",
+				"items": [
+					{"x": 300.0, "ready": true, "recharge": 0.0, "hit_cd": 0.0},
+					{"x": 980.0, "ready": true, "recharge": 0.0, "hit_cd": 0.0},
+				],
+			}
+	if stage != null:
+		stage.set_wall_cracks(0, 0)
+		stage.set_interactive_state(stage_props, ink_veils)
+	if vfx != null:
+		vfx.set_ink_veils(ink_veils)
+
+
+func _step_stage_mechanics(dt: float) -> void:
+	wall_hit_cd[0] = maxf(0.0, wall_hit_cd[0] - dt)
+	wall_hit_cd[1] = maxf(0.0, wall_hit_cd[1] - dt)
+
+	# 1. Step active Ink Veils and update fighter cloak states
+	p1.in_ink_veil = false
+	p1.in_enemy_veil = false
+	p2.in_ink_veil = false
+	p2.in_enemy_veil = false
+	var v_i: int = ink_veils.size() - 1
+	while v_i >= 0:
+		var veil: Dictionary = ink_veils[v_i]
+		veil["age"] = float(veil["age"]) + dt
+		if float(veil["age"]) >= float(veil["duration"]):
+			ink_veils.remove_at(v_i)
+		else:
+			var vpos := Vector2(veil["pos"])
+			var vrad: float = float(veil["radius"])
+			var own_i: int = int(veil["owner_idx"])
+			for f in [p1, p2]:
+				if f.state != Fighter.State.KO and absf(f.position.x - vpos.x) <= vrad and absf((f.position.y - 50.0) - vpos.y) <= vrad:
+					if f.player_idx == own_i:
+						f.in_ink_veil = true
+					else:
+						f.in_enemy_veil = true
+		v_i -= 1
+
+	# 2. Step signature interactive stage element
+	var st_type: String = str(stage_props.get("type", ""))
+	if st_type == "vents":
+		for vent in stage_props.get("items", []):
+			vent["timer"] = float(vent["timer"]) - dt
+			var vst: String = str(vent["state"])
+			if float(vent["timer"]) <= 0.0:
+				if vst == "idle":
+					vent["state"] = "telegraph"
+					vent["timer"] = 1.25
+				elif vst == "telegraph":
+					vent["state"] = "active"
+					vent["timer"] = 1.15
+					SfxPlayer.play("bubble", 0.08, -6.0, 0.92)
+				else:
+					vent["state"] = "idle"
+					vent["timer"] = 4.6
+			if str(vent["state"]) == "active":
+				var vx: float = float(vent["x"])
+				for f in [p1, p2]:
+					if f.state != Fighter.State.KO and f.state != Fighter.State.GRAPPLED and f.state != Fighter.State.GRAPPLE_HOLD and f.vent_cooldown <= 0.0:
+						if absf(f.position.x - vx) < 42.0 and f.position.y > Fighter.FLOOR_Y - 175.0:
+							f.velocity.y = -670.0
+							f.grounded = false
+							f.vent_cooldown = 0.65
+							if f.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN]:
+								f.state_timer = maxf(f.state_timer, 0.45)
+							elif f.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
+								f.state = Fighter.State.AIRBORNE
+							SfxPlayer.play("bubble", 0.06, -5.0, 1.30)
+							vfx.spawn("hit_water", Vector2(vx, Fighter.FLOOR_Y - 26.0), Color("#38bdf8"))
+							vfx.spawn("callout", Vector2(vx, f.position.y - 120.0), Color("#38bdf8"), GameState.t("vent_lift_call"))
+	elif st_type == "pillars":
+		var items: Array = stage_props.get("items", [])
+		for p_i in range(items.size()):
+			var pil: Dictionary = items[p_i]
+			pil["hit_cd"] = maxf(0.0, float(pil["hit_cd"]) - dt)
+			if int(pil["hp"]) > 0 and float(pil["hit_cd"]) <= 0.0:
+				var px_i: float = float(pil["x"])
+				for f in [p1, p2]:
+					if f.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and absf(f.velocity.x) > 140.0 and absf(f.position.x - px_i) < 38.0:
+						var opp_f: Fighter = p2 if f == p1 else p1
+						_damage_temple_pillar(p_i, 2, opp_f, f)
+						break
+	elif st_type == "current":
+		stage_props["timer"] = float(stage_props["timer"]) - dt
+		var cst: String = str(stage_props["state"])
+		if float(stage_props["timer"]) <= 0.0:
+			if cst == "idle":
+				stage_props["state"] = "telegraph"
+				stage_props["timer"] = 1.6
+			elif cst == "telegraph":
+				stage_props["state"] = "active"
+				stage_props["timer"] = 3.2
+				SfxPlayer.play("jet_dash", 0.08, -7.0, 0.78)
+				vfx.spawn("callout", Vector2(640.0, 235.0), Color("#38bdf8"), GameState.t("current_surge_call"))
+			else:
+				stage_props["state"] = "idle"
+				stage_props["timer"] = 5.8
+				stage_props["dir"] = -int(stage_props.get("dir", 1))
+		if str(stage_props["state"]) == "active":
+			var cdir: float = float(stage_props.get("dir", 1))
+			for f in [p1, p2]:
+				if f.state != Fighter.State.KO and not (f.state in [Fighter.State.WALL_CLING, Fighter.State.GRAPPLED, Fighter.State.GRAPPLE_HOLD]):
+					var anchor_resist: float = 0.40 if f.state == Fighter.State.CROUCH_ANCHOR else 1.0
+					f.position.x = clampf(f.position.x + cdir * 95.0 * anchor_resist * dt, Fighter.LEFT_WALL, Fighter.RIGHT_WALL)
+			for pr in projectiles:
+				if is_instance_valid(pr) and pr.alive and absf(pr.velocity.x) > 10.0:
+					pr.velocity.x = clampf(pr.velocity.x + cdir * 140.0 * dt, -920.0, 920.0)
+	elif st_type == "crystals":
+		var citems: Array = stage_props.get("items", [])
+		for c_i in range(citems.size()):
+			var cry: Dictionary = citems[c_i]
+			cry["hit_cd"] = maxf(0.0, float(cry["hit_cd"]) - dt)
+			if not bool(cry["ready"]):
+				cry["recharge"] = float(cry["recharge"]) - dt
+				if float(cry["recharge"]) <= 0.0:
+					cry["recharge"] = 0.0
+					cry["ready"] = true
+			elif float(cry["hit_cd"]) <= 0.0:
+				var cx: float = float(cry["x"])
+				for f in [p1, p2]:
+					if f.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and absf(f.velocity.x) > 140.0 and absf(f.position.x - cx) < 42.0:
+						var opp_f: Fighter = p2 if f == p1 else p1
+						_detonate_throne_crystal(c_i, opp_f, f)
+						break
+
+	vfx.set_ink_veils(ink_veils)
+	stage.set_interactive_state(stage_props, ink_veils)
+
+
+func _check_stage_props_hit_by_rect(rect: Rect2, attacker: Fighter, defender: Fighter, can_trigger: bool) -> void:
+	if not can_trigger or stage_props.is_empty():
+		return
+	var st_type: String = str(stage_props.get("type", ""))
+	if st_type == "pillars":
+		var items: Array = stage_props.get("items", [])
+		for i in range(items.size()):
+			var pil: Dictionary = items[i]
+			if int(pil["hp"]) > 0 and float(pil["hit_cd"]) <= 0.0:
+				var px_i: float = float(pil["x"])
+				var p_box := Rect2(px_i - 26.0, Fighter.FLOOR_Y - 190.0, 52.0, 190.0)
+				if rect.intersects(p_box):
+					_damage_temple_pillar(i, 1, attacker, defender)
+	elif st_type == "crystals":
+		var items: Array = stage_props.get("items", [])
+		for i in range(items.size()):
+			var cry: Dictionary = items[i]
+			if bool(cry["ready"]) and float(cry["hit_cd"]) <= 0.0:
+				var cx: float = float(cry["x"])
+				var c_box := Rect2(cx - 32.0, Fighter.FLOOR_Y - 120.0, 64.0, 88.0)
+				if rect.intersects(c_box):
+					_detonate_throne_crystal(i, attacker, defender)
+
+
+func _damage_temple_pillar(idx: int, dmg_hits: int, attacker: Fighter, victim: Fighter) -> void:
+	var items: Array = stage_props.get("items", [])
+	if idx < 0 or idx >= items.size():
+		return
+	var pil: Dictionary = items[idx]
+	if int(pil["hp"]) <= 0:
+		return
+	pil["hp"] = maxi(0, int(pil["hp"]) - dmg_hits)
+	pil["hit_cd"] = 0.35
+	var px_i: float = float(pil["x"])
+	vfx.spawn("hit_earth", Vector2(px_i, Fighter.FLOOR_Y - 82.0), Color("#2dd4bf"))
+	SfxPlayer.play("wall_bounce", 0.06, -3.0, 1.05 if int(pil["hp"]) > 0 else 0.78)
+	shake_mag = maxf(shake_mag, 8.0 if int(pil["hp"]) > 0 else 15.0)
+	if int(pil["hp"]) == 0:
+		stage.add_floor_decal(px_i, "crack", Color("#2dd4bf"))
+		vfx.spawn("super_ring", Vector2(px_i, Fighter.FLOOR_Y - 72.0), Color("#fbbf24"))
+		vfx.spawn("callout", Vector2(px_i, Fighter.FLOOR_Y - 158.0), Color("#fbbf24"), GameState.t("pillar_break_call"))
+		if victim != null and victim.state != Fighter.State.KO and absf(victim.position.x - px_i) <= 135.0:
+			var kb_d: float = 1.0 if victim.position.x >= px_i else -1.0
+			victim.receive_hit(55.0, kb_d, Vector2(260.0, -290.0), 0.42, 0.20, true, false, false, false, false, true, attacker)
+
+
+func _detonate_throne_crystal(idx: int, attacker: Fighter, victim: Fighter) -> void:
+	var items: Array = stage_props.get("items", [])
+	if idx < 0 or idx >= items.size():
+		return
+	var cry: Dictionary = items[idx]
+	if not bool(cry["ready"]):
+		return
+	cry["ready"] = false
+	cry["recharge"] = 8.0
+	cry["hit_cd"] = 0.40
+	var cx: float = float(cry["x"])
+	vfx.spawn("ink_burst", Vector2(cx, Fighter.FLOOR_Y - 76.0), Color("#a855f7"))
+	vfx.spawn("super_ring", Vector2(cx, Fighter.FLOOR_Y - 76.0), Color("#fbbf24"))
+	vfx.spawn("callout", Vector2(cx, Fighter.FLOOR_Y - 154.0), Color("#c084fc"), GameState.t("crystal_burst_call"))
+	SfxPlayer.play("ink_splat", 0.04, -2.0, 0.90)
+	shake_mag = maxf(shake_mag, 13.0)
+	if victim != null and victim.state != Fighter.State.KO and absf(victim.position.x - cx) <= 145.0:
+		var kb_d: float = 1.0 if victim.position.x >= cx else -1.0
+		victim.receive_hit(60.0, kb_d, Vector2(280.0, -260.0), 0.40, 0.20, true, false, false, false, true, false, attacker)
+
+
+func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> void:
+	if victim == null or phase != Phase.FIGHTING:
+		return
+	if wall_hit_cd[wall_idx] > 0.0:
+		return
+	wall_hit_cd[wall_idx] = 0.50
+	wall_integrity[wall_idx] = maxi(0, wall_integrity[wall_idx] - 1)
+	var wall_x: float = Fighter.LEFT_WALL if wall_idx == 0 else Fighter.RIGHT_WALL
+	if wall_integrity[wall_idx] == 1:
+		stage.set_wall_cracks(2 - wall_integrity[0], 2 - wall_integrity[1])
+		SfxPlayer.play("wall_bounce", 0.04, -2.0, 0.85)
+		vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 60.0), Color("#ffd166"))
+		vfx.spawn("callout", Vector2(wall_x + (90.0 if wall_idx == 0 else -90.0), 290.0), Color("#ffd166"), GameState.t("wall_crack_call"))
+		return
+
+	# WALL BREAK! Stage transition + Momentum buff + center reset
+	if attacker != null:
+		attacker.grant_wall_break_momentum(8.0)
+	var away_dir: float = 1.0 if wall_idx == 0 else -1.0
+	victim.receive_hit(65.0, away_dir, Vector2(360.0, -280.0), 0.45, 0.20, true, false, false, false, false, true, attacker)
+	hitstop_timer = 0.22
+	slowmo_timer = 0.55
+	shake_mag = 22.0
+	dramatic_zoom = 0.20
+	SfxPlayer.play("clash", 0.03, -1.0, 0.72)
+	SfxPlayer.rumble(0, 0.8, 1.0, 0.30)
+	SfxPlayer.rumble(1, 0.8, 1.0, 0.30)
+	vfx.spawn("super_ring", victim.position + Vector2(0.0, -60.0), Color("#ffd166"))
+	vfx.spawn("hit_earth", victim.position + Vector2(0.0, -60.0), Color("#38bdf8"))
+	hud.show_banner(GameState.t("wall_break_call"), GameState.t("momentum_tag") + "!", Color("#ffd166"), 1.35, false)
+
+	if not is_boss_fight:
+		active_stage_id = 0 if active_stage_id >= GameState.StageId.KRAKEN_THRONE else ((active_stage_id + 1) % 3)
+		stage.setup(active_stage_id)
+		stage.trigger_super_flash(Color("#38bdf8"))
+		p1.active_stage_id = active_stage_id
+		p2.active_stage_id = active_stage_id
+		p1._update_body_shader_uniforms()
+		p2._update_body_shader_uniforms()
+		SfxPlayer.play_bgm("stage_%d" % active_stage_id)
+	else:
+		stage.trigger_super_flash(Color("#a855f7"))
+
+	_clear_projectiles()
+	_reset_stage_mechanics()
+	if attacker != null and attacker.state != Fighter.State.KO:
+		attacker.position = Vector2(640.0 - away_dir * 140.0, Fighter.FLOOR_Y)
+		attacker.grounded = true
+		attacker.velocity = Vector2.ZERO
+		attacker.facing = int(away_dir)
+		attacker.current_move = {}
+		attacker.state = Fighter.State.IDLE
+	if victim.state != Fighter.State.KO:
+		victim.position = Vector2(640.0 + away_dir * 165.0, Fighter.FLOOR_Y - 90.0)
+		victim.grounded = false
+		victim.velocity = Vector2(away_dir * 260.0, -320.0)
+		victim.facing = int(-away_dir)
+		victim.wall_bounce_used = false

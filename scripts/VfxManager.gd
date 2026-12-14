@@ -10,6 +10,7 @@ var rings: Array[Dictionary] = []
 var starbursts: Array[Dictionary] = []
 var crescents: Array[Dictionary] = []
 var callouts: Array[Dictionary] = []
+var ink_veils: Array[Dictionary] = []
 var _was_non_empty: bool = false
 var _is_web: bool = false
 var paused: bool = false
@@ -18,6 +19,13 @@ var _shard_poly: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.
 
 func _ready() -> void:
 	_is_web = OS.has_feature("web")
+
+
+func set_ink_veils(veils: Array[Dictionary]) -> void:
+	ink_veils = veils
+	if not ink_veils.is_empty():
+		_was_non_empty = true
+		queue_redraw()
 
 
 func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
@@ -336,7 +344,7 @@ func _process(dt: float) -> void:
 			callouts.remove_at(c_idx)
 		c_idx -= 1
 
-	var has_any: bool = not (particles.is_empty() and rings.is_empty() and starbursts.is_empty() and crescents.is_empty() and callouts.is_empty())
+	var has_any: bool = not (particles.is_empty() and rings.is_empty() and starbursts.is_empty() and crescents.is_empty() and callouts.is_empty() and ink_veils.is_empty())
 	if has_any or _was_non_empty:
 		queue_redraw()
 		_was_non_empty = has_any
@@ -347,6 +355,20 @@ func _draw() -> void:
 	var ring_segs: int = 18 if _is_web else 28
 	var arc_segs: int = 10 if _is_web else 16
 	var arc_inner_segs: int = 8 if _is_web else 14
+
+	# 0. Foreground Swirling Ink Veil Mist Shroud
+	for v in ink_veils:
+		var vpos: Vector2 = Vector2(v.get("pos", Vector2.ZERO))
+		var vrad: float = float(v.get("radius", 138.0))
+		var vage: float = float(v.get("age", 0.0))
+		var vdur: float = maxf(0.1, float(v.get("duration", 2.6)))
+		var vfade: float = minf(1.0, vage / 0.16) * (1.0 if vage < vdur - 0.32 else maxf(0.0, (vdur - vage) / 0.32))
+		var b_col: Color = v.get("ink_col", Color("#1b1336"))
+		var a_col: Color = v.get("accent_col", Color("#2ec4b6"))
+		var sw: float = sin(vage * 5.2) * 14.0
+		draw_circle(vpos + Vector2(sw, -12.0), vrad * 0.56, Color(b_col.r, b_col.g, b_col.b, 0.30 * vfade))
+		draw_circle(vpos + Vector2(-sw * 0.8, 18.0), vrad * 0.44, Color(b_col.r, b_col.g, b_col.b, 0.26 * vfade))
+		draw_arc(vpos, vrad * 0.94, -vage * 2.8, -vage * 2.8 + PI * 1.15, arc_segs, Color(a_col.r, a_col.g, a_col.b, 0.45 * vfade), 3.2, aa)
 
 	# 1. Spiky Anime Impact Starbursts!
 	for sb in starbursts:

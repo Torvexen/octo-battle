@@ -9,6 +9,7 @@ enum DummyMode { STAND, GUARD, JUMP }
 enum AIDifficulty { EASY, MEDIUM, HARD }
 enum StageId { CORAL_REEF, SUNKEN_TEMPLE, ABYSSAL_TRENCH, KRAKEN_THRONE }
 enum TouchMode { AUTO, ON, OFF }
+enum MatchLength { QUICK, STANDARD, LONG }
 
 const SAVE_PATH: String = "user://octo_save.cfg"
 
@@ -23,6 +24,8 @@ var stage_id: int = StageId.CORAL_REEF
 var language: String = "en" # "he" or "en"
 var sound_enabled: bool = true
 var music_enabled: bool = true
+var match_length: int = MatchLength.STANDARD
+var rounds_to_win: int = 2
 
 # Full 8-Stage Single-Path Arcade Campaign State
 var arcade_stage: int = 0 # 0..7 depths
@@ -260,6 +263,23 @@ const STRINGS: Dictionary = {
 		"t_super": "סופר",
 		"t_dash": "סילון",
 		"t_burst": "חילוץ",
+		"match_length_label": "אורך קרב:",
+		"pace_quick": "מהיר",
+		"pace_standard": "רגיל",
+		"pace_long": "ארוך",
+		"rounds_bo3": "סיבובים: הטוב מ-3",
+		"rounds_bo5": "סיבובים: הטוב מ-5",
+		"wall_cling_call": "הצמדות קיר!",
+		"entangled_call": "זרועות סבוכות!",
+		"ink_veil_call": "מסך דיו!",
+		"wall_crack_call": "קיר סדוק!",
+		"wall_break_call": "שבירת קיר!",
+		"momentum_tag": "מומנטום",
+		"arms_locked": "סבוכות",
+		"vent_lift_call": "סילון בועות!",
+		"pillar_break_call": "ניפוץ עמוד!",
+		"current_surge_call": "זרם מעמקים!",
+		"crystal_burst_call": "פיצוץ קריסטל!",
 		"close": "הבנתי, בואו נשחק!"
 	},
 	"en": {
@@ -449,6 +469,23 @@ const STRINGS: Dictionary = {
 		"t_super": "SUPER",
 		"t_dash": "DASH",
 		"t_burst": "BURST",
+		"match_length_label": "Match Pace:",
+		"pace_quick": "Quick",
+		"pace_standard": "Standard",
+		"pace_long": "Long",
+		"rounds_bo3": "Rounds: Best of 3",
+		"rounds_bo5": "Rounds: Best of 5",
+		"wall_cling_call": "WALL CLING!",
+		"entangled_call": "ENTANGLED!",
+		"ink_veil_call": "INK VEIL!",
+		"wall_crack_call": "WALL CRACK!",
+		"wall_break_call": "WALL BREAK!",
+		"momentum_tag": "MOMENTUM",
+		"arms_locked": "Tied",
+		"vent_lift_call": "BUBBLE LIFT!",
+		"pillar_break_call": "PILLAR SHATTER!",
+		"current_surge_call": "DEEP CURRENT!",
+		"crystal_burst_call": "VOID CRYSTAL!",
 		"close": "Got it!"
 	}
 }
@@ -578,6 +615,8 @@ func load_save() -> void:
 		music_enabled = bool(cfg.get_value("settings", "music_enabled", true))
 		ai_difficulty = clampi(int(cfg.get_value("settings", "ai_difficulty", AIDifficulty.MEDIUM)), 0, 2)
 		touch_mode = clampi(int(cfg.get_value("settings", "touch_mode", TouchMode.AUTO)), 0, 2)
+		match_length = clampi(int(cfg.get_value("settings", "match_length", MatchLength.STANDARD)), 0, 2)
+		rounds_to_win = clampi(int(cfg.get_value("settings", "rounds_to_win", 2)), 2, 3)
 		arcade_wins = maxi(0, int(cfg.get_value("records", "arcade_wins", 0)))
 		best_combo = maxi(0, int(cfg.get_value("records", "best_combo", 0)))
 		win_streak = maxi(0, int(cfg.get_value("records", "win_streak", 0)))
@@ -612,6 +651,8 @@ func save_progress() -> void:
 	cfg.set_value("settings", "music_enabled", music_enabled)
 	cfg.set_value("settings", "ai_difficulty", ai_difficulty)
 	cfg.set_value("settings", "touch_mode", touch_mode)
+	cfg.set_value("settings", "match_length", match_length)
+	cfg.set_value("settings", "rounds_to_win", rounds_to_win)
 	cfg.set_value("records", "arcade_wins", arcade_wins)
 	cfg.set_value("records", "best_combo", best_combo)
 	cfg.set_value("records", "win_streak", win_streak)
@@ -732,6 +773,22 @@ func consume_touch_just_pressed() -> void:
 func clear_touch_actions() -> void:
 	touch_pressed.clear()
 	touch_just_pressed.clear()
+
+
+func get_match_hp_mult() -> float:
+	match match_length:
+		MatchLength.QUICK:
+			return 0.80
+		MatchLength.LONG:
+			return 1.25
+		_:
+			return 1.00
+
+
+func get_effective_rounds_to_win() -> int:
+	if game_mode == GameMode.ARCADE:
+		return 2
+	return clampi(rounds_to_win, 2, 3)
 
 
 func toggle_fullscreen() -> void:
