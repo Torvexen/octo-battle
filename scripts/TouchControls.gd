@@ -32,6 +32,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not get_viewport().size_changed.is_connected(_update_layout):
 		get_viewport().size_changed.connect(_update_layout)
+	if not GameState.safe_area_changed.is_connected(_update_layout):
+		GameState.safe_area_changed.connect(_update_layout)
 	_update_layout()
 
 
@@ -40,18 +42,21 @@ func _update_layout() -> void:
 	if vp.x < 100.0 or vp.y < 100.0:
 		vp = Vector2(1280.0, 720.0)
 	_last_vp = vp
-	# Safe-area horizontal padding clears iPhone Dynamic Island and Android display cutouts
+	# Safe-area padding clears iPhone Dynamic Island, Home Indicator, and Android display cutouts
+	var insets: Vector4 = GameState.get_safe_insets(vp)
 	var side_pad: float = clampf(vp.x * 0.036, 36.0, 74.0)
-	var rx: float = vp.x - side_pad
-	var by: float = vp.y
+	var left_pad: float = maxf(side_pad, insets.x + 8.0)
+	var right_pad: float = maxf(side_pad, insets.z + 8.0)
+	var rx: float = vp.x - right_pad
+	var by: float = vp.y - insets.w
 
-	_stick_origin = Vector2(side_pad + 106.0, by - 166.0)
+	_stick_origin = Vector2(left_pad + 106.0, by - 166.0)
 	if _stick_finger == -1:
 		_stick_center = _stick_origin
 		_stick_knob = _stick_origin
 
 	_buttons = [
-		{"act": "dash", "pos": Vector2(side_pad + 248.0, by - 84.0), "r": 44.0, "col": Color("#06b6d4"), "lbl": "t_dash", "contextual": false},
+		{"act": "dash", "pos": Vector2(left_pad + 248.0, by - 84.0), "r": 44.0, "col": Color("#06b6d4"), "lbl": "t_dash", "contextual": false},
 		{"act": "light", "pos": Vector2(rx - 186.0, by - 98.0), "r": 56.0, "col": Color("#38bdf8"), "lbl": "t_light", "contextual": false},
 		{"act": "heavy", "pos": Vector2(rx - 74.0, by - 168.0), "r": 54.0, "col": Color("#f59e0b"), "lbl": "t_heavy", "contextual": false},
 		{"act": "special", "pos": Vector2(rx - 74.0, by - 66.0), "r": 48.0, "col": Color("#a855f7"), "lbl": "t_special", "contextual": false},
@@ -158,11 +163,13 @@ func _handle_finger_down(idx: int, pos: Vector2) -> void:
 		return
 
 	var vp: Vector2 = _last_vp if _last_vp.x >= 100.0 else Vector2(1280.0, 720.0)
+	var insets: Vector4 = GameState.get_safe_insets(vp)
 	var side_pad: float = clampf(vp.x * 0.036, 36.0, 74.0)
-	var max_stick_x: float = minf(vp.x * 0.34, side_pad + 286.0)
+	var left_pad: float = maxf(side_pad, insets.x + 8.0)
+	var max_stick_x: float = minf(vp.x * 0.34, left_pad + 286.0)
 	if _stick_finger == -1 and pos.x < max_stick_x and pos.y > vp.y * 0.42:
 		_stick_finger = idx
-		_stick_center = Vector2(clampf(pos.x, side_pad + 70.0, side_pad + 200.0), clampf(pos.y, vp.y - 260.0, vp.y - 98.0))
+		_stick_center = Vector2(clampf(pos.x, left_pad + 70.0, left_pad + 200.0), clampf(pos.y, vp.y - insets.w - 260.0, vp.y - insets.w - 98.0))
 		_update_stick_pos(pos)
 		_sync_actions()
 

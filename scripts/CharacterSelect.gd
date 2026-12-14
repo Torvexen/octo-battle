@@ -46,6 +46,7 @@ var dossier_canvas: Control
 var dossier_prev_btn: Button
 var dossier_next_btn: Button
 var dossier_close_btn: Button
+var _last_vp: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
@@ -53,6 +54,8 @@ func _ready() -> void:
 	size = Vector2(1280.0, 720.0)
 	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
 		get_viewport().size_changed.connect(_sync_viewport_layout)
+	if not GameState.safe_area_changed.is_connected(_sync_viewport_layout):
+		GameState.safe_area_changed.connect(_sync_viewport_layout)
 	_sync_viewport_layout()
 	roster = FighterRoster.get_all()
 	portraits.clear()
@@ -85,14 +88,18 @@ func _sync_viewport_layout() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0:
 		vp = Vector2(1280.0, 720.0)
-	position = GameState.get_viewport_offset(vp)
+	_last_vp = vp
+	var lay: Dictionary = GameState.get_ui_layout(vp)
+	var s: float = float(lay["scale"])
+	position = lay["pos"]
+	scale = Vector2(s, s)
 	size = Vector2(1280.0, 720.0)
 	if dossier_overlay != null:
 		dossier_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		dossier_overlay.position = -position
-		dossier_overlay.size = vp
+		dossier_overlay.position = -position / s
+		dossier_overlay.size = vp / s
 	if _dossier_inner != null:
-		_dossier_inner.position = position
+		_dossier_inner.position = position / s
 		_dossier_inner.size = Vector2(1280.0, 720.0)
 
 
@@ -346,6 +353,9 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _process(dt: float) -> void:
+	var vp_now: Vector2 = get_viewport_rect().size
+	if vp_now.x >= 100.0 and vp_now != _last_vp:
+		_sync_viewport_layout()
 	anim_t += dt
 	if _stage_fade_t < 1.0:
 		_stage_fade_t = minf(1.0, _stage_fade_t + dt * 3.6)
@@ -516,31 +526,30 @@ func _draw() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0:
 		vp = Vector2(1280.0, 720.0)
-	var full_rect := Rect2(-position.x, -position.y, vp.x, vp.y)
+	var s: float = maxf(scale.x, 0.01)
 
-	# Selected Stage live atmospheric backdrop with smooth crossfade
+	# Fullscreen stage backdrop & drifting ocean atmosphere spanning edge-to-edge
 	var z: float = 1.015 + sin(anim_t * 0.4) * 0.008
 	var cur_stage_tex: Texture2D = stage_bgs[clampi(stage_id, 0, stage_bgs.size() - 1)] if not stage_bgs.is_empty() else null
 	var prev_stage_tex: Texture2D = stage_bgs[clampi(_prev_stage_id, 0, stage_bgs.size() - 1)] if not stage_bgs.is_empty() else null
-	if cur_stage_tex != null:
-		if _stage_fade_t < 1.0 and prev_stage_tex != null:
-			draw_texture_rect(prev_stage_tex, GameState.get_cover_bg_rect(vp, position, prev_stage_tex, z), false)
-			draw_texture_rect(cur_stage_tex, GameState.get_cover_bg_rect(vp, position, cur_stage_tex, z), false, Color(1.0, 1.0, 1.0, _stage_fade_t))
-		else:
-			draw_texture_rect(cur_stage_tex, GameState.get_cover_bg_rect(vp, position, cur_stage_tex, z), false)
-		draw_rect(full_rect, Color(0.015, 0.055, 0.135, 0.64))
-	else:
-		var step_h: float = ceilf(vp.y / 16.0) + 2.0
-		for i in range(16):
-			var c: Color = Color("#0b3b5c").lerp(Color("#041426"), float(i) / 15.0)
-			draw_rect(Rect2(full_rect.position.x, full_rect.position.y + float(i) * step_h, vp.x, step_h), c)
-
 	var ray_col := Color(0.28, 0.88, 1.0, 0.045)
 	if stage_id == 1:
 		ray_col = Color(0.72, 0.86, 0.52, 0.04)
 	elif stage_id == 2:
 		ray_col = Color(0.45, 0.52, 1.0, 0.04)
-	draw_set_transform(-position, 0.0, Vector2.ONE)
+	draw_set_transform(-position / s, 0.0, Vector2(1.0 / s, 1.0 / s))
+	if cur_stage_tex != null:
+		if _stage_fade_t < 1.0 and prev_stage_tex != null:
+			draw_texture_rect(prev_stage_tex, GameState.get_cover_bg_rect(vp, Vector2.ZERO, prev_stage_tex, z), false)
+			draw_texture_rect(cur_stage_tex, GameState.get_cover_bg_rect(vp, Vector2.ZERO, cur_stage_tex, z), false, Color(1.0, 1.0, 1.0, _stage_fade_t))
+		else:
+			draw_texture_rect(cur_stage_tex, GameState.get_cover_bg_rect(vp, Vector2.ZERO, cur_stage_tex, z), false)
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.015, 0.055, 0.135, 0.64))
+	else:
+		var step_h: float = ceilf(vp.y / 16.0) + 2.0
+		for i in range(16):
+			var c: Color = Color("#0b3b5c").lerp(Color("#041426"), float(i) / 15.0)
+			draw_rect(Rect2(0.0, float(i) * step_h, vp.x, step_h), c)
 	GameState.draw_ocean_atmosphere(self, vp, anim_t, ray_col)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 

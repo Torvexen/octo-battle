@@ -2,6 +2,8 @@ extends Node
 ## Global game state, localization (Hebrew / English), font helpers, and ergonomic input mapping.
 ## Implements modern 4-button fighting game best practices for 1P Keyboard, 2P Split Keyboard, and Xbox/PS Gamepads.
 
+signal safe_area_changed
+
 enum GameMode { VS_AI, VS_PLAYER, TRAINING, ARCADE }
 enum DummyMode { STAND, GUARD, JUMP }
 enum AIDifficulty { EASY, MEDIUM, HARD }
@@ -62,6 +64,13 @@ var touch_mode: int = TouchMode.AUTO
 var _touch_seen: bool = false
 var touch_pressed: Dictionary = {}
 var touch_just_pressed: Dictionary = {}
+
+# Web Safe-Area & responsive UI inset state
+var _web_safe_vw: float = 0.0
+var _web_safe_vh: float = 0.0
+var _web_safe_insets_css: Vector4 = Vector4.ZERO
+var _safe_poll_accum: float = 0.0
+var _debug_safe_insets_override: Vector4 = Vector4(-1.0, -1.0, -1.0, -1.0)
 
 const STRINGS: Dictionary = {
 	"he": {
@@ -451,6 +460,17 @@ func _ready() -> void:
 	_setup_fonts()
 	_setup_input_map()
 	_build_baked_textures()
+	if OS.has_feature("web"):
+		refresh_web_safe_insets()
+
+
+func _process(dt: float) -> void:
+	if not OS.has_feature("web"):
+		return
+	_safe_poll_accum += dt
+	if _safe_poll_accum >= 0.25:
+		_safe_poll_accum = 0.0
+		refresh_web_safe_insets()
 
 
 func _exit_tree() -> void:
@@ -726,6 +746,62 @@ func toggle_fullscreen() -> void:
 
 func get_viewport_offset(vp_size: Vector2) -> Vector2:
 	return Vector2(maxf(0.0, (vp_size.x - 1280.0) * 0.5), maxf(0.0, (vp_size.y - 720.0) * 0.5))
+
+
+func refresh_web_safe_insets() -> void:
+	if not OS.has_feature("web"):
+		return
+	var raw: String = str(JavaScriptBridge.eval("window.octoSafeInsetsStr || ''"))
+	if raw == "":
+		return
+	var parts: PackedStringArray = raw.split(",")
+	if parts.size() < 6:
+		return
+	var vw: float = float(parts[0])
+	var vh: float = float(parts[1])
+	if vw <= 0.0 or vh <= 0.0:
+		return
+	var css_vec := Vector4(float(parts[2]), float(parts[3]), float(parts[4]), float(parts[5]))
+	if not is_equal_approx(vw, _web_safe_vw) or not is_equal_approx(vh, _web_safe_vh) or not css_vec.is_equal_approx(_web_safe_insets_css):
+		_web_safe_vw = vw
+		_web_safe_vh = vh
+		_web_safe_insets_css = css_vec
+		safe_area_changed.emit()
+
+
+func get_safe_insets(vp: Vector2) -> Vector4:
+	var ins := Vector4.ZERO
+	if _debug_safe_insets_override.x >= 0.0:
+		ins = _debug_safe_insets_override
+	elif OS.has_feature("web"):
+		if _web_safe_vw <= 0.0:
+			refresh_web_safe_insets()
+		if _web_safe_vw > 0.0 and _web_safe_vh > 0.0 and vp.x > 0.0 and vp.y > 0.0:
+			var sx: float = vp.x / _web_safe_vw
+			var sy: float = vp.y / _web_safe_vh
+			ins = Vector4(
+				_web_safe_insets_css.x * sx,
+				_web_safe_insets_css.y * sy,
+				_web_safe_insets_css.z * sx,
+				_web_safe_insets_css.w * sy
+			)
+	return Vector4(
+		clampf(ins.x, 0.0, vp.x * 0.22),
+		clampf(ins.y, 0.0, vp.y * 0.18),
+		clampf(ins.z, 0.0, vp.x * 0.22),
+		clampf(ins.w, 0.0, vp.y * 0.22)
+	)
+
+
+func get_ui_layout(vp: Vector2) -> Dictionary:
+	var use_vp: Vector2 = vp if (vp.x >= 100.0 and vp.y >= 100.0) else Vector2(1280.0, 720.0)
+	var insets: Vector4 = get_safe_insets(use_vp)
+	var safe_w: float = maxf(320.0, use_vp.x - insets.x - insets.z)
+	var safe_h: float = maxf(240.0, use_vp.y - insets.y - insets.w)
+	var safe_rect := Rect2(insets.x, insets.y, safe_w, safe_h)
+	var ui_scale: float = clampf(minf(1.0, minf(safe_w / 1280.0, safe_h / 720.0)), 0.5, 1.0)
+	var pos := Vector2(insets.x + (safe_w - 1280.0 * ui_scale) * 0.5, insets.y + (safe_h - 720.0 * ui_scale) * 0.5)
+	return {"pos": pos, "scale": ui_scale, "safe_rect": safe_rect, "insets": insets}
 
 
 func get_cover_bg_rect(vp_size: Vector2, origin_offset: Vector2, tex: Texture2D, zoom: float = 1.0) -> Rect2:
