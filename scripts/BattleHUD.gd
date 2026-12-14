@@ -20,6 +20,7 @@ var p1_portrait: Texture2D = null
 var p2_portrait: Texture2D = null
 var p1_wins: int = 0
 var p2_wins: int = 0
+var rounds_to_win: int = 2
 var round_num: int = 1
 var round_timer: float = 99.0
 var training_best_combo: int = 0
@@ -879,13 +880,14 @@ class _HudDrawCanvas extends Control:
 		GameState.draw_ui_text(self, f_bold, Vector2(814.0, 23.0), p2_name, HORIZONTAL_ALIGNMENT_RIGHT, 360.0, 19, Color.WHITE)
 
 		if GameState.game_mode != GameState.GameMode.TRAINING:
-			for w in range(2):
+			var pip_step: float = 21.0 if hud.rounds_to_win >= 3 else 24.0
+			for w in range(hud.rounds_to_win):
 				var c1: Color = Color("#ffd166") if w < hud.p1_wins else Color(0.20, 0.28, 0.42, 0.8)
-				draw_circle(Vector2(544.0 - float(w) * 24.0, 17.0), 8.5, c1)
-				draw_arc(Vector2(544.0 - float(w) * 24.0, 17.0), 8.5, 0.0, TAU, 14, Color.WHITE, 1.8, true)
+				draw_circle(Vector2(544.0 - float(w) * pip_step, 17.0), 8.0 if hud.rounds_to_win >= 3 else 8.5, c1)
+				draw_arc(Vector2(544.0 - float(w) * pip_step, 17.0), 8.0 if hud.rounds_to_win >= 3 else 8.5, 0.0, TAU, 14, Color.WHITE, 1.8, true)
 				var c2: Color = Color("#ffd166") if w < hud.p2_wins else Color(0.20, 0.28, 0.42, 0.8)
-				draw_circle(Vector2(736.0 + float(w) * 24.0, 17.0), 8.5, c2)
-				draw_arc(Vector2(736.0 + float(w) * 24.0, 17.0), 8.5, 0.0, TAU, 14, Color.WHITE, 1.8, true)
+				draw_circle(Vector2(736.0 + float(w) * pip_step, 17.0), 8.0 if hud.rounds_to_win >= 3 else 8.5, c2)
+				draw_arc(Vector2(736.0 + float(w) * pip_step, 17.0), 8.0 if hud.rounds_to_win >= 3 else 8.5, 0.0, TAU, 14, Color.WHITE, 1.8, true)
 
 		# --- LIVE 8-ARM ALLOCATION INDICATOR BAR & ARCHETYPE TRAIT GAUGE ---
 		_draw_arm_status_bar(Vector2(104.0, 70.0), hud.p1.arm_system, true, f_reg)
@@ -1120,14 +1122,25 @@ class _HudDrawCanvas extends Control:
 				ArmSystem.Role.ATTACK: col = Color("#f97316")
 				ArmSystem.Role.GUARD: col = Color("#facc15")
 				ArmSystem.Role.GRAPPLE: col = Color("#e879f9")
+				ArmSystem.Role.ENTANGLED: col = Color("#a855f7")
+				ArmSystem.Role.WALL_CLING: col = Color("#22d3ee")
 			var rx: float = start_x + float(i) * (cap_w + gap)
 			draw_rect(Rect2(rx, pos.y, cap_w, cap_h), col)
 			draw_rect(Rect2(rx, pos.y, cap_w, 4.0), Color(1.0, 1.0, 1.0, 0.30))
 			draw_rect(Rect2(rx, pos.y, cap_w, cap_h), Color(0.02, 0.05, 0.1, 0.8), false, 1.5)
+			if r == ArmSystem.Role.ENTANGLED:
+				draw_line(Vector2(rx + 4.0, pos.y + 2.0), Vector2(rx + cap_w - 4.0, pos.y + cap_h - 2.0), Color.WHITE, 1.8)
+				draw_line(Vector2(rx + cap_w - 4.0, pos.y + 2.0), Vector2(rx + 4.0, pos.y + cap_h - 2.0), Color.WHITE, 1.8)
 
 		var combat_arms: int = arms.count_atk + arms.count_grd + arms.count_grp
 		var summary: String
-		if combat_arms > 0:
+		if arms.count_entangled > 0:
+			summary = "%s: %d | %s: %d | %s: %d" % [
+				GameState.t("arms_locked"), arms.count_entangled,
+				GameState.t("arms_atk"), combat_arms,
+				GameState.t("arms_free"), arms.count_free
+			]
+		elif combat_arms > 0:
 			summary = "%s: %d | %s: %d | %s: %d" % [
 				GameState.t("arms_move"), arms.count_move,
 				GameState.t("arms_atk"), combat_arms,
@@ -1183,6 +1196,12 @@ class _HudDrawCanvas extends Control:
 		var lbl_x: float = (gauge_x + gauge_w + 10.0) if align_left else (gauge_x - 220.0)
 		var lbl_col: Color = Color("#fde047") if is_ready else col.lightened(0.28)
 		GameState.draw_ui_text(self, font, Vector2(lbl_x, pos.y + 12.0), lbl, HORIZONTAL_ALIGNMENT_LEFT if align_left else HORIZONTAL_ALIGNMENT_RIGHT, 210.0, 11, lbl_col)
+		if fighter.momentum_timer > 0.0:
+			var mx: float = (pos.x + 368.0) if align_left else pos.x
+			var mr := Rect2(mx, pos.y + 1.0, 86.0, 15.0)
+			draw_rect(mr, Color(0.28, 0.18, 0.02, 0.92))
+			draw_rect(mr, Color("#ffd166"), false, 1.5)
+			GameState.draw_ui_text(self, font, Vector2(mx, pos.y + 12.0), GameState.t("momentum_tag"), HORIZONTAL_ALIGNMENT_CENTER, 86.0, 10, Color("#fde047"))
 
 
 	func _draw_ink_frame(pos: Vector2, w: float, h: float, ink_val: float, align_left: bool, font: Font, burst_ok: bool = true) -> void:

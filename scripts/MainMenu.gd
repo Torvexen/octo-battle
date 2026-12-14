@@ -214,6 +214,10 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 
 	if reopen_modal != "":
 		_set_modal_visible(reopen_modal)
+		if focus_key != "" and _focus_map.has(focus_key):
+			var mb: Button = _focus_map[focus_key]
+			if mb != null and mb.visible:
+				mb.grab_focus()
 	else:
 		var target_btn: Button = _focus_map.get(focus_key, _btn_arcade)
 		if target_btn != null and target_btn.visible:
@@ -295,12 +299,12 @@ func _build_settings_modal() -> void:
 	panel.custom_minimum_size = Vector2(680.0, 0.0)
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 22, 26))
+	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 22, 20))
 	center.add_child(panel)
 	_bind_backdrop_close(_settings_overlay, _settings_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 16)
+	vbox.add_theme_constant_override("separation", 11)
 	panel.add_child(vbox)
 
 	var title := Label.new()
@@ -338,8 +342,8 @@ func _build_settings_modal() -> void:
 		var d_val: int = int(item[0])
 		var d_key: String = str(item[2])
 		var active: bool = (GameState.ai_difficulty == d_val)
-		var b := _make_menu_btn(str(item[1]), Color("#d97706") if active else Color("#334155"), 44.0, active, 17)
-		b.custom_minimum_size = Vector2(130.0, 44.0)
+		var b := _make_menu_btn(str(item[1]), Color("#d97706") if active else Color("#334155"), 40.0, active, 16)
+		b.custom_minimum_size = Vector2(126.0, 40.0)
 		b.pressed.connect(func():
 			SfxPlayer.play("ui_move", 0.05, -6.0)
 			GameState.ai_difficulty = d_val
@@ -349,6 +353,39 @@ func _build_settings_modal() -> void:
 		diff_row.add_child(b)
 		_focus_map[d_key] = b
 
+	# Match Pace Row
+	var pace_row := HBoxContainer.new()
+	pace_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	pace_row.add_theme_constant_override("separation", 10)
+	GameState.apply_row_dir(pace_row)
+	vbox.add_child(pace_row)
+
+	var p_lbl := Label.new()
+	p_lbl.text = GameState.t("match_length_label")
+	p_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	GameState.apply_font(p_lbl, 17, true)
+	p_lbl.add_theme_color_override("font_color", Color("#bae6fd"))
+	pace_row.add_child(p_lbl)
+
+	for p_item in [
+		[GameState.MatchLength.QUICK, GameState.t("pace_quick"), "pace_0"],
+		[GameState.MatchLength.STANDARD, GameState.t("pace_standard"), "pace_1"],
+		[GameState.MatchLength.LONG, GameState.t("pace_long"), "pace_2"],
+	]:
+		var p_val: int = int(p_item[0])
+		var p_key: String = str(p_item[2])
+		var p_act: bool = (GameState.match_length == p_val)
+		var pb := _make_menu_btn(str(p_item[1]), Color("#0ea5e9") if p_act else Color("#334155"), 40.0, p_act, 16)
+		pb.custom_minimum_size = Vector2(126.0, 40.0)
+		pb.pressed.connect(func():
+			SfxPlayer.play("ui_move", 0.05, -6.0)
+			GameState.match_length = p_val
+			GameState.save_progress()
+			_rebuild_ui(p_key, "settings")
+		)
+		pace_row.add_child(pb)
+		_focus_map[p_key] = pb
+
 	# Audio Row
 	var audio_row := HBoxContainer.new()
 	audio_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -357,7 +394,7 @@ func _build_settings_modal() -> void:
 	vbox.add_child(audio_row)
 
 	var snd_col: Color = Color("#0284c7") if GameState.sound_enabled else Color("#475569")
-	var btn_snd := _make_menu_btn(GameState.t("sound_on") if GameState.sound_enabled else GameState.t("sound_off"), snd_col, 44.0, false, 16)
+	var btn_snd := _make_menu_btn(GameState.t("sound_on") if GameState.sound_enabled else GameState.t("sound_off"), snd_col, 40.0, false, 16)
 	btn_snd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_snd.pressed.connect(func():
 		GameState.sound_enabled = not GameState.sound_enabled
@@ -370,7 +407,7 @@ func _build_settings_modal() -> void:
 	_focus_map["sound"] = btn_snd
 
 	var mus_col: Color = Color("#0284c7") if GameState.music_enabled else Color("#475569")
-	var btn_mus := _make_menu_btn(GameState.t("music_on") if GameState.music_enabled else GameState.t("music_off"), mus_col, 44.0, false, 16)
+	var btn_mus := _make_menu_btn(GameState.t("music_on") if GameState.music_enabled else GameState.t("music_off"), mus_col, 40.0, false, 16)
 	btn_mus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_mus.pressed.connect(func():
 		GameState.music_enabled = not GameState.music_enabled
@@ -391,7 +428,7 @@ func _build_settings_modal() -> void:
 
 	var t_keys: Array[String] = ["touch_auto", "touch_on", "touch_off"]
 	var t_col := Color("#0284c7") if GameState.touch_mode == GameState.TouchMode.ON else Color("#475569")
-	var btn_touch := _make_menu_btn(GameState.t(t_keys[clampi(GameState.touch_mode, 0, 2)]), t_col, 44.0, false, 16)
+	var btn_touch := _make_menu_btn(GameState.t(t_keys[clampi(GameState.touch_mode, 0, 2)]), t_col, 40.0, false, 15)
 	btn_touch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_touch.pressed.connect(func():
 		GameState.touch_mode = (GameState.touch_mode + 1) % 3
@@ -402,8 +439,21 @@ func _build_settings_modal() -> void:
 	ctrl_row.add_child(btn_touch)
 	_focus_map["touch"] = btn_touch
 
+	var r_lbl: String = GameState.t("rounds_bo5") if GameState.rounds_to_win >= 3 else GameState.t("rounds_bo3")
+	var r_col := Color("#0284c7") if GameState.rounds_to_win >= 3 else Color("#334155")
+	var btn_rounds := _make_menu_btn(r_lbl, r_col, 40.0, false, 15)
+	btn_rounds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_rounds.pressed.connect(func():
+		GameState.rounds_to_win = 3 if GameState.rounds_to_win == 2 else 2
+		SfxPlayer.play("ui_move", 0.04, -6.0)
+		GameState.save_progress()
+		_rebuild_ui("rounds", "settings")
+	)
+	ctrl_row.add_child(btn_rounds)
+	_focus_map["rounds"] = btn_rounds
+
 	var fs_lbl: String = GameState.t("fullscreen_btn_touch") if GameState.is_touch_active() else GameState.t("fullscreen_btn")
-	var btn_fs := _make_menu_btn(fs_lbl, Color("#334155"), 44.0, false, 16)
+	var btn_fs := _make_menu_btn(fs_lbl, Color("#334155"), 40.0, false, 15)
 	btn_fs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_fs.pressed.connect(func():
 		SfxPlayer.play("ui_move", 0.04, -6.0)
@@ -429,8 +479,8 @@ func _build_settings_modal() -> void:
 	pad_card.add_child(_pad_label)
 	_update_pad_label()
 
-	_settings_close_btn = _make_menu_btn(GameState.t("close"), Color("#059669"), 48.0, true, 18)
-	_settings_close_btn.custom_minimum_size = Vector2(240.0, 48.0)
+	_settings_close_btn = _make_menu_btn(GameState.t("close"), Color("#059669"), 44.0, true, 17)
+	_settings_close_btn.custom_minimum_size = Vector2(230.0, 44.0)
 	_settings_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_settings_close_btn.pressed.connect(_close_modal)
 	vbox.add_child(_settings_close_btn)
@@ -816,24 +866,24 @@ class _GuideCanvas extends Control:
 			var foot_r := Rect2(8.0, 306.0, 856.0, 82.0)
 			GameState.draw_ocean_card(self, foot_r, Color(0.015, 0.05, 0.12, 0.82), Color("#38bdf8"), 14, 1, 0)
 			if is_touch:
-				var foot_touch: String = "תנועה: סטיק שמאלי  |  סילון: כפתור סילון  |  חילוץ: מופיע בעת הצורך להחלצות מקומבו" if is_he else "Move: Left Stick  |  Dash: Dash Button  |  Burst: Appears when trapped in combos"
+				var foot_touch: String = "למעלה+מיוחד: מסך דיו  |  קיר+תנועה: הצמדות  |  חילוץ: שובר קומבו" if is_he else "Up+Spec: Ink Veil  |  Air+Wall: Wall Cling  |  Burst: Combo Escape"
 				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 46.0), foot_touch, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 16, Color("#e0f2fe"))
 			else:
-				var line1: String = "1P: WASD + Space  |  סילון: Shift / RB  |  חילוץ: B / L3  |  התגרות: V (+6 דיו)" if is_he else "1P: WASD + Space  |  Dash: Shift / RB  |  Burst: B / L3  |  Taunt: V (+6 Ink)"
-				var line2: String = "2P: שחקן 1 WASD + F G R T  |  שחקן 2 חצים + J K U I (או Num 1 2 4 5)" if is_he else "2P: P1 WASD + F G R T  |  P2 Arrows + J K U I (or Num 1 2 4 5)"
+				var line1: String = "1P: WASD + Space  |  למעלה+מיוחד: מסך דיו  |  קיר באוויר: הצמדות  |  סילון: Shift" if is_he else "1P: WASD + Space  |  Up+Spec: Ink Veil  |  Air+Wall: Cling  |  Dash: Shift"
+				var line2: String = "2P: שחקן 1 F G R T  |  שחקן 2 J K U I  |  חילוץ: B  |  התגרות: V (+6 דיו)" if is_he else "2P: P1 F G R T  |  P2 J K U I  |  Burst: B  |  Taunt: V (+6 Ink)"
 				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 34.0), line1, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 15, Color("#e0f2fe"))
 				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 62.0), line2, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 14, Color("#bae6fd"))
 		else:
 			# Tab 2: 4 Core Battle Mechanics Cards
 			var cards: Array = [
-				["players", Color("#38bdf8"), "מערכת 8 הזרועות" if is_he else "8-ARM SYSTEM",
-				 "זרועות פנויות מצטרפות להתקפה ולהגנה.\nמכה באוויר משחררת את כל 8 הזרועות לכוח שיא!" if is_he else "Idle arms reinforce your strikes & guard.\nAir attacks unleash all 8 arms at full force!"],
-				["star", Color("#fbbf24"), "מד דיו וסופר 8 זרועות" if is_he else "INK METER & 8-ARM SUPER",
-				 "פגיעות והדיפות ממלאות דיו.\nב-100% דיו מפעילים מתקפת על חוצת מסך!" if is_he else "Attacks & parries build your Ink Meter.\nAt 100% Ink, unleash a cinematic 8-Arm Super!"],
-				["shield", Color("#f472b6"), "חילוץ והדיפה מושלמת" if is_he else "INK BURST & PARRY",
-				 "הגנה בתזמון מדויק הודפת ללא נזק וממלאת דיו.\nפיצוץ חילוץ שובר קומבו של היריב פעם בסיבוב." if is_he else "Timed guard triggers a zero-damage Parry.\nInk Burst escapes enemy combos once per round."],
-				["crown", Color("#ef4444"), "זעם מעמקים ויכולת ייחודית" if is_he else "ABYSSAL RAGE & TRAITS",
-				 "מתחת ל-32% חיים הכוח וטעינת הדיו מוכפלים.\nלכל תמנון יכולת קרב ייחודית מתחת למד החיים." if is_he else "Below 32% HP: bonus power & double Ink gain!\nEach octopus has a unique Signature Trait gauge."],
+				["players", Color("#38bdf8"), "8 זרועות, הצמדות וסיבוך" if is_he else "8 ARMS, CLING & ENTANGLE",
+				 "קפיצה אל הקיר מצמידה 4 זרועות למארב. הדיפה מושלמת\nוהתנגשות זרועות מסבכות זרועות יריב ומקצרות טווח!" if is_he else "Push into walls mid-air to Cling & Wall-Dive. Parries and\nClashes Entangle foe arms, shrinking reach & chip guard!"],
+				["star", Color("#fbbf24"), "דיו, מסך דיו וסופר" if is_he else "INK, VEIL & 8-ARM SUPER",
+				 "למעלה+מיוחד יוצר מסך דיו להסוואה ומהירות.\nב-100% דיו מפעילים סופר 8 זרועות עוצמתי!" if is_he else "Up+Special deploys an Ink Veil for stealth & speed.\nAt 100% Ink, unleash a cinematic 8-Arm Super!"],
+				["shield", Color("#f472b6"), "קצב קרב, חילוץ וגאטס" if is_he else "GUTS, PACING & INK BURST",
+				 "מתחת ל-40% ו-20% חיים הגאטס מפחית נזק לקאמבק מותח.\nפיצוץ חילוץ שובר קומבו פעם בסיבוב. ניתן לכוונן בהגדרות!" if is_he else "Guts lowers incoming damage under 40% & 20% HP for comebacks.\nInk Burst escapes combos once per round. Pace in Settings!"],
+				["crown", Color("#ef4444"), "זירות אינטראקטיביות ושבירת קיר" if is_he else "STAGES & WALL-BREAKS",
+				 "לכל זירה מכניקה פעילה: בועות, עמודים, זרם או קריסטלים.\nמכות חזקות בפינה שוברות את הקיר ומעבירות זירה + מומנטום!" if is_he else "Every arena features live hazards: vents, pillars, currents or crystals.\nHeavy corner blows shatter walls, change arena & grant Momentum!"],
 			]
 			for i in range(cards.size()):
 				var cd: Array = cards[i]

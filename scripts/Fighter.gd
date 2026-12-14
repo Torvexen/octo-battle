@@ -11,12 +11,14 @@ signal wall_bounced(fighter: Fighter)
 signal burst_triggered(fighter: Fighter)
 signal floor_decal_requested(x_pos: float, kind: String, col: Color)
 signal boss_phase2_triggered(boss: Fighter)
+signal ink_veil_requested(fighter: Fighter)
 
 enum State {
 	IDLE,
 	WALK,
 	CROUCH_ANCHOR,
 	AIRBORNE,
+	WALL_CLING,
 	JET_DASH,
 	ATTACK_STARTUP,
 	ATTACK_ACTIVE,
@@ -38,6 +40,7 @@ const RIGHT_WALL: float = 1198.0
 const GRAVITY: float = 1520.0
 const INK_MAX: float = 100.0
 const SPECIAL_COST: float = 25.0
+const WALL_CLING_MAX_TIME: float = 1.35
 const UNIFIED_SHADER_PATH: String = "res://shaders/fighter_unified.gdshader"
 
 var player_idx: int = 0
@@ -106,6 +109,18 @@ var afterimage_timer: float = 0.0
 var footstep_timer: float = 0.0
 var bull_rush_hit_done: bool = false
 var is_bubble_trapped: bool = false
+
+# Octopus depth mechanics & Wall-Break Momentum state
+var wall_cling_side: int = 0
+var wall_cling_timer: float = 0.0
+var wall_cling_used: bool = false
+var entangle_timer: float = 0.0
+var entangled_arms: int = 0
+var momentum_timer: float = 0.0
+var in_ink_veil: bool = false
+var in_enemy_veil: bool = false
+var vent_cooldown: float = 0.0
+var _vfx_accum_momentum: float = 0.0
 
 # Archetype Signature Trait Resource (per-fighter mechanic)
 var trait_value: float = 0.0
@@ -295,9 +310,9 @@ func setup(p_idx: int, fighter_id: int, p_is_ai: bool, start_x: float, start_fac
 	else:
 		data = FighterRoster.get_by_id(fighter_id).duplicate(true)
 		data["colors"] = FighterRoster.get_palette_colors(fighter_id, palette_idx)
-	max_hp = float(data["max_hp"])
+	max_hp = roundf(float(data["max_hp"]) * GameState.get_match_hp_mult())
 	hp = max_hp
-	ink = 25.0
+	ink = 20.0
 	stat_max_combo = 0
 	stat_total_dmg = 0
 	stat_parries = 0
@@ -318,13 +333,14 @@ func apply_arcade_modifiers(
 ) -> void:
 	boss_tentacle_telegraph = tentacle_telegraph
 	is_sub_boss = sub_boss_flag and (player_idx == 1) and not is_boss
+	var pace_hp_mult: float = GameState.get_match_hp_mult()
 	if player_idx == 0:
 		var rel_hp: float = float(relic_bonuses.get("bonus_hp", 0.0)) + p1_bonus_hp
-		max_hp = maxf(400.0, float(data["max_hp"]) + rel_hp)
+		max_hp = maxf(400.0, roundf((float(data["max_hp"]) + rel_hp) * pace_hp_mult))
 		hp = max_hp
 		ink_gain_mult = float(relic_bonuses.get("ink_mult", 1.0))
 		round_start_ink_bonus = float(relic_bonuses.get("start_ink", 0.0))
-		ink = minf(INK_MAX, 25.0 + round_start_ink_bonus)
+		ink = minf(INK_MAX, 20.0 + round_start_ink_bonus)
 		move_speed_bonus = float(relic_bonuses.get("speed_mult", 1.0))
 		dmg_deal_mult = float(relic_bonuses.get("dmg_mult", 1.0))
 		chip_dmg_mult = float(relic_bonuses.get("chip_mult", 1.0))
@@ -334,7 +350,7 @@ func apply_arcade_modifiers(
 		combo_bonus_mult = float(relic_bonuses.get("combo_bonus", 0.0))
 		round_armor_hits = 1 if round_start_armor else 0
 	else:
-		var base_enemy_hp: float = boss_hp_override if (is_boss and boss_hp_override > 0.0) else float(data["max_hp"]) * enemy_hp_mult
+		var base_enemy_hp: float = (boss_hp_override if (is_boss and boss_hp_override > 0.0) else float(data["max_hp"]) * enemy_hp_mult) * pace_hp_mult
 		if stage_mod == "iron_guard" and not is_boss:
 			base_enemy_hp *= 1.15
 		max_hp = roundf(base_enemy_hp)
@@ -355,9 +371,9 @@ func apply_arcade_modifiers(
 func reset_for_round(start_x: float, start_facing: int, first_round: bool = false) -> void:
 	hp = max_hp
 	if first_round:
-		ink = minf(INK_MAX, 25.0 + round_start_ink_bonus)
+		ink = minf(INK_MAX, 20.0 + round_start_ink_bonus)
 	else:
-		ink = clampf(ink + 15.0 + round_start_ink_bonus * 0.5, 25.0, INK_MAX)
+		ink = clampf(ink + 12.0 + round_start_ink_bonus * 0.5, 20.0, INK_MAX)
 	position = Vector2(start_x, FLOOR_Y)
 	facing = start_facing
 	velocity = Vector2.ZERO
@@ -388,6 +404,7 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	light_chain_step = 0
 	parry_window = 0.0
 	parry_cooldown = 0.0
+	block_held = false
 	prev_block_held = false
 	grapple_tech_timer = 0.0
 	wall_bounce_used = false
@@ -409,6 +426,16 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	_vfx_accum_rage = 0.0
 	_vfx_accum_dash = 0.0
 	_vfx_accum_trait = 0.0
+	_vfx_accum_momentum = 0.0
+	wall_cling_side = 0
+	wall_cling_timer = 0.0
+	wall_cling_used = false
+	entangle_timer = 0.0
+	entangled_arms = 0
+	momentum_timer = 0.0
+	in_ink_veil = false
+	in_enemy_veil = false
+	vent_cooldown = 0.0
 	_reset_trait_for_round()
 	arm_system = ArmSystem.new()
 	_ensure_render_layers()
@@ -491,6 +518,22 @@ func on_projectile_hit_connected(proj_kind: String) -> void:
 		trait_active_flag = (trait_value >= 100.0)
 
 
+func apply_entangle(duration: float, arms: int = 2) -> void:
+	if state == State.KO:
+		return
+	entangle_timer = maxf(entangle_timer, duration)
+	entangled_arms = clampi(maxi(entangled_arms, arms), 0, 2)
+	SfxPlayer.play("grapple", 0.06, -5.0, 1.35)
+	spawn_vfx.emit("hit_light", position + Vector2(0.0, -54.0), Color("#a855f7"), "")
+	spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#c084fc"), GameState.t("entangled_call"))
+
+
+func grant_wall_break_momentum(duration: float = 8.0) -> void:
+	momentum_timer = maxf(momentum_timer, duration)
+	ink = minf(INK_MAX, ink + 30.0)
+	spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#ffd166"), "")
+
+
 func is_guarding() -> bool:
 	return state == State.BLOCKSTUN or (block_held and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR])
 
@@ -514,8 +557,11 @@ func get_strike_visual_point() -> Vector2:
 func get_active_hitbox_world() -> Rect2:
 	if state != State.ATTACK_ACTIVE or current_move.is_empty():
 		return Rect2()
+	if bool(current_move.get("no_hitbox", false)) or float(current_move.get("damage", 0.0)) <= 0.0:
+		return Rect2()
 	var s: float = float(data["body_scale"])
-	var reach: float = float(current_move.get("reach", 120.0)) * float(data["arm_reach"]) * s
+	var ent_mult: float = 0.88 if entangled_arms >= 2 else (0.94 if entangled_arms == 1 else 1.0)
+	var reach: float = float(current_move.get("reach", 120.0)) * float(data["arm_reach"]) * s * ent_mult
 	var y_off: float = float(current_move.get("y_offset", -56.0)) * s
 	var box_h: float = float(current_move.get("height", 64.0)) * s
 	if bool(current_move.get("centered", false)):
@@ -542,6 +588,18 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		invuln_timer = maxf(0.0, invuln_timer - dt)
 	if flash_timer > 0.0:
 		flash_timer = maxf(0.0, flash_timer - dt)
+	if entangle_timer > 0.0:
+		entangle_timer = maxf(0.0, entangle_timer - dt)
+		if entangle_timer <= 0.0:
+			entangled_arms = 0
+	if momentum_timer > 0.0:
+		momentum_timer = maxf(0.0, momentum_timer - dt)
+		_vfx_accum_momentum += dt
+		if _vfx_accum_momentum >= 0.14:
+			_vfx_accum_momentum = fmod(_vfx_accum_momentum, 0.14)
+			spawn_vfx.emit("bubble_pop", position + Vector2(randf_range(-24.0, 24.0), -52.0), Color("#ffd166"), "")
+	if vent_cooldown > 0.0:
+		vent_cooldown = maxf(0.0, vent_cooldown - dt)
 	if last_tap_timer > 0.0:
 		last_tap_timer = maxf(0.0, last_tap_timer - dt)
 	if light_buf_timer > 0.0:
@@ -586,7 +644,8 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			_vfx_accum_rage = fmod(_vfx_accum_rage, 0.105)
 			spawn_vfx.emit("rage_flame", position + Vector2(randf_range(-24.0, 24.0), -46.0), Color("#fbbf24"), "")
 	if can_control and state != State.KO and state != State.VICTORY:
-		ink = minf(INK_MAX, ink + (4.8 if rage_active else 2.4) * ink_gain_mult * dt)
+		var mom_ink: float = 1.35 if momentum_timer > 0.0 else 1.0
+		ink = minf(INK_MAX, ink + (3.8 if rage_active else 1.9) * ink_gain_mult * mom_ink * dt)
 
 	# Emergency Ink Burst (combo escape once per round!)
 	var burst_cmd: bool = bool(inp.get("burst_just", false)) or (bool(inp.get("special_just", false)) and bool(inp.get("grapple_just", false)))
@@ -663,6 +722,11 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		camo_alpha = lerpf(camo_alpha, target_camo, clampf(dt * (5.0 if want_camo else 16.0), 0.0, 1.0))
 	else:
 		camo_alpha = 1.0
+	if in_ink_veil and state != State.KO:
+		camo_alpha = minf(camo_alpha, 0.28)
+		if codename == "mirage":
+			trait_value = minf(100.0, trait_value + 32.0 * dt)
+			trait_active_flag = (trait_value >= 75.0)
 
 	# Archetype Signature Trait per-frame progression
 	_step_archetype_trait(dt, codename)
@@ -838,6 +902,32 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 				light_chain_step = 0
 				state = State.IDLE if grounded else State.AIRBORNE
 
+		State.WALL_CLING:
+			wall_cling_timer -= dt
+			position.y = minf(FLOOR_Y - 24.0, position.y + 18.0 * dt)
+			grounded = false
+			facing = -wall_cling_side
+			velocity = Vector2.ZERO
+			var away_dir: float = float(-wall_cling_side)
+			if can_control and (bool(inp.get("light_just", false)) or bool(inp.get("heavy_just", false))):
+				state = State.AIRBORNE
+				velocity = Vector2(away_dir * 460.0, -180.0)
+				spawn_vfx.emit("bubble_pop", position + Vector2(away_dir * 18.0, -48.0), data["colors"]["accent"], "")
+				if bool(inp.get("heavy_just", false)):
+					_start_heavy(inp)
+				else:
+					_start_light(inp)
+			elif can_control and (bool(inp.get("up_just", false)) or bool(inp.get("dash_just", false)) or move_x * away_dir > 0.35):
+				state = State.AIRBORNE
+				velocity = Vector2(away_dir * 540.0, -470.0)
+				invuln_timer = maxf(invuln_timer, 0.12)
+				squash = Vector2(1.24, 0.78)
+				SfxPlayer.play("jet_dash", 0.06, -5.0, 1.15)
+				spawn_vfx.emit("ring", position + Vector2(away_dir * 16.0, -46.0), data["colors"]["accent"], "")
+			elif wall_cling_timer <= 0.0 or (can_control and down_held):
+				state = State.AIRBORNE
+				velocity = Vector2(away_dir * 95.0, 40.0)
+
 		State.IDLE, State.WALK, State.CROUCH_ANCHOR, State.AIRBORNE:
 			light_chain_step = 0
 			wall_bounce_used = false
@@ -845,6 +935,24 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			var eff_up: bool = bool(eff_inp.get("up_just", false)) if can_control else false
 			var eff_dash: bool = dash_triggered or (bool(eff_inp.get("dash_just", false)) if can_control else false)
 			_handle_neutral_state(dt, eff_inp, opponent, can_control, move_x, down_held, eff_up, eff_dash)
+			# Suction Wall-Cling when airborne near left or right wall and pushing into it!
+			if state == State.AIRBORNE and can_control and not wall_cling_used and position.y < FLOOR_Y - 38.0:
+				var cling_side: int = 0
+				if position.x <= LEFT_WALL + 14.0 and move_x < -0.25:
+					cling_side = -1
+				elif position.x >= RIGHT_WALL - 14.0 and move_x > 0.25:
+					cling_side = 1
+				if cling_side != 0:
+					state = State.WALL_CLING
+					wall_cling_side = cling_side
+					wall_cling_timer = WALL_CLING_MAX_TIME
+					wall_cling_used = true
+					facing = -cling_side
+					velocity = Vector2.ZERO
+					position.x = LEFT_WALL if cling_side < 0 else RIGHT_WALL
+					SfxPlayer.play("block", 0.06, -7.0, 1.25)
+					spawn_vfx.emit("bubble_pop", position + Vector2(float(cling_side) * 18.0, -52.0), data["colors"]["accent"], "")
+					spawn_vfx.emit("callout", position + Vector2(-float(cling_side) * 32.0, -138.0), data["colors"]["accent"], GameState.t("wall_cling_call"))
 
 	if super_armor_hits > 0 and not (state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.JET_DASH]):
 		super_armor_hits = 0
@@ -885,7 +993,10 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		_cached_tilt,
 		squash,
 		state == State.JET_DASH,
-		dash_dir
+		dash_dir,
+		entangled_arms,
+		state == State.WALL_CLING,
+		wall_cling_side
 	)
 	for step_pos in arm_system.step_dust_events:
 		spawn_vfx.emit("foot_dust", step_pos, data["colors"]["accent"], "")
@@ -973,9 +1084,14 @@ func _handle_neutral_state(
 	dash_triggered: bool
 ) -> void:
 	var spd: float = float(data["move_speed"]) * move_speed_bonus * (0.62 if ink_slow_timer > 0.0 else 1.0)
+	if in_ink_veil:
+		spd *= 1.14
+	elif in_enemy_veil:
+		spd *= 0.90
 	if str(data.get("codename", "")) == "zephyr" and trait_value > 0.0:
 		spd *= (1.0 + trait_value * 0.08)
 	if grounded:
+		wall_cling_used = false
 		air_flaps_left = int(data.get("air_flaps", 0))
 		air_dashes_left = int(data.get("air_dash", 0))
 		if down_held or (block_held and absf(move_x) < 0.2):
@@ -1055,6 +1171,7 @@ func _apply_physics(dt: float, apply_gravity: bool = true) -> void:
 	if position.y >= FLOOR_Y:
 		if not grounded:
 			grounded = true
+			wall_cling_used = false
 			squash = Vector2(1.22, 0.80)
 			spawn_vfx.emit("land_puff", Vector2(position.x, FLOOR_Y), data["colors"]["accent"], "")
 			if state == State.AIRBORNE:
@@ -1130,6 +1247,8 @@ func _merge_buffered_input(inp: Dictionary) -> Dictionary:
 			merged["special_just"] = true
 			if buf_down:
 				merged["down"] = true
+			if buf_up:
+				merged["up_held"] = true
 		"grapple": merged["grapple_just"] = true
 		"heavy":
 			merged["heavy_just"] = true
@@ -1734,10 +1853,29 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 	var spd: float = float(data["speed_mult"])
 	var pwr: float = float(data["power_mult"])
 	var codename: String = str(data["codename"])
+	var is_down_spec: bool = bool(inp.get("down", false))
+	var is_up_spec: bool = (not is_down_spec) and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false)))
+	if is_up_spec and ink >= SPECIAL_COST:
+		ink = maxf(0.0, ink - SPECIAL_COST)
+		ink_veil_requested.emit(self)
+		SfxPlayer.play("ink_splat", 0.05, -4.0, 1.05)
+		spawn_vfx.emit("ink_burst", position + Vector2(0.0, -56.0), data["colors"]["ink"], "")
+		spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), data["colors"]["accent"], GameState.t("ink_veil_call"))
+		_begin_move({
+			"tag": "ink_veil",
+			"arms_used": 4,
+			"startup": 0.08,
+			"active": 0.04,
+			"recovery": 0.12,
+			"damage": 0.0,
+			"reach": 0.0,
+			"is_special": true,
+			"no_hitbox": true,
+		})
+		return
 	var blaze_ex: bool = (codename == "blaze" and trait_value >= 100.0)
 	if not blaze_ex:
 		ink = maxf(0.0, ink - SPECIAL_COST)
-	var is_down_spec: bool = bool(inp.get("down", false))
 
 	if is_down_spec:
 		# Synchronized Down+Special: Tactical / Mobility / Close-Range Signature Move for ALL 8 fighters!
@@ -2625,7 +2763,8 @@ func notify_hit_connected(was_grapple: bool, target: Fighter) -> void:
 	var base_ink_gain: float = float(current_move.get("ink_gain", 6.0))
 	if codename == "aqua" and trait_value > 0.0:
 		base_ink_gain *= (1.0 + trait_value * 0.20)
-	ink = minf(INK_MAX, ink + base_ink_gain * ink_gain_mult)
+	var mom_ink_mult: float = 1.35 if momentum_timer > 0.0 else 1.0
+	ink = minf(INK_MAX, ink + base_ink_gain * ink_gain_mult * mom_ink_mult)
 	if codename == "spark" and not trait_active_flag:
 		trait_value = minf(100.0, trait_value + 14.0)
 	elif codename == "zephyr" and (not grounded or str(current_move.get("tag", "")) in ["special_updraft", "air_cutter", "anti_air"]):
@@ -2835,7 +2974,8 @@ func receive_hit(
 			if is_heavy or is_super:
 				trait_value = minf(3.0, trait_value + 1.0)
 				trait_active_flag = (trait_value >= 3.0)
-		var chip: int = int(roundf(raw_damage * chip_dmg_mult * (0.20 if is_super else (0.14 if is_heavy else 0.0))))
+		var chip_ratio: float = (0.20 if is_super else (0.14 if is_heavy else 0.0)) + (0.05 * float(entangled_arms) if entangled_arms > 0 else 0.0)
+		var chip: int = int(roundf(raw_damage * chip_dmg_mult * chip_ratio))
 		hp = maxf(1.0 if not is_super else 0.0, hp - float(chip))
 		ink = minf(INK_MAX, ink + 8.0)
 		state = State.BLOCKSTUN
@@ -2870,12 +3010,16 @@ func receive_hit(
 		spawn_vfx.emit("callout", position + Vector2(0.0, -135.0), Color("#ffd700"), GameState.t("armor"))
 		return {"result": "armor", "damage": armor_dmg}
 
-	# Counter-hit bonus if caught during attack startup!
+	# Counter-hit bonus, Combo Scaling (0.25 floor), Wall-Break Momentum & Guts low-HP survival!
+	wall_cling_timer = 0.0
 	var is_counter: bool = (state == State.ATTACK_STARTUP)
 	var combo_scale: float = 1.0
 	if attacker != null and state in [State.HITSTUN, State.KNOCKDOWN]:
-		combo_scale = maxf(0.48, pow(0.84, float(attacker.combo_hits)))
-	var final_dmg: int = int(roundf(raw_damage * combo_scale * (1.15 if is_counter else 1.0)))
+		combo_scale = maxf(0.25, pow(0.82, float(attacker.combo_hits)))
+	var mom_dmg_mult: float = 1.12 if (attacker != null and attacker.momentum_timer > 0.0) else 1.0
+	var hp_pct: float = hp / maxf(max_hp, 1.0)
+	var guts_mult: float = 0.75 if hp_pct <= 0.20 else (0.85 if hp_pct <= 0.40 else 1.0)
+	var final_dmg: int = int(roundf(raw_damage * combo_scale * mom_dmg_mult * guts_mult * (1.15 if is_counter else 1.0)))
 
 	hp = maxf(0.0, hp - float(final_dmg))
 	ink = minf(INK_MAX, ink + 6.5 * ink_gain_mult)
@@ -3048,7 +3192,9 @@ func _get_body_posture() -> Dictionary:
 
 	var vel_tilt: float = clampf(velocity.x * (0.00075 if st == "air" else 0.00045), -0.26, 0.26)
 	var tilt: float = base_tilt + vel_tilt * 0.65
-	if state == State.HITSTUN:
+	if state == State.WALL_CLING:
+		tilt = float(wall_cling_side) * 0.18
+	elif state == State.HITSTUN:
 		tilt = -f * 0.28
 	elif state == State.KO or state == State.KNOCKDOWN:
 		tilt = -f * 0.72

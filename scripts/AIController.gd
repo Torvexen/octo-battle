@@ -11,6 +11,9 @@ var move_hold: float = 0.0
 var block_timer: float = 0.0
 var crouch_timer: float = 0.0
 var _cancel_rolled: bool = false
+var _post_hit_guard_timer: float = 0.0
+var _prev_state: int = Fighter.State.IDLE
+var _wall_cling_wait: float = 0.0
 
 
 func _init(diff: int = GameState.AIDifficulty.MEDIUM, boss: bool = false) -> void:
@@ -25,9 +28,12 @@ func reset_for_round() -> void:
 	block_timer = 0.0
 	crouch_timer = 0.0
 	_cancel_rolled = false
+	_post_hit_guard_timer = 0.0
+	_prev_state = Fighter.State.IDLE
+	_wall_cling_wait = 0.0
 
 
-func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) -> Dictionary:
+func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, stage_props: Dictionary = {}) -> Dictionary:
 	var inp: Dictionary = {
 		"move_x": 0.0,
 		"down": false,
@@ -48,15 +54,41 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) 
 	if opp == null or me.state == Fighter.State.KO or opp.state == Fighter.State.KO:
 		return inp
 
-	# Medium/Hard Boss AI or Hard AI can occasionally use Ink Burst once per round to escape long combos!
-	var burst_chance: float = 1.0 - pow(1.0 - 0.045, dt * 60.0)
-	if (difficulty == GameState.AIDifficulty.HARD or (is_boss and difficulty != GameState.AIDifficulty.EASY)) and me.burst_ready and me.state == Fighter.State.HITSTUN and opp.combo_hits >= 3 and randf() < burst_chance:
+	# Medium/Hard AI or Boss can use Ink Burst once per round to escape long combos!
+	var can_burst_diff: bool = (difficulty >= GameState.AIDifficulty.MEDIUM) or is_boss
+	var burst_rate: float = 0.048 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.022
+	var burst_chance: float = 1.0 - pow(1.0 - burst_rate, dt * 60.0)
+	if can_burst_diff and me.burst_ready and me.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and opp.combo_hits >= 3 and me.hp < me.max_hp * 0.72 and randf() < burst_chance:
+		_prev_state = me.state
 		inp["burst_just"] = true
 		return inp
+
+	# Post-hitstun defensive reflex prevents zero-to-death mashed strings on Medium/Hard
+	if _prev_state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
+		if difficulty == GameState.AIDifficulty.HARD or is_boss:
+			_post_hit_guard_timer = 0.60
+		elif difficulty == GameState.AIDifficulty.MEDIUM:
+			_post_hit_guard_timer = 0.42
+	_prev_state = me.state
+
+	# Wall-Cling escape reflex: pounce or dive back into center stage after clinging briefly
+	if me.state == Fighter.State.WALL_CLING:
+		if _wall_cling_wait <= 0.0:
+			_wall_cling_wait = randf_range(0.18, 0.34)
+		_wall_cling_wait -= dt
+		if _wall_cling_wait <= 0.0:
+			if randf() < 0.62:
+				inp["up_just"] = true
+			else:
+				inp["heavy_just"] = true
+		return inp
+	_wall_cling_wait = 0.0
 
 	think_timer -= dt
 	if breather_timer > 0.0:
 		breather_timer -= dt
+	if _post_hit_guard_timer > 0.0:
+		_post_hit_guard_timer -= dt
 	if block_timer > 0.0:
 		block_timer -= dt
 		inp["block_held"] = true
@@ -84,15 +116,15 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) 
 	var post_atk_breather: float = 0.78
 
 	if difficulty == GameState.AIDifficulty.MEDIUM:
-		react_min = 0.34
-		react_max = 0.56
-		block_prob = 0.25
+		react_min = 0.32
+		react_max = 0.52
+		block_prob = 0.38
 		aggro_prob = 0.44
 		special_prob = 0.38
-		grapple_prob = 0.22
-		super_prob = 0.36
-		anti_air_prob = 0.18
-		post_atk_breather = 0.48
+		grapple_prob = 0.24
+		super_prob = 0.38
+		anti_air_prob = 0.22
+		post_atk_breather = 0.42
 	elif difficulty == GameState.AIDifficulty.HARD:
 		react_min = 0.16
 		react_max = 0.28
@@ -112,6 +144,11 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) 
 		super_prob = minf(0.76, super_prob + 0.10)
 
 	inp["move_x"] = move_hold
+
+	# Immediate post-hitstun defense when opponent keeps rushing in
+	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
+		inp["block_held"] = true
+		return inp
 
 	# Mid-air follow-up when close to opponent (Spark Dive-Kick / Cloud Glide Spread / Zephyr Cyclone!)
 	if not me.grounded:
@@ -143,6 +180,34 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) 
 		return inp
 
 	think_timer = randf_range(react_min, react_max)
+
+	# Stage interactive element awareness (pillars, ink crystals, bubble vents, trench current)
+	if not stage_props.is_empty():
+		var st_type: String = str(stage_props.get("type", ""))
+		if st_type == "pillars" or st_type == "crystals":
+			for item in stage_props.get("items", []):
+				var active_prop: bool = (int(item.get("hp", 0)) > 0) if st_type == "pillars" else bool(item.get("ready", false))
+				if active_prop:
+					var px: float = float(item.get("x", 640.0))
+					if absf(opp.position.x - px) < 115.0 and dist < 210.0 and breather_timer <= 0.0 and randf() < aggro_prob:
+						inp["heavy_just"] = true
+						move_hold = 0.0
+						breather_timer = post_atk_breather
+						return inp
+		elif st_type == "vents":
+			for item in stage_props.get("items", []):
+				if str(item.get("state", "idle")) == "telegraph" and absf(me.position.x - float(item.get("x", 0.0))) < 55.0 and me.grounded:
+					move_hold = dir_to_opp
+					inp["move_x"] = move_hold
+					return inp
+		elif st_type == "current" and str(stage_props.get("state", "idle")) == "active":
+			var c_dir: float = float(stage_props.get("dir", 1))
+			if (me.position.x < 210.0 and c_dir < 0.0) or (me.position.x > 1070.0 and c_dir > 0.0):
+				crouch_timer = 0.25
+				inp["down"] = true
+				move_hold = -c_dir
+				inp["move_x"] = move_hold
+				return inp
 
 	# 1. React to incoming projectiles & stationary floor hazards (Aqua slides under high/mid shots)
 	for p in incoming_projs:
@@ -243,6 +308,11 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) 
 		else:
 			move_hold = 0.0
 		inp["move_x"] = move_hold
+
+	# Immediate post-hitstun defense when opponent keeps rushing in
+	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
+		inp["block_held"] = true
+		return inp
 		return inp
 
 	# 6. Close-range combat choices
@@ -364,4 +434,9 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array) 
 			move_hold = 0.0
 
 	inp["move_x"] = move_hold
+
+	# Immediate post-hitstun defense when opponent keeps rushing in
+	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
+		inp["block_held"] = true
+		return inp
 	return inp
