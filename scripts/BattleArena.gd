@@ -7,7 +7,7 @@ signal request_char_select
 signal request_main_menu
 signal request_arcade_map(mode: int)
 
-enum Phase { ROUND_INTRO, FIGHTING, ROUND_OVER, MATCH_OVER }
+enum Phase { ROUND_INTRO, FIGHTING, STAGE_TRANSITION, ROUND_OVER, MATCH_OVER }
 
 var stage: StageRenderer
 var vfx: VfxManager
@@ -40,6 +40,17 @@ var wall_hit_cd: Array[float] = [0.0, 0.0]
 var stage_props: Dictionary = {}
 var ink_veils: Array[Dictionary] = []
 var rounds_to_win: int = 2
+
+# Cinematic Wall-Break transition state
+var trans_timer: float = 0.0
+var trans_duration: float = 1.25
+var trans_wall_idx: int = 0
+var trans_break_dir: float = 1.0
+var trans_attacker: Fighter = null
+var trans_victim: Fighter = null
+var trans_stage_swapped: bool = false
+var trans_landed: bool = false
+var trans_target_stage: int = 0
 
 # Training Mode state
 var is_training: bool = false
@@ -243,6 +254,10 @@ func _cycle_trial() -> void:
 func _start_round(is_first: bool) -> void:
 	_clear_projectiles()
 	_reset_stage_mechanics()
+	if stage != null:
+		stage.set_transition_visual({})
+	if vfx != null:
+		vfx.set_transition_tunnel({})
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_music_climax(false)
 	stage.set_boss_phase2(false)
@@ -428,6 +443,9 @@ func _process(raw_dt: float) -> void:
 				_update_training_loop(dt)
 			else:
 				_check_round_end()
+
+		Phase.STAGE_TRANSITION:
+			_step_stage_transition(dt)
 
 		Phase.ROUND_OVER:
 			phase_timer -= dt
@@ -787,6 +805,13 @@ func _on_ink_veil_requested(fighter: Fighter) -> void:
 	if ink_veils.size() > 3:
 		ink_veils.remove_at(0)
 	vfx.set_ink_veils(ink_veils)
+	var lw: float = 0.0
+	var rw: float = 0.0
+	if wall_integrity[0] == 1:
+		lw = clampf(1.0 - (minf(p1.position.x, p2.position.x) - Fighter.LEFT_WALL) / 145.0, 0.0, 1.0)
+	if wall_integrity[1] == 1:
+		rw = clampf(1.0 - (Fighter.RIGHT_WALL - maxf(p1.position.x, p2.position.x)) / 145.0, 0.0, 1.0)
+	stage.set_wall_proximity_warn(lw, rw)
 	stage.set_interactive_state(stage_props, ink_veils)
 
 
@@ -1239,6 +1264,13 @@ func _step_stage_mechanics(dt: float) -> void:
 						break
 
 	vfx.set_ink_veils(ink_veils)
+	var lw: float = 0.0
+	var rw: float = 0.0
+	if wall_integrity[0] == 1:
+		lw = clampf(1.0 - (minf(p1.position.x, p2.position.x) - Fighter.LEFT_WALL) / 145.0, 0.0, 1.0)
+	if wall_integrity[1] == 1:
+		rw = clampf(1.0 - (Fighter.RIGHT_WALL - maxf(p1.position.x, p2.position.x)) / 145.0, 0.0, 1.0)
+	stage.set_wall_proximity_warn(lw, rw)
 	stage.set_interactive_state(stage_props, ink_veils)
 
 
@@ -1319,51 +1351,125 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 	var wall_x: float = Fighter.LEFT_WALL if wall_idx == 0 else Fighter.RIGHT_WALL
 	if wall_integrity[wall_idx] == 1:
 		stage.set_wall_cracks(2 - wall_integrity[0], 2 - wall_integrity[1])
+		stage.trigger_wall_hit_fx(wall_idx, false)
 		SfxPlayer.play("wall_bounce", 0.04, -2.0, 0.85)
 		vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 60.0), Color("#ffd166"))
 		vfx.spawn("callout", Vector2(wall_x + (90.0 if wall_idx == 0 else -90.0), 290.0), Color("#ffd166"), GameState.t("wall_crack_call"))
 		return
 
-	# WALL BREAK! Stage transition + Momentum buff + center reset
+	# WALL BREAK! Enter 3-Beat Cinematic Stage Transition (Shatter -> Underwater Tunnel -> New Arena Crash)
 	if attacker != null:
 		attacker.grant_wall_break_momentum(8.0)
-	var away_dir: float = 1.0 if wall_idx == 0 else -1.0
-	victim.receive_hit(65.0, away_dir, Vector2(360.0, -280.0), 0.45, 0.20, true, false, false, false, false, true, attacker)
-	hitstop_timer = 0.22
-	slowmo_timer = 0.55
+	var break_dir: float = -1.0 if wall_idx == 0 else 1.0
+	var away_dir: float = -break_dir
+	victim.receive_hit(65.0, away_dir, Vector2(320.0, -240.0), 0.55, 0.20, true, false, false, false, false, true, attacker)
+	stage.trigger_wall_hit_fx(wall_idx, true)
+	hitstop_timer = 0.16
+	slowmo_timer = 0.0
 	shake_mag = 22.0
-	dramatic_zoom = 0.20
-	SfxPlayer.play("clash", 0.03, -1.0, 0.72)
+	dramatic_zoom = 0.24
+	SfxPlayer.play("wall_bounce", 0.03, -1.0, 0.68)
+	SfxPlayer.play("clash", 0.03, -2.0, 0.82)
 	SfxPlayer.rumble(0, 0.8, 1.0, 0.30)
 	SfxPlayer.rumble(1, 0.8, 1.0, 0.30)
-	vfx.spawn("super_ring", victim.position + Vector2(0.0, -60.0), Color("#ffd166"))
-	vfx.spawn("hit_earth", victim.position + Vector2(0.0, -60.0), Color("#38bdf8"))
+	vfx.spawn("super_ring", Vector2(wall_x, victim.position.y - 58.0), Color("#ffd166"))
+	vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 58.0), Color("#38bdf8"))
 	hud.show_banner(GameState.t("wall_break_call"), GameState.t("momentum_tag") + "!", Color("#ffd166"), 1.35, false)
 
-	if not is_boss_fight:
-		active_stage_id = 0 if active_stage_id >= GameState.StageId.KRAKEN_THRONE else ((active_stage_id + 1) % 3)
-		stage.setup(active_stage_id)
-		stage.trigger_super_flash(Color("#38bdf8"))
-		p1.active_stage_id = active_stage_id
-		p2.active_stage_id = active_stage_id
-		p1._update_body_shader_uniforms()
-		p2._update_body_shader_uniforms()
-		SfxPlayer.play_bgm("stage_%d" % active_stage_id)
-	else:
-		stage.trigger_super_flash(Color("#a855f7"))
+	phase = Phase.STAGE_TRANSITION
+	trans_timer = 0.0
+	trans_wall_idx = wall_idx
+	trans_break_dir = break_dir
+	trans_attacker = attacker
+	trans_victim = victim
+	trans_stage_swapped = false
+	trans_landed = false
+	trans_target_stage = active_stage_id if is_boss_fight else (0 if active_stage_id >= GameState.StageId.KRAKEN_THRONE else ((active_stage_id + 1) % 3))
 
-	_clear_projectiles()
-	_reset_stage_mechanics()
-	if attacker != null and attacker.state != Fighter.State.KO:
-		attacker.position = Vector2(640.0 - away_dir * 140.0, Fighter.FLOOR_Y)
-		attacker.grounded = true
-		attacker.velocity = Vector2.ZERO
-		attacker.facing = int(away_dir)
-		attacker.current_move = {}
-		attacker.state = Fighter.State.IDLE
-	if victim.state != Fighter.State.KO:
-		victim.position = Vector2(640.0 + away_dir * 165.0, Fighter.FLOOR_Y - 90.0)
-		victim.grounded = false
-		victim.velocity = Vector2(away_dir * 260.0, -320.0)
-		victim.facing = int(-away_dir)
-		victim.wall_bounce_used = false
+
+func _step_stage_transition(dt: float) -> void:
+	trans_timer += dt
+	if p1 != null:
+		p1.step_cutscene_visual(dt)
+	if p2 != null:
+		p2.step_cutscene_visual(dt)
+	var prog: float = clampf(trans_timer / trans_duration, 0.0, 1.0)
+	var t_col: Color = Color("#a855f7") if is_boss_fight else Color("#38bdf8")
+	var tun_info: Dictionary = {"active": true, "prog": prog, "dir": trans_break_dir, "col": t_col}
+	stage.set_transition_visual(tun_info)
+	vfx.set_transition_tunnel(tun_info)
+
+	if prog < 0.24:
+		dramatic_zoom = lerpf(0.24, 0.16, prog / 0.24)
+		if trans_victim != null:
+			trans_victim.position.x += trans_break_dir * 620.0 * dt
+			trans_victim.position.y = lerpf(trans_victim.position.y, Fighter.FLOOR_Y - 125.0, clampf(dt * 8.0, 0.0, 1.0))
+	elif prog < 0.50:
+		if trans_victim != null:
+			trans_victim.position.x += trans_break_dir * 1350.0 * dt
+		if trans_attacker != null:
+			trans_attacker.position.x += trans_break_dir * 950.0 * dt
+	else:
+		if not trans_stage_swapped:
+			trans_stage_swapped = true
+			if not is_boss_fight:
+				active_stage_id = trans_target_stage
+				stage.setup(active_stage_id)
+				p1.active_stage_id = active_stage_id
+				p2.active_stage_id = active_stage_id
+				p1._update_body_shader_uniforms()
+				p2._update_body_shader_uniforms()
+				SfxPlayer.play_bgm("stage_%d" % active_stage_id)
+			else:
+				stage.trigger_super_flash(Color("#a855f7"))
+			_clear_projectiles()
+			_reset_stage_mechanics()
+			stage.set_transition_visual(tun_info)
+			vfx.set_transition_tunnel(tun_info)
+			if trans_attacker != null:
+				trans_attacker.position = Vector2(640.0 - trans_break_dir * 480.0, Fighter.FLOOR_Y - 60.0)
+				trans_attacker.grounded = false
+				trans_attacker.facing = int(trans_break_dir)
+			if trans_victim != null:
+				trans_victim.position = Vector2(640.0 - trans_break_dir * 220.0, Fighter.FLOOR_Y - 140.0)
+				trans_victim.grounded = false
+				trans_victim.facing = int(-trans_break_dir)
+				trans_victim.wall_bounce_used = false
+		var p_in: float = clampf((prog - 0.50) / 0.50, 0.0, 1.0)
+		var ease_out: float = 1.0 - pow(1.0 - p_in, 2.5)
+		if trans_attacker != null and trans_attacker.state != Fighter.State.KO:
+			var a_start_x: float = 640.0 - trans_break_dir * 480.0
+			var a_end_x: float = 640.0 - trans_break_dir * 155.0
+			trans_attacker.position.x = lerpf(a_start_x, a_end_x, ease_out)
+			trans_attacker.position.y = lerpf(Fighter.FLOOR_Y - 60.0, Fighter.FLOOR_Y, minf(1.0, p_in * 1.4))
+			if p_in >= 0.72:
+				trans_attacker.grounded = true
+				trans_attacker.velocity = Vector2.ZERO
+				trans_attacker.current_move = {}
+				trans_attacker.state = Fighter.State.IDLE
+		if trans_victim != null:
+			var v_start_x: float = 640.0 - trans_break_dir * 220.0
+			var v_end_x: float = 640.0 + trans_break_dir * 185.0
+			trans_victim.position.x = lerpf(v_start_x, v_end_x, ease_out)
+			if p_in < 0.72:
+				trans_victim.position.y = lerpf(Fighter.FLOOR_Y - 140.0, Fighter.FLOOR_Y, p_in / 0.72)
+			else:
+				trans_victim.position.y = Fighter.FLOOR_Y
+				if trans_victim.state != Fighter.State.KO:
+					trans_victim.grounded = true
+					trans_victim.state = Fighter.State.KNOCKDOWN
+					trans_victim.state_timer = 0.25
+					trans_victim.velocity = Vector2.ZERO
+				if not trans_landed:
+					trans_landed = true
+					shake_mag = 12.0
+					SfxPlayer.play("land", 0.05, -3.0, 0.90)
+					stage.add_floor_decal(v_end_x, "crack", Color("#38bdf8"))
+					vfx.spawn("land_puff", Vector2(v_end_x, Fighter.FLOOR_Y), Color("#bae6fd"))
+
+	if trans_timer >= trans_duration:
+		stage.set_transition_visual({})
+		vfx.set_transition_tunnel({})
+		dramatic_zoom = 0.0
+		phase = Phase.FIGHTING
+		_check_round_end()

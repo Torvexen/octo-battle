@@ -786,9 +786,9 @@ func _curve_guard(root: Vector2, slot: int, total: int, f: float, s: float) -> P
 func _curve_wall_cling(root: Vector2, slot: int, total: int, wall_side: int, s: float) -> PackedVector2Array:
 	var dir_w: float = float(wall_side) if wall_side != 0 else -1.0
 	var y_spread: float = lerpf(-52.0, 22.0, float(slot) / float(maxi(total - 1, 1))) * s
-	var wall_x: float = dir_w * 28.0 * s
+	var wall_x: float = dir_w * 34.0 * s
 	var tip := Vector2(wall_x, root.y + y_spread)
-	var p1 := root + Vector2(dir_w * 10.0 * s, y_spread * 0.25 - 10.0 * s)
+	var p1 := root + Vector2(dir_w * 12.0 * s, y_spread * 0.25 - 10.0 * s)
 	var p2 := Vector2(wall_x - dir_w * 12.0 * s, root.y + y_spread * 0.72)
 	return _build_bezier(root, p1, p2, tip)
 
@@ -1434,13 +1434,30 @@ func draw_arm_vfx_overlay(
 			canvas.draw_arc(tip_pt, 7.5 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(1.0, 0.9, 0.35, 0.85), 2.2, aa)
 		elif role == Role.WALL_CLING:
 			var w_pt: Vector2 = pts[POINTS_PER_ARM - 1]
-			canvas.draw_circle(w_pt, 8.5 * body_scale, Color(0.18, 0.88, 1.0, 0.42))
-			canvas.draw_arc(w_pt, 8.0 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color("#fde047"), 2.3, aa)
+			var seg_seg: int = 8 if _is_web else 12
+			for r_idx in range(2):
+				var rp: float = fmod(anim_time * 2.4 + float(i) * 0.25 + float(r_idx) * 0.5, 1.0)
+				var rr: float = (5.0 + rp * 11.0) * body_scale
+				canvas.draw_arc(w_pt, rr, 0.0, TAU, seg_seg, Color(0.55, 0.94, 1.0, (1.0 - rp) * 0.75), 1.8, aa)
+			canvas.draw_circle(w_pt, 5.2 * body_scale, Color(0.22, 0.90, 1.0, 0.65))
+			canvas.draw_arc(w_pt, 5.8 * body_scale, 0.0, TAU, seg_seg, Color("#fde047"), 2.0, aa)
 		elif role == Role.ENTANGLED:
-			var e_mid: Vector2 = pts[int(POINTS_PER_ARM * 0.65)]
 			var e_p: float = 0.68 + 0.32 * sin(anim_time * 18.0 + float(i))
-			canvas.draw_arc(e_mid, 11.5 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(0.75, 0.38, 1.0, 0.85 * e_p), 2.6, aa)
-			canvas.draw_arc(e_mid, 7.2 * body_scale, anim_time * 6.0, anim_time * 6.0 + PI * 1.4, 8 if _is_web else 12, Color("#38bdf8"), 2.0, aa)
+			var e_seg: int = 8 if _is_web else 12
+			for j in [4, 7, 10]:
+				var idx_p: int = mini(j, pts.size() - 1)
+				var c_pt: Vector2 = pts[idx_p]
+				var prev_pt: Vector2 = pts[maxi(0, idx_p - 1)]
+				var tang: Vector2 = (c_pt - prev_pt).normalized()
+				var perp := Vector2(-tang.y, tang.x)
+				var w_coil: float = (10.5 - float(j) * 0.25) * body_scale
+				canvas.draw_line(c_pt - perp * w_coil + tang * 2.5 * body_scale, c_pt + perp * w_coil - tang * 2.5 * body_scale, Color(0.75, 0.38, 1.0, 0.92 * e_p), 3.4 * body_scale, aa)
+				canvas.draw_line(c_pt + perp * w_coil + tang * 2.5 * body_scale, c_pt - perp * w_coil - tang * 2.5 * body_scale, Color(0.22, 0.74, 0.97, 0.88 * e_p), 2.4 * body_scale, aa)
+			var e_mid: Vector2 = pts[int(POINTS_PER_ARM * 0.65)]
+			var orb_ang: float = anim_time * 7.5 + float(i) * 1.3
+			canvas.draw_circle(e_mid + Vector2(cos(orb_ang), sin(orb_ang)) * 10.5 * body_scale, 2.8 * body_scale, Color("#38bdf8"))
+			canvas.draw_circle(e_mid + Vector2(cos(orb_ang + PI), sin(orb_ang + PI)) * 10.5 * body_scale, 2.8 * body_scale, Color("#c084fc"))
+			canvas.draw_arc(e_mid, 11.0 * body_scale, 0.0, TAU, e_seg, Color(0.75, 0.38, 1.0, 0.65 * e_p), 2.0, aa)
 		elif role == Role.GUARD:
 			var g_pt: Vector2 = pts[POINTS_PER_ARM - 3]
 			canvas.draw_arc(g_pt, 11.0 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(0.35, 0.96, 1.0, 0.55), 2.4, aa)
