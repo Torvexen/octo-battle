@@ -43,6 +43,10 @@ var _initializing: bool = false
 var _last_touch_layout: bool = false
 var _active_modal: String = "" # "", "settings", "records", "guide"
 var _focus_map: Dictionary = {}
+var _last_vp: Vector2 = Vector2.ZERO
+var _settings_center: CenterContainer
+var _records_center: CenterContainer
+var _guide_center: CenterContainer
 
 
 func _ready() -> void:
@@ -65,6 +69,8 @@ func _ready() -> void:
 	_rebuild_ui("arcade")
 	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
 		get_viewport().size_changed.connect(_sync_viewport_layout)
+	if not GameState.safe_area_changed.is_connected(_sync_viewport_layout):
+		GameState.safe_area_changed.connect(_sync_viewport_layout)
 	_sync_viewport_layout()
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.play_bgm("menu_title")
@@ -74,13 +80,23 @@ func _sync_viewport_layout() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0:
 		vp = Vector2(1280.0, 720.0)
-	position = GameState.get_viewport_offset(vp)
+	_last_vp = vp
+	var lay: Dictionary = GameState.get_ui_layout(vp)
+	var s: float = float(lay["scale"])
+	var safe_r: Rect2 = lay["safe_rect"]
+	position = lay["pos"]
+	scale = Vector2(s, s)
 	size = Vector2(1280.0, 720.0)
 	for ov in [_settings_overlay, _records_overlay, _guide_overlay]:
 		if ov != null:
 			ov.set_anchors_preset(Control.PRESET_TOP_LEFT)
-			ov.position = -position
-			ov.size = vp
+			ov.position = -position / s
+			ov.size = vp / s
+	for ctr in [_settings_center, _records_center, _guide_center]:
+		if ctr != null:
+			ctr.set_anchors_preset(Control.PRESET_TOP_LEFT)
+			ctr.position = safe_r.position / s
+			ctr.size = safe_r.size / s
 
 
 func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> void:
@@ -269,7 +285,8 @@ func _build_settings_modal() -> void:
 	add_child(_settings_overlay)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_settings_center = center
+	center.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_settings_overlay.add_child(center)
 
@@ -427,7 +444,8 @@ func _build_records_modal() -> void:
 	add_child(_records_overlay)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_records_center = center
+	center.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_records_overlay.add_child(center)
 
@@ -472,7 +490,8 @@ func _build_guide_modal() -> void:
 	add_child(_guide_overlay)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_guide_center = center
+	center.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_guide_overlay.add_child(center)
 
@@ -599,6 +618,9 @@ func _update_pad_label() -> void:
 
 
 func _process(dt: float) -> void:
+	var vp_now: Vector2 = get_viewport_rect().size
+	if vp_now.x >= 100.0 and vp_now != _last_vp:
+		_sync_viewport_layout()
 	var touch_now: bool = GameState.is_touch_active()
 	if touch_now != _last_touch_layout:
 		_rebuild_ui("arcade", _active_modal)
@@ -628,22 +650,20 @@ func _draw() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0:
 		vp = Vector2(1280.0, 720.0)
-	var full_rect := Rect2(-position.x, -position.y, vp.x, vp.y)
+	var s: float = maxf(scale.x, 0.01)
 
-	# High-res painted anime key art with calm underwater breathing zoom
+	# Fullscreen painted anime backdrop & drifting ocean atmosphere spanning edge-to-edge
+	draw_set_transform(-position / s, 0.0, Vector2(1.0 / s, 1.0 / s))
 	if bg_tex != null:
 		var z: float = 1.015 + sin(anim_t * 0.45) * 0.008
-		draw_texture_rect(bg_tex, GameState.get_cover_bg_rect(vp, position, bg_tex, z), false)
-		draw_rect(full_rect, Color(0.015, 0.055, 0.13, 0.38))
+		draw_texture_rect(bg_tex, GameState.get_cover_bg_rect(vp, Vector2.ZERO, bg_tex, z), false)
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.015, 0.055, 0.13, 0.38))
 	else:
 		var step_h: float = ceilf(vp.y / 20.0) + 2.0
 		for i in range(20):
 			var t: float = float(i) / 19.0
 			var c: Color = Color("#0c4a6e").lerp(Color("#041526"), t)
-			draw_rect(Rect2(full_rect.position.x, full_rect.position.y + float(i) * step_h, vp.x, step_h), c)
-
-	# Sunlit volumetric light shafts & calm drifting plankton motes across full expanded viewport
-	draw_set_transform(-position, 0.0, Vector2.ONE)
+			draw_rect(Rect2(0.0, float(i) * step_h, vp.x, step_h), c)
 	GameState.draw_ocean_atmosphere(self, vp, anim_t)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 

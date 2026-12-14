@@ -58,8 +58,12 @@ var ink_bar_p2: ColorRect
 var pause_btn: Button
 var pause_overlay: ColorRect
 var match_over_overlay: ColorRect
+var _pause_center: CenterContainer = null
+var _match_over_center: CenterContainer = null
+var _confirm_center: CenterContainer = null
 var _pause_panel: PanelContainer = null
 var _match_over_panel: PanelContainer = null
+var _last_vp: Vector2 = Vector2.ZERO
 var match_winner_label: Label
 var match_extra_label: Label
 var match_stats_label: Label
@@ -140,6 +144,8 @@ func _ready() -> void:
 	_layout_for_touch(GameState.is_touch_active())
 	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
 		get_viewport().size_changed.connect(_sync_viewport_layout)
+	if not GameState.safe_area_changed.is_connected(_sync_viewport_layout):
+		GameState.safe_area_changed.connect(_sync_viewport_layout)
 	_sync_viewport_layout()
 
 
@@ -147,9 +153,20 @@ func _sync_viewport_layout() -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if vp.x < 100.0:
 		vp = Vector2(1280.0, 720.0)
-	var off: Vector2 = GameState.get_viewport_offset(vp)
+	_last_vp = vp
+	var lay: Dictionary = GameState.get_ui_layout(vp)
+	var s: float = float(lay["scale"])
+	var safe_r: Rect2 = lay["safe_rect"]
 	if hud_root != null:
-		hud_root.position = off
+		hud_root.position = lay["pos"]
+		hud_root.scale = Vector2(s, s)
+		hud_root.size = Vector2(1280.0, 720.0)
+	for ctr in [_pause_center, _match_over_center, _confirm_center]:
+		if ctr != null:
+			ctr.set_anchors_preset(Control.PRESET_TOP_LEFT)
+			ctr.position = safe_r.position
+			ctr.scale = Vector2(s, s)
+			ctr.size = safe_r.size / s
 
 
 func _layout_for_touch(touch_on: bool) -> void:
@@ -384,6 +401,9 @@ func hide_match_over() -> void:
 
 
 func _process(dt: float) -> void:
+	var vp_now: Vector2 = get_viewport().get_visible_rect().size
+	if vp_now.x >= 100.0 and vp_now != _last_vp:
+		_sync_viewport_layout()
 	var touch_now: bool = GameState.is_touch_active()
 	if touch_now != _last_touch_layout:
 		_layout_for_touch(touch_now)
@@ -451,7 +471,8 @@ func _build_pause_overlay() -> void:
 	add_child(pause_overlay)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_center = center
+	center.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pause_overlay.add_child(center)
 
@@ -570,7 +591,8 @@ func _build_match_over_overlay() -> void:
 	add_child(match_over_overlay)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_match_over_center = center
+	center.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	match_over_overlay.add_child(center)
 
@@ -668,7 +690,8 @@ func _build_confirm_overlay() -> void:
 	add_child(confirm_overlay)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_confirm_center = center
+	center.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	confirm_overlay.add_child(center)
 
@@ -904,8 +927,9 @@ class _HudDrawCanvas extends Control:
 		if hud.banner_timer > 0.0 and hud.banner_text != "":
 			var vp_b: Vector2 = get_viewport().get_visible_rect().size
 			var off_b: Vector2 = hud.hud_root.position if hud.hud_root != null else Vector2.ZERO
-			var bx_min: float = minf(-360.0, -off_b.x - 20.0)
-			var bx_max: float = maxf(1640.0, vp_b.x - off_b.x + 20.0)
+			var s_b: float = maxf(hud.hud_root.scale.x, 0.01) if hud.hud_root != null else 1.0
+			var bx_min: float = minf(-360.0, (-off_b.x - 20.0) / s_b)
+			var bx_max: float = maxf(1640.0, (vp_b.x - off_b.x + 20.0) / s_b)
 			var bw_full: float = bx_max - bx_min
 			var prog: float = 1.0 - (hud.banner_timer / hud.banner_duration)
 			var alpha: float = 1.0 if prog < 0.78 else (1.0 - (prog - 0.78) / 0.22)
@@ -1001,8 +1025,9 @@ class _HudDrawCanvas extends Control:
 	func _draw_super_cutin(hud: BattleHUD, font: Font) -> void:
 		var vp_c: Vector2 = get_viewport().get_visible_rect().size
 		var off_c: Vector2 = hud.hud_root.position if hud.hud_root != null else Vector2.ZERO
-		var cx_min: float = minf(-360.0, -off_c.x - 20.0)
-		var cx_max: float = maxf(1640.0, vp_c.x - off_c.x + 20.0)
+		var s_c: float = maxf(hud.hud_root.scale.x, 0.01) if hud.hud_root != null else 1.0
+		var cx_min: float = minf(-360.0, (-off_c.x - 20.0) / s_c)
+		var cx_max: float = maxf(1640.0, (vp_c.x - off_c.x + 20.0) / s_c)
 		var prog: float = 1.0 - (hud.cutin_timer / hud.cutin_duration)
 		var slide_in: float = clampf(prog * 5.0, 0.0, 1.0)
 		var fade_out: float = 1.0 if prog < 0.72 else (1.0 - (prog - 0.72) / 0.28)

@@ -41,9 +41,11 @@ var _btn_primary: Button
 var _btn_secondary: Button
 var _btn_tertiary: Button
 var _confirm_overlay: ColorRect = null
+var _confirm_center: CenterContainer = null
 var _confirm_panel: PanelContainer = null
 var _confirm_stay_btn: Button = null
 var _confirm_leave_btn: Button = null
+var _last_vp: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
@@ -51,6 +53,8 @@ func _ready() -> void:
 	size = Vector2(1280.0, 720.0)
 	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
 		get_viewport().size_changed.connect(_sync_viewport_layout)
+	if not GameState.safe_area_changed.is_connected(_sync_viewport_layout):
+		GameState.safe_area_changed.connect(_sync_viewport_layout)
 	_sync_viewport_layout()
 	bg_tex = GameState.load_texture("res://assets/bg_abyssal_trench.jpg")
 	roster = FighterRoster.get_all()
@@ -88,7 +92,8 @@ func _build_confirm_modal() -> void:
 	add_child(_confirm_overlay)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_confirm_center = center
+	center.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_confirm_overlay.add_child(center)
 
@@ -341,6 +346,9 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _process(dt: float) -> void:
+	var vp_now: Vector2 = get_viewport_rect().size
+	if vp_now.x >= 100.0 and vp_now != _last_vp:
+		_sync_viewport_layout()
 	anim_t += dt
 	if _confirm_overlay != null and _confirm_overlay.visible:
 		if Input.is_action_just_pressed("ui_cancel"):
@@ -390,28 +398,36 @@ func _sync_viewport_layout() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0:
 		vp = Vector2(1280.0, 720.0)
-	position = GameState.get_viewport_offset(vp)
+	_last_vp = vp
+	var lay: Dictionary = GameState.get_ui_layout(vp)
+	var s: float = float(lay["scale"])
+	var safe_r: Rect2 = lay["safe_rect"]
+	position = lay["pos"]
+	scale = Vector2(s, s)
 	size = Vector2(1280.0, 720.0)
 	if _confirm_overlay != null:
 		_confirm_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_confirm_overlay.position = -position
-		_confirm_overlay.size = vp
+		_confirm_overlay.position = -position / s
+		_confirm_overlay.size = vp / s
+	if _confirm_center != null:
+		_confirm_center.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_confirm_center.position = safe_r.position / s
+		_confirm_center.size = safe_r.size / s
 
 
 func _draw() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0:
 		vp = Vector2(1280.0, 720.0)
-	var full_rect := Rect2(-position.x, -position.y, vp.x, vp.y)
+	var s: float = maxf(scale.x, 0.01)
 
+	draw_set_transform(-position / s, 0.0, Vector2(1.0 / s, 1.0 / s))
 	if bg_tex != null:
 		var z: float = 1.015 + sin(anim_t * 0.4) * 0.008
-		draw_texture_rect(bg_tex, GameState.get_cover_bg_rect(vp, position, bg_tex, z), false)
-		draw_rect(full_rect, Color(0.015, 0.05, 0.13, 0.72))
+		draw_texture_rect(bg_tex, GameState.get_cover_bg_rect(vp, Vector2.ZERO, bg_tex, z), false)
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.015, 0.05, 0.13, 0.72))
 	else:
-		draw_rect(full_rect, Color("#041426"))
-
-	draw_set_transform(-position, 0.0, Vector2.ONE)
+		draw_rect(Rect2(Vector2.ZERO, vp), Color("#041426"))
 	GameState.draw_ocean_atmosphere(self, vp, anim_t, Color(0.35, 0.75, 1.0, 0.04))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
