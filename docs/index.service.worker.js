@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1797254234|2680794';
+const CACHE_VERSION = '1797258003|2733753';
 /** @type {string} */
 const CACHE_PREFIX = 'Octo Battle-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;

@@ -592,6 +592,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		entangle_timer = maxf(0.0, entangle_timer - dt)
 		if entangle_timer <= 0.0:
 			entangled_arms = 0
+			spawn_vfx.emit("ring", position + Vector2(0.0, -54.0), Color("#c084fc"), "")
 	if momentum_timer > 0.0:
 		momentum_timer = maxf(0.0, momentum_timer - dt)
 		_vfx_accum_momentum += dt
@@ -912,7 +913,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			if can_control and (bool(inp.get("light_just", false)) or bool(inp.get("heavy_just", false))):
 				state = State.AIRBORNE
 				velocity = Vector2(away_dir * 460.0, -180.0)
-				spawn_vfx.emit("bubble_pop", position + Vector2(away_dir * 18.0, -48.0), data["colors"]["accent"], "")
+				spawn_vfx.emit("hit_water", position + Vector2(away_dir * 20.0, -48.0), data["colors"]["accent"], "")
 				if bool(inp.get("heavy_just", false)):
 					_start_heavy(inp)
 				else:
@@ -923,6 +924,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 				invuln_timer = maxf(invuln_timer, 0.12)
 				squash = Vector2(1.24, 0.78)
 				SfxPlayer.play("jet_dash", 0.06, -5.0, 1.15)
+				spawn_vfx.emit("hit_water", position + Vector2(away_dir * 20.0, -46.0), data["colors"]["accent"], "")
 				spawn_vfx.emit("ring", position + Vector2(away_dir * 16.0, -46.0), data["colors"]["accent"], "")
 			elif wall_cling_timer <= 0.0 or (can_control and down_held):
 				state = State.AIRBORNE
@@ -1000,6 +1002,45 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	)
 	for step_pos in arm_system.step_dust_events:
 		spawn_vfx.emit("foot_dust", step_pos, data["colors"]["accent"], "")
+	_update_body_shader_uniforms()
+	_queue_all_redraws()
+
+
+func step_cutscene_visual(dt: float) -> void:
+	if data.is_empty():
+		return
+	anim_time += dt
+	flash_timer = maxf(0.0, flash_timer - dt)
+	squash = squash.lerp(Vector2.ONE, minf(1.0, dt * 12.0))
+	_update_cached_posture()
+	arm_system.update_arms(
+		dt,
+		facing,
+		Vector2(0.0, _cached_bob_y),
+		velocity,
+		grounded,
+		maxf(0.0, FLOOR_Y - position.y),
+		false,
+		false,
+		state == State.HITSTUN or state == State.KNOCKDOWN,
+		state == State.KO,
+		{},
+		Vector2.ZERO,
+		0,
+		float(data["arm_reach"]),
+		float(data["body_scale"]),
+		float(data.get("hover_height", 0.0)) > 0.0,
+		false,
+		str(data["style"]),
+		position,
+		_cached_tilt,
+		squash,
+		false,
+		facing,
+		entangled_arms,
+		false,
+		0
+	)
 	_update_body_shader_uniforms()
 	_queue_all_redraws()
 
@@ -3019,6 +3060,8 @@ func receive_hit(
 	var mom_dmg_mult: float = 1.12 if (attacker != null and attacker.momentum_timer > 0.0) else 1.0
 	var hp_pct: float = hp / maxf(max_hp, 1.0)
 	var guts_mult: float = 0.75 if hp_pct <= 0.20 else (0.85 if hp_pct <= 0.40 else 1.0)
+	if guts_mult < 1.0:
+		spawn_vfx.emit("guts_glint", position + Vector2(0.0, -56.0), Color("#fde047"), "")
 	var final_dmg: int = int(roundf(raw_damage * combo_scale * mom_dmg_mult * guts_mult * (1.15 if is_counter else 1.0)))
 
 	hp = maxf(0.0, hp - float(final_dmg))
@@ -3256,6 +3299,20 @@ func _draw() -> void:
 			draw_arc(mantle_pos, aura_r, 0.0, TAU, 24, Color(acc.r, acc.g, acc.b, aura_a), 4.5, aa)
 		var pulse_gold: float = 0.3 + 0.25 * sin(anim_time * 12.0)
 		draw_circle(mantle_pos, 48.0 * s, Color(1.0, 0.85, 0.25, pulse_gold * 0.28))
+
+	# Wall-Break Momentum golden-cyan slipstream aura
+	if momentum_timer > 0.0 and state != State.KO:
+		var m_p: float = 0.65 + 0.35 * sin(anim_time * 15.0)
+		var m_seg: int = 16 if _use_web_fast_render else 22
+		draw_arc(mantle_pos, (50.0 + sin(anim_time * 11.0) * 3.0) * s, anim_time * 3.0, anim_time * 3.0 + PI * 1.35, m_seg, Color(1.0, 0.84, 0.32, 0.55 * m_p), 3.4, aa)
+		draw_arc(mantle_pos, (43.0 - sin(anim_time * 11.0) * 2.5) * s, -anim_time * 2.6, -anim_time * 2.6 + PI * 1.25, m_seg, Color(0.22, 0.82, 0.98, 0.48 * m_p), 2.8, aa)
+
+	# Ink Veil subtle swirling stealth contour arcs
+	if in_ink_veil and state != State.KO:
+		var v_seg: int = 14 if _use_web_fast_render else 20
+		var v_p: float = 0.55 + 0.35 * sin(anim_time * 8.5)
+		draw_arc(mantle_pos, 46.0 * s, anim_time * 1.8, anim_time * 1.8 + PI * 0.85, v_seg, Color(0.22, 0.74, 0.97, 0.48 * v_p), 2.4, aa)
+		draw_arc(mantle_pos, 52.0 * s, anim_time * 1.8 + PI, anim_time * 1.8 + PI * 1.85, v_seg, Color(0.75, 0.38, 1.0, 0.42 * v_p), 2.2, aa)
 
 
 func _draw_body_inside_group(canvas: CanvasItem) -> void:

@@ -11,6 +11,7 @@ var starbursts: Array[Dictionary] = []
 var crescents: Array[Dictionary] = []
 var callouts: Array[Dictionary] = []
 var ink_veils: Array[Dictionary] = []
+var transition_tunnel: Dictionary = {}
 var _was_non_empty: bool = false
 var _is_web: bool = false
 var paused: bool = false
@@ -26,6 +27,13 @@ func set_ink_veils(veils: Array[Dictionary]) -> void:
 	if not ink_veils.is_empty():
 		_was_non_empty = true
 		queue_redraw()
+
+
+func set_transition_tunnel(st: Dictionary) -> void:
+	transition_tunnel = st
+	if bool(st.get("active", false)):
+		_was_non_empty = true
+	queue_redraw()
 
 
 func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
@@ -260,6 +268,9 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 					"age": 0.0,
 					"mode": "flame",
 				})
+		"guts_glint":
+			rings.append({"pos": pos, "r": 18.0, "max_r": 62.0, "col": Color("#fde047"), "life": 0.20, "age": 0.0, "w": 3.5})
+			_spawn_streaks(pos, Color("#fde047"), 5, 220.0)
 		"callout":
 			callouts.append({
 				"pos": pos,
@@ -344,7 +355,7 @@ func _process(dt: float) -> void:
 			callouts.remove_at(c_idx)
 		c_idx -= 1
 
-	var has_any: bool = not (particles.is_empty() and rings.is_empty() and starbursts.is_empty() and crescents.is_empty() and callouts.is_empty() and ink_veils.is_empty())
+	var has_any: bool = not (particles.is_empty() and rings.is_empty() and starbursts.is_empty() and crescents.is_empty() and callouts.is_empty() and ink_veils.is_empty() and not bool(transition_tunnel.get("active", false)))
 	if has_any or _was_non_empty:
 		queue_redraw()
 		_was_non_empty = has_any
@@ -356,19 +367,40 @@ func _draw() -> void:
 	var arc_segs: int = 10 if _is_web else 16
 	var arc_inner_segs: int = 8 if _is_web else 14
 
-	# 0. Foreground Swirling Ink Veil Mist Shroud
+	# 0. Foreground Billowing Ink Veil Shroud & Stage-Transition Foam Tunnel
 	for v in ink_veils:
 		var vpos: Vector2 = Vector2(v.get("pos", Vector2.ZERO))
 		var vrad: float = float(v.get("radius", 138.0))
 		var vage: float = float(v.get("age", 0.0))
 		var vdur: float = maxf(0.1, float(v.get("duration", 2.6)))
 		var vfade: float = minf(1.0, vage / 0.16) * (1.0 if vage < vdur - 0.32 else maxf(0.0, (vdur - vage) / 0.32))
+		var own_idx: int = int(v.get("owner_idx", 0))
+		var rim_c: Color = Color("#38bdf8") if own_idx == 0 else Color("#e879f9")
 		var b_col: Color = v.get("ink_col", Color("#1b1336"))
-		var a_col: Color = v.get("accent_col", Color("#2ec4b6"))
-		var sw: float = sin(vage * 5.2) * 14.0
-		draw_circle(vpos + Vector2(sw, -12.0), vrad * 0.56, Color(b_col.r, b_col.g, b_col.b, 0.30 * vfade))
-		draw_circle(vpos + Vector2(-sw * 0.8, 18.0), vrad * 0.44, Color(b_col.r, b_col.g, b_col.b, 0.26 * vfade))
-		draw_arc(vpos, vrad * 0.94, -vage * 2.8, -vage * 2.8 + PI * 1.15, arc_segs, Color(a_col.r, a_col.g, a_col.b, 0.45 * vfade), 3.2, aa)
+		var a_col: Color = v.get("accent_col", rim_c).lerp(rim_c, 0.45)
+		for f_i in range(4):
+			var ang_f: float = float(f_i) * (TAU / 4.0) - vage * 1.4
+			var off_f: Vector2 = Vector2(cos(ang_f) * 34.0, sin(ang_f) * 20.0)
+			var puff_r: float = vrad * 0.48
+			if GameState.tex_glow != null:
+				draw_texture_rect(GameState.tex_glow, Rect2(vpos.x + off_f.x - puff_r, vpos.y + off_f.y - puff_r, puff_r * 2.0, puff_r * 2.0), false, Color(b_col.r, b_col.g, b_col.b, 0.38 * vfade))
+			else:
+				draw_circle(vpos + off_f, puff_r * 0.65, Color(b_col.r, b_col.g, b_col.b, 0.25 * vfade))
+			var drop_p: Vector2 = vpos + Vector2(cos(ang_f * 1.7 + 0.8) * vrad * 0.58, sin(ang_f * 1.3) * 36.0)
+			draw_circle(drop_p, 4.5, Color(a_col.r, a_col.g, a_col.b, 0.62 * vfade))
+		draw_arc(vpos, vrad * 0.94, -vage * 2.8, -vage * 2.8 + PI * 1.15, arc_segs, Color(a_col.r, a_col.g, a_col.b, 0.42 * vfade), 3.0, aa)
+
+	if bool(transition_tunnel.get("active", false)):
+		var tprog: float = clampf(float(transition_tunnel.get("prog", 0.0)), 0.0, 1.0)
+		if tprog >= 0.22 and tprog <= 0.88:
+			var tdir: float = float(transition_tunnel.get("dir", 1.0))
+			var tfade: float = sin(clampf((tprog - 0.22) / 0.66, 0.0, 1.0) * PI)
+			var tcol: Color = transition_tunnel.get("col", Color("#38bdf8"))
+			for k in range(10):
+				var py: float = 95.0 + float(k) * 58.0
+				var px_t: float = fmod(tprog * 2200.0 * (-tdir) + float(k) * 310.0 + 4800.0, 1680.0) - 200.0
+				draw_line(Vector2(px_t - 95.0, py), Vector2(px_t + 95.0, py), Color(1.0, 1.0, 1.0, 0.52 * tfade), 3.8, aa)
+				draw_circle(Vector2(px_t, py), 6.0, Color(tcol.r, tcol.g, tcol.b, 0.55 * tfade))
 
 	# 1. Spiky Anime Impact Starbursts!
 	for sb in starbursts:

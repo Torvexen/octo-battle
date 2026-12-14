@@ -826,10 +826,14 @@ class _HudDrawCanvas extends Control:
 		var p1_ratio: float = clampf(hud.p1.hp / hud.p1.max_hp, 0.0, 1.0)
 		_draw_skew_bar(p1_x, bar_y, bar_w, bar_h, skew, 1.0, Color(0.03, 0.07, 0.14, 0.94), 3.5)
 		_draw_skew_bar(p1_x, bar_y, bar_w, bar_h, skew, 1.0, Color(0.16, 0.06, 0.12, 0.92), 0.0)
+		var hud_t: float = float(Time.get_ticks_msec()) * 0.001
 		_draw_skew_bar_fill(p1_x, bar_y, bar_w, bar_h, skew, hud.p1_hp_trail, true, Color("#facc15"))
 		var p1_hp_col: Color = Color("#22c55e") if p1_ratio > 0.35 else Color("#ef4444")
 		_draw_skew_bar_fill(p1_x, bar_y, bar_w, bar_h, skew, p1_ratio, true, p1_hp_col)
 		_draw_skew_bar_fill(p1_x, bar_y, bar_w, 9.0, skew * 0.3, p1_ratio, true, Color(1.0, 1.0, 1.0, 0.30))
+		if p1_ratio <= 0.40 and hud.p1.hp > 0.0:
+			var g1_a: float = 0.45 + 0.35 * sin(hud_t * 9.0)
+			_draw_skew_bar_fill(p1_x, bar_y, bar_w, 4.0, skew * 0.14, p1_ratio, true, Color(1.0, 0.86, 0.30, g1_a))
 		var p1_rim: Color = Color("#fb7185") if hud.p1.rage_active else Color("#38bdf8")
 		_draw_skew_outline(p1_x, bar_y, bar_w, bar_h, skew, p1_rim, 3.6 if hud.p1.rage_active else 2.8)
 
@@ -842,6 +846,9 @@ class _HudDrawCanvas extends Control:
 		var p2_hp_col: Color = Color("#22c55e") if p2_ratio > 0.35 else Color("#ef4444")
 		_draw_skew_bar_fill(p2_x, bar_y, bar_w, bar_h, -skew, p2_ratio, false, p2_hp_col)
 		_draw_skew_bar_fill(p2_x, bar_y, bar_w, 9.0, -skew * 0.3, p2_ratio, false, Color(1.0, 1.0, 1.0, 0.30))
+		if p2_ratio <= 0.40 and hud.p2.hp > 0.0:
+			var g2_a: float = 0.45 + 0.35 * sin(hud_t * 9.0)
+			_draw_skew_bar_fill(p2_x, bar_y, bar_w, 4.0, -skew * 0.14, p2_ratio, false, Color(1.0, 0.86, 0.30, g2_a))
 		var p2_rim: Color = Color("#fb7185") if hud.p2.rage_active else Color("#f43f5e")
 		_draw_skew_outline(p2_x, bar_y, bar_w, bar_h, -skew, p2_rim, 3.6 if hud.p2.rage_active else 2.8)
 
@@ -896,8 +903,8 @@ class _HudDrawCanvas extends Control:
 		_draw_trait_gauge(Vector2(720.0, 88.0), hud.p2, false, f_bold)
 
 		# --- INK / SUPER METER FRAMES & BURST BADGES ---
-		_draw_ink_frame(hud.ink_bar_p1.position, hud.ink_bar_p1.size.x, hud.ink_bar_p1.size.y, hud.p1.ink, true, f_bold, hud.p1.burst_ready)
-		_draw_ink_frame(hud.ink_bar_p2.position, hud.ink_bar_p2.size.x, hud.ink_bar_p2.size.y, hud.p2.ink, false, f_bold, hud.p2.burst_ready)
+		_draw_ink_frame(hud.ink_bar_p1.position, hud.ink_bar_p1.size.x, hud.ink_bar_p1.size.y, hud.p1.ink, true, f_bold, hud.p1.burst_ready, hud.p1.momentum_timer > 0.0)
+		_draw_ink_frame(hud.ink_bar_p2.position, hud.ink_bar_p2.size.x, hud.ink_bar_p2.size.y, hud.p2.ink, false, f_bold, hud.p2.burst_ready, hud.p2.momentum_timer > 0.0)
 
 		# Quick 4-button hint above Pause button (hidden in Touch mode for clean mobile viewport)
 		if not GameState.is_touch_active():
@@ -1129,6 +1136,8 @@ class _HudDrawCanvas extends Control:
 			draw_rect(Rect2(rx, pos.y, cap_w, 4.0), Color(1.0, 1.0, 1.0, 0.30))
 			draw_rect(Rect2(rx, pos.y, cap_w, cap_h), Color(0.02, 0.05, 0.1, 0.8), false, 1.5)
 			if r == ArmSystem.Role.ENTANGLED:
+				var e_pulse: float = 0.55 + 0.45 * sin(float(Time.get_ticks_msec()) * 0.012 + float(i))
+				draw_rect(Rect2(rx - 2.0, pos.y - 2.0, cap_w + 4.0, cap_h + 4.0), Color(0.85, 0.48, 1.0, e_pulse), false, 2.2)
 				draw_line(Vector2(rx + 4.0, pos.y + 2.0), Vector2(rx + cap_w - 4.0, pos.y + cap_h - 2.0), Color.WHITE, 1.8)
 				draw_line(Vector2(rx + cap_w - 4.0, pos.y + 2.0), Vector2(rx + 4.0, pos.y + cap_h - 2.0), Color.WHITE, 1.8)
 
@@ -1204,14 +1213,20 @@ class _HudDrawCanvas extends Control:
 			GameState.draw_ui_text(self, font, Vector2(mx, pos.y + 12.0), GameState.t("momentum_tag"), HORIZONTAL_ALIGNMENT_CENTER, 86.0, 10, Color("#fde047"))
 
 
-	func _draw_ink_frame(pos: Vector2, w: float, h: float, ink_val: float, align_left: bool, font: Font, burst_ok: bool = true) -> void:
+	func _draw_ink_frame(pos: Vector2, w: float, h: float, ink_val: float, align_left: bool, font: Font, burst_ok: bool = true, has_momentum: bool = false) -> void:
 		var is_full: bool = ink_val >= Fighter.INK_MAX
 		for k in [1, 2, 3]:
 			var tx: float = pos.x + w * (float(k) * 0.25)
 			draw_line(Vector2(tx, pos.y), Vector2(tx, pos.y + h), Color(0.02, 0.05, 0.12, 0.85), 2.5)
 
-		var rim: Color = Color("#ffd166") if is_full else Color("#7dd3fc")
-		draw_rect(Rect2(pos.x, pos.y, w, h), rim, false, 3.0)
+		if has_momentum:
+			var m_pulse: float = 0.55 + 0.45 * sin(float(Time.get_ticks_msec()) * 0.014)
+			var m_col: Color = Color("#fde047").lerp(Color("#38bdf8"), m_pulse)
+			draw_rect(Rect2(pos.x - 3.0, pos.y - 3.0, w + 6.0, h + 6.0), Color(m_col.r, m_col.g, m_col.b, 0.60), false, 3.0)
+			draw_rect(Rect2(pos.x, pos.y, w, h), m_col, false, 3.2)
+		else:
+			var rim: Color = Color("#ffd166") if is_full else Color("#7dd3fc")
+			draw_rect(Rect2(pos.x, pos.y, w, h), rim, false, 3.0)
 
 		var lbl: String = GameState.t("ink_ready") if is_full else ("%s %d%%" % [GameState.t("ink_meter"), int(ink_val)])
 		var lbl_col: Color = Color("#ffd166") if is_full else Color.WHITE
