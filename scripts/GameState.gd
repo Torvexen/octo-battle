@@ -280,6 +280,16 @@ const STRINGS: Dictionary = {
 		"pillar_break_call": "ניפוץ עמוד!",
 		"current_surge_call": "זרם מעמקים!",
 		"crystal_burst_call": "פיצוץ קריסטל!",
+		"overhead_call": "מכה עילית!",
+		"low_call": "נמוכה!",
+		"ink_surge_call": "זינוק דיו!",
+		"ex_call": "EX מוכן!",
+		"air_throw_call": "הטלה אווירית!",
+		"overwhelm_call": "שטף 8 זרועות!",
+		"t_ink_ex": "EX",
+		"t_ink_surge": "זינוק",
+		"t_ink_super": "סופר",
+		"t_ink_burst": "חילוץ",
 		"close": "הבנתי, בואו נשחק!"
 	},
 	"en": {
@@ -486,6 +496,16 @@ const STRINGS: Dictionary = {
 		"pillar_break_call": "PILLAR SHATTER!",
 		"current_surge_call": "DEEP CURRENT!",
 		"crystal_burst_call": "VOID CRYSTAL!",
+		"overhead_call": "OVERHEAD!",
+		"low_call": "LOW HIT!",
+		"ink_surge_call": "INK SURGE!",
+		"ex_call": "EX READY!",
+		"air_throw_call": "AIR THROW!",
+		"overwhelm_call": "8-ARM FLOW!",
+		"t_ink_ex": "EX",
+		"t_ink_surge": "SURGE",
+		"t_ink_super": "SUPER",
+		"t_ink_burst": "BURST",
 		"close": "Got it!"
 	}
 }
@@ -1451,6 +1471,7 @@ func _setup_input_map() -> void:
 	_bind_action("solo_grapple", [KEY_I], -2)
 	_bind_action("solo_block", [KEY_U], -2)
 	_bind_action("solo_super", [KEY_O], -2)
+	_bind_action("solo_ink_act", [KEY_H], -2)
 	_bind_action("solo_burst", [KEY_B], -2)
 	_bind_action("solo_taunt", [KEY_V], -2)
 	_bind_action("solo_dash", [], -2)
@@ -1470,6 +1491,7 @@ func _setup_input_map() -> void:
 	_bind_action("p1_dash", [], 0, [JOY_BUTTON_RIGHT_SHOULDER])
 	_bind_key_with_location("p1_dash", KEY_SHIFT, KEY_LOCATION_LEFT)
 	_bind_action("p1_super", [KEY_Y], 0, [], JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_bind_action("p1_ink_act", [KEY_Q], 0, [], JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_bind_action("p1_burst", [KEY_B], 0, [JOY_BUTTON_LEFT_STICK])
 	_bind_action("p1_taunt", [KEY_V], 0, [JOY_BUTTON_BACK])
 
@@ -1487,6 +1509,7 @@ func _setup_input_map() -> void:
 	_bind_key_with_location("p2_dash", KEY_SHIFT, KEY_LOCATION_RIGHT)
 	_bind_key_with_location("p2_dash", KEY_CTRL, KEY_LOCATION_RIGHT)
 	_bind_action("p2_super", [KEY_O, KEY_KP_3], 1, [], JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_bind_action("p2_ink_act", [KEY_P, KEY_KP_9], 1, [], JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_bind_action("p2_burst", [KEY_N, KEY_KP_PERIOD], 1, [JOY_BUTTON_LEFT_STICK])
 	_bind_action("p2_taunt", [KEY_SLASH, KEY_KP_SUBTRACT], 1, [JOY_BUTTON_BACK])
 
@@ -1554,7 +1577,7 @@ func is_player_action_pressed(player_idx: int, suffix: String) -> bool:
 		return true
 	# In 1P modes (VS AI / Training / Arcade): allow natural two-hand keyboard (J K L I U O B V) + Arrow keys!
 	if player_idx == 0 and game_mode != GameMode.VS_PLAYER:
-		if suffix in ["light", "heavy", "special", "grapple", "block", "super", "burst", "taunt", "dash"]:
+		if suffix in ["light", "heavy", "special", "grapple", "block", "super", "ink_act", "burst", "taunt", "dash"]:
 			if Input.is_action_pressed("solo_" + suffix):
 				return true
 		elif suffix in ["left", "right", "up", "down"]:
@@ -1570,7 +1593,7 @@ func is_player_action_just_pressed(player_idx: int, suffix: String) -> bool:
 	if Input.is_action_just_pressed(prefix + suffix):
 		return true
 	if player_idx == 0 and game_mode != GameMode.VS_PLAYER:
-		if suffix in ["light", "heavy", "special", "grapple", "block", "super", "burst", "taunt", "dash"]:
+		if suffix in ["light", "heavy", "special", "grapple", "block", "super", "ink_act", "burst", "taunt", "dash"]:
 			if Input.is_action_just_pressed("solo_" + suffix):
 				return true
 		elif suffix in ["left", "right", "up", "down"]:

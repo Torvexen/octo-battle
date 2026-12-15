@@ -835,12 +835,12 @@ class _GuideCanvas extends Control:
 		if menu._guide_tab == 0:
 			# Tab 1: Visual Controls Grid (icons matched identically with TouchControls)
 			var rows: Array = [
-				["speed", Color("#38bdf8"), "מכה מהירה (קומבו)" if is_he else "Fast Combo Strike", GameState.t("t_light") if is_touch else "J / F  |  Xbox X"],
-				["power", Color("#f59e0b"), "מכת כוח / נגד-אוויר" if is_he else "Power Hit / Anti-Air", GameState.t("t_heavy") if is_touch else "K / G  |  Xbox Y"],
-				["special_orb", Color("#a855f7"), "ירייה מרחוק (+ למטה = טקטי)" if is_he else "Ranged Shot (Down = Skill)", GameState.t("t_special") if is_touch else "L / R  |  Xbox B"],
-				["shield", Color("#14b8a6"), "חסימה והדיפה מושלמת" if is_he else "Guard & Perfect Parry", GameState.t("t_block") if is_touch else "Back / U  |  Xbox LT"],
-				["grab_claw", Color("#f43f5e"), "לפיתה שוברת הגנה" if is_he else "Guard-Break Grab", GameState.t("t_grab") if is_touch else "I / T  |  Xbox A / LB"],
-				["star8", Color("#fbbf24"), "סופר 8 זרועות (100% דיו)" if is_he else "8-Arm Super (Full Ink)", GameState.t("t_super") if is_touch else "O / J+K  |  Xbox RT"],
+				["speed", Color("#38bdf8"), "מכה מהירה (+ קדימה / למטה)" if is_he else "Fast Strike (Neutral / Fwd / Low)", GameState.t("t_light") if is_touch else "J / F  |  Xbox X"],
+				["power", Color("#f59e0b"), "חזקה (+ קדימה Overhead / למטה Low)" if is_he else "Heavy (Fwd=Overhead / Down=Low)", GameState.t("t_heavy") if is_touch else "K / G  |  Xbox Y"],
+				["special_orb", Color("#a855f7"), "מיוחד חינם! (רגיל / קדימה / למטה / אוויר)" if is_he else "Free Special (5S / 6S / 2S / Air S)", GameState.t("t_special") if is_touch else "L / R  |  Xbox B"],
+				["shield", Color("#14b8a6"), "הגנה (עמידה או כריעה) + הדיפה" if is_he else "Guard (Stand / Crouch) & Parry", GameState.t("t_block") if is_touch else "Back / U  |  Xbox LT"],
+				["grab_claw", Color("#f43f5e"), "לפיתה כיוונית והטלה אווירית" if is_he else "Directional Grab & Air Throw", GameState.t("t_grab") if is_touch else "I / T  |  Xbox A / LB"],
+				["star8", Color("#fbbf24"), "דיו חכם (25 EX | 50 זינוק | 100 סופר | חילוץ)" if is_he else "Smart Ink (EX 25 | Surge 50 | Super 100 | Burst)", "INK" if is_touch else "H / O / Q  |  Xbox RT"],
 			]
 			for i in range(rows.size()):
 				var it: Array = rows[i]
@@ -866,22 +866,22 @@ class _GuideCanvas extends Control:
 			var foot_r := Rect2(8.0, 306.0, 856.0, 82.0)
 			GameState.draw_ocean_card(self, foot_r, Color(0.015, 0.05, 0.12, 0.82), Color("#38bdf8"), 14, 1, 0)
 			if is_touch:
-				var foot_touch: String = "למעלה+מיוחד: מסך דיו  |  קיר+תנועה: הצמדות  |  חילוץ: שובר קומבו" if is_he else "Up+Spec: Ink Veil  |  Air+Wall: Wall Cling  |  Burst: Combo Escape"
-				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 46.0), foot_touch, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 16, Color("#e0f2fe"))
+				var foot_touch: String = "למעלה+מיוחד: מסך דיו  |  קיר+תנועה: הצמדות  |  קומבו מסתעף: קלה-קלה-(קדימה/למטה) חזקה" if is_he else "Up+Spec: Ink Veil  |  Air+Wall: Wall Cling  |  Branch: L-L-(Fwd/Down) H"
+				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 46.0), foot_touch, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 15, Color("#e0f2fe"))
 			else:
 				var line1: String = "1P: WASD + Space  |  למעלה+מיוחד: מסך דיו  |  קיר באוויר: הצמדות  |  סילון: Shift" if is_he else "1P: WASD + Space  |  Up+Spec: Ink Veil  |  Air+Wall: Cling  |  Dash: Shift"
-				var line2: String = "2P: שחקן 1 F G R T  |  שחקן 2 J K U I  |  חילוץ: B  |  התגרות: V (+6 דיו)" if is_he else "2P: P1 F G R T  |  P2 J K U I  |  Burst: B  |  Taunt: V (+6 Ink)"
+				var line2: String = "2P: שחקן 1 F G R T Q  |  שחקן 2 J K U I P  |  התגרות: V (+6 דיו)" if is_he else "2P: P1 F G R T Q  |  P2 J K U I P  |  Taunt: V (+6 Ink)"
 				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 34.0), line1, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 15, Color("#e0f2fe"))
 				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 62.0), line2, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 14, Color("#bae6fd"))
 		else:
 			# Tab 2: 4 Core Battle Mechanics Cards
 			var cards: Array = [
-				["players", Color("#38bdf8"), "8 זרועות, הצמדות וסיבוך" if is_he else "8 ARMS, CLING & ENTANGLE",
-				 "קפיצה אל הקיר מצמידה 4 זרועות למארב. הדיפה מושלמת\nוהתנגשות זרועות מסבכות זרועות יריב ומקצרות טווח!" if is_he else "Push into walls mid-air to Cling & Wall-Dive. Parries and\nClashes Entangle foe arms, shrinking reach & chip guard!"],
-				["star", Color("#fbbf24"), "דיו, מסך דיו וסופר" if is_he else "INK, VEIL & 8-ARM SUPER",
-				 "למעלה+מיוחד יוצר מסך דיו להסוואה ומהירות.\nב-100% דיו מפעילים סופר 8 זרועות עוצמתי!" if is_he else "Up+Special deploys an Ink Veil for stealth & speed.\nAt 100% Ink, unleash a cinematic 8-Arm Super!"],
-				["shield", Color("#f472b6"), "קצב קרב, חילוץ וגאטס" if is_he else "GUTS, PACING & INK BURST",
-				 "מתחת ל-40% ו-20% חיים הגאטס מפחית נזק לקאמבק מותח.\nפיצוץ חילוץ שובר קומבו פעם בסיבוב. ניתן לכוונן בהגדרות!" if is_he else "Guts lowers incoming damage under 40% & 20% HP for comebacks.\nInk Burst escapes combos once per round. Pace in Settings!"],
+				["players", Color("#38bdf8"), "כלכלת 8 זרועות ושליטה" if is_he else "8-ARM FLOW & GUARD",
+				 "זרועות המגן משנות צבע כששחיקת ההגנה קרובה לשבירה.\nזינוק קיר/סילון טוען שטף 8 זרועות למכה הבאה (+10% טווח)!" if is_he else "Guard tentacles glow amber/red before Guard Break. Wall-Leap\nand Jet Dash charge 8-Arm Flow (+10% reach on your next hit)!"],
+				["star", Color("#fbbf24"), "דיו חכם: EX, זינוק וסופר" if is_he else "SMART INK: EX, SURGE & SUPER",
+				 "מיוחד תמיד חינם עם המתנה קצרה; כפתור דיו דורך EX (25),\nמבטל מכה לזינוק דיו (50) או משחרר סופר (100) / חילוץ!" if is_he else "Specials are always FREE! Smart Ink primes EX (25), cancels\nhits with Ink Surge (50), or unleashes Super (100) / Burst!"],
+				["shield", Color("#f472b6"), "גבהים: עילית מול נמוכה" if is_he else "HIGH / LOW / OVERHEAD MIX-UPS",
+				 "קדימה+חזקה (הבזק זהב) חודר חסימת כריעה.\nלמטה+חזקה/קלה (הבזק תכלת) חודר חסימת עמידה!" if is_he else "Forward+Heavy (gold flash) breaks crouch guards.\nDown+Light/Heavy (cyan sweep) hits standing guards!"],
 				["crown", Color("#ef4444"), "זירות אינטראקטיביות ושבירת קיר" if is_he else "STAGES & WALL-BREAKS",
 				 "לכל זירה מכניקה פעילה: בועות, עמודים, זרם או קריסטלים.\nמכות חזקות בפינה שוברות את הקיר ומעבירות זירה + מומנטום!" if is_he else "Every arena features live hazards: vents, pillars, currents or crystals.\nHeavy corner blows shatter walls, change arena & grant Momentum!"],
 			]

@@ -114,6 +114,8 @@ func _ready() -> void:
 		f.burst_triggered.connect(_on_burst_triggered)
 		f.floor_decal_requested.connect(_on_floor_decal)
 		f.ink_veil_requested.connect(_on_ink_veil_requested)
+		f.surge_triggered.connect(_on_surge_triggered)
+		f.projectile_shield_triggered.connect(_on_projectile_shield)
 	p2.boss_phase2_triggered.connect(_on_boss_phase2_triggered)
 
 	_start_new_match()
@@ -695,6 +697,7 @@ func _sample_human_input(p_idx: int) -> Dictionary:
 		"block_held": GameState.is_player_action_pressed(p_idx, "block"),
 		"dash_just": GameState.is_player_action_just_pressed(p_idx, "dash"),
 		"burst_just": GameState.is_player_action_just_pressed(p_idx, "burst"),
+		"ink_act_just": GameState.is_player_action_just_pressed(p_idx, "ink_act"),
 		"taunt_just": GameState.is_player_action_just_pressed(p_idx, "taunt"),
 		"tap_dir": tap,
 	}
@@ -728,22 +731,32 @@ func _check_tentacle_clash() -> void:
 	var hb2: Rect2 = p2.get_active_hitbox_world()
 	if hb1.size.x > 0.0 and hb2.size.x > 0.0 and hb1.intersects(hb2):
 		clash_cooldown = 0.35
-		var p1_prio: int = (10 if bool(p1.current_move.get("heavy", false)) else 0) + int(p1.current_move.get("arms_used", 2))
-		var p2_prio: int = (10 if bool(p2.current_move.get("heavy", false)) else 0) + int(p2.current_move.get("arms_used", 2))
+		var p1_arms: int = int(p1.current_move.get("arms_used", 2))
+		var p2_arms: int = int(p2.current_move.get("arms_used", 2))
 		p1.multi_hits_left = 0
 		p2.multi_hits_left = 0
 		p1.cancel_window = true
 		p2.cancel_window = true
 		var dir_x: float = 1.0 if p2.position.x >= p1.position.x else -1.0
-		p1.velocity.x = -dir_x * 260.0
-		p2.velocity.x = dir_x * 260.0
-		if p1_prio > p2_prio:
-			p2.apply_entangle(2.5, 2)
-		elif p2_prio > p1_prio:
-			p1.apply_entangle(2.5, 2)
+		if p1_arms >= p2_arms + 2:
+			p1.velocity.x = -dir_x * 120.0
+			p2.velocity.x = dir_x * 340.0
+			p2.apply_entangle(2.0, 1)
+			hitstop_timer = 0.08
+			slowmo_timer = 0.0
+		elif p2_arms >= p1_arms + 2:
+			p1.velocity.x = -dir_x * 340.0
+			p2.velocity.x = dir_x * 120.0
+			p1.apply_entangle(2.0, 1)
+			hitstop_timer = 0.08
+			slowmo_timer = 0.0
 		else:
-			p1.apply_entangle(1.4, 1)
-			p2.apply_entangle(1.4, 1)
+			p1.velocity.x = -dir_x * 260.0
+			p2.velocity.x = dir_x * 260.0
+			p1.apply_entangle(1.2, 1)
+			p2.apply_entangle(1.2, 1)
+			hitstop_timer = 0.13
+			slowmo_timer = 0.12
 		var mid: Vector2 = p1.get_strike_visual_point().lerp(p2.get_strike_visual_point(), 0.5)
 		vfx.spawn("super_ring", mid, Color("#ffd166"))
 		vfx.spawn("hit_heavy", mid, Color("#38bdf8"))
@@ -751,7 +764,6 @@ func _check_tentacle_clash() -> void:
 		SfxPlayer.play("clash", 0.05, -3.0)
 		SfxPlayer.rumble(0, 0.5, 0.7, 0.16)
 		SfxPlayer.rumble(1, 0.5, 0.7, 0.16)
-		hitstop_timer = 0.11
 		shake_mag = 12.0
 		dramatic_zoom = 0.10
 
@@ -849,7 +861,9 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		bool(move_data.get("knockdown", false)),
 		attacker,
 		bool(move_data.get("burn", false)),
-		bool(move_data.get("guard_crush", false))
+		bool(move_data.get("guard_crush", false)),
+		int(move_data.get("hit_height", Fighter.HitHeight.MID)),
+		float(move_data.get("starter_scale", 1.0))
 	)
 
 	var outcome: String = str(res["result"])
@@ -937,7 +951,27 @@ func _on_super_triggered(attacker: Fighter) -> void:
 	hud.trigger_super_cutin(attacker)
 
 
+func _on_surge_triggered(attacker: Fighter) -> void:
+	hitstop_timer = 0.075
+	slowmo_timer = 0.16
+	shake_mag = 9.0
+	dramatic_zoom = 0.08
+	SfxPlayer.rumble(attacker.player_idx, 0.4, 0.65, 0.16)
+
+
+func _on_projectile_shield(attacker: Fighter, radius: float) -> void:
+	var shield_c: Vector2 = attacker.position + Vector2(float(attacker.facing) * 36.0, -56.0)
+	for proj in projectiles:
+		if is_instance_valid(proj) and proj.alive and proj.owner_idx != attacker.player_idx and proj.kind != "super_wave" and proj.kind != "abyss_tentacle":
+			if proj.position.distance_to(shield_c) <= radius + proj.radius:
+				proj.alive = false
+				vfx.spawn("bubble_pop", proj.position, attacker.data["colors"]["accent"])
+				SfxPlayer.play("bubble", 0.08, -7.0, 1.35)
+
+
 func _step_projectiles(dt: float) -> void:
+	var p1_free_proj: bool = false
+	var p2_free_proj: bool = false
 	var i: int = projectiles.size() - 1
 	while i >= 0:
 		var proj: Projectile = projectiles[i]
@@ -960,6 +994,12 @@ func _step_projectiles(dt: float) -> void:
 			projectiles.remove_at(i)
 			i -= 1
 			continue
+
+		if proj.is_free_shot and proj.kind != "ink_clone":
+			if proj.owner_idx == 0:
+				p1_free_proj = true
+			elif proj.owner_idx == 1:
+				p2_free_proj = true
 
 		proj.step(dt)
 		if proj.just_bounced:
@@ -1050,6 +1090,10 @@ func _step_projectiles(dt: float) -> void:
 							slowmo_timer = 0.85
 							dramatic_zoom = 0.16
 		i -= 1
+	if p1 != null:
+		p1.free_proj_active = p1_free_proj
+	if p2 != null:
+		p2.free_proj_active = p2_free_proj
 
 
 func _check_round_end() -> void:

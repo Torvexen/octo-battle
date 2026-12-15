@@ -47,6 +47,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		"block_held": false,
 		"dash_just": false,
 		"burst_just": false,
+		"ink_act_just": false,
 		"taunt_just": false,
 		"tap_dir": 0,
 	}
@@ -150,13 +151,17 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		inp["block_held"] = true
 		return inp
 
-	# Mid-air follow-up when close to opponent (Spark Dive-Kick / Cloud Glide Spread / Zephyr Cyclone!)
+	# Mid-air follow-up when close to opponent (Spark Dive-Kick / Cloud Glide Spread / Zephyr Cyclone / Air S / Air Throw!)
 	if not me.grounded:
 		if codename == "cloud" and me.velocity.y > 0.0:
 			inp["up_held"] = true
-		if dist < 155.0 and think_timer <= 0.08 and breather_timer <= 0.0:
+		if dist < 165.0 and think_timer <= 0.08 and breather_timer <= 0.0:
 			if randf() < aggro_prob:
-				if codename in ["spark", "cloud", "zephyr"] or me.position.y < opp.position.y - 45.0:
+				if not opp.grounded and dist < 105.0 and absf(me.position.y - opp.position.y) < 60.0 and randf() < grapple_prob * 0.85:
+					inp["grapple_just"] = true
+				elif me.special_cooldown <= 0.0 and randf() < special_prob * 0.55:
+					inp["special_just"] = true
+				elif codename in ["spark", "cloud", "zephyr"] or me.position.y < opp.position.y - 45.0:
 					inp["heavy_just"] = true
 				else:
 					inp["light_just"] = true
@@ -164,16 +169,33 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				breather_timer = post_atk_breather
 				return inp
 
-	# Archetype Hit-Cancel habits (Spark Overdrive Dash-Cancel / Zephyr Air-Chase Jump-Cancel)
+	# Archetype Hit-Cancel habits + OCTO-FLOW Ink Surge / Rekka / Branching Mix-ups!
 	if not me.cancel_window:
 		_cancel_rolled = false
 	elif breather_timer <= 0.0 and not _cancel_rolled:
 		_cancel_rolled = true
+		var cur_m_tag: String = str(me.current_move.get("tag", ""))
+		if cur_m_tag == "spec_rekka_1":
+			inp["special_just"] = true
+			inp["down"] = (randf() < 0.52)
+			return inp
 		if codename == "spark" and me.trait_active_flag and randf() < aggro_prob * 0.65:
 			inp["dash_just"] = true
 			return inp
-		elif codename == "zephyr" and me.grounded and str(me.current_move.get("tag", "")) in ["light2", "light3", "light4", "air_cutter", "anti_air"] and randf() < aggro_prob * 0.65:
+		elif codename == "zephyr" and me.grounded and cur_m_tag in ["light2", "light3", "light4", "air_cutter", "anti_air"] and randf() < aggro_prob * 0.65:
 			inp["up_just"] = true
+			return inp
+		elif difficulty >= GameState.AIDifficulty.MEDIUM and me.ink >= 55.0 and me.ink < 95.0 and not me.surge_used_this_combo:
+			var surge_c: float = 0.45 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.24
+			if randf() < surge_c:
+				inp["ink_act_just"] = true
+				return inp
+		elif cur_m_tag in ["light", "light2", "poke"] and randf() < aggro_prob * 0.45:
+			inp["heavy_just"] = true
+			if randf() < 0.35:
+				inp["down"] = true
+			elif randf() < 0.55:
+				inp["move_x"] = dir_to_opp
 			return inp
 
 	if think_timer > 0.0:
@@ -217,7 +239,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			var is_ground_hazard: bool = p.kind in ["earth_spire", "geyser", "shockwave", "abyss_tentacle"]
 			var threatening: bool = (p_dist < 115.0) if is_stationary else (signf(p.velocity.x) == signf(me.position.x - p.position.x) and p_dist < 230.0)
 			if threatening:
-				if codename == "aqua" and not is_ground_hazard and me.grounded and me.ink >= Fighter.SPECIAL_COST and randf() < special_prob:
+				if codename == "aqua" and not is_ground_hazard and me.grounded and me.special_cooldown <= 0.0 and randf() < special_prob:
 					inp["special_just"] = true
 					inp["down"] = true
 					move_hold = 0.0
@@ -235,15 +257,24 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 						move_hold = 0.0
 					return inp
 
-	# 2. React to opponent attacking up close -> Block (Terra blocks slightly more for Crystal Reflect!)
+	# 2. Height-aware guard reaction -> Block High/Mid/Low accurately by difficulty!
 	var opp_attacking: bool = opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]
 	var eff_block_prob: float = minf(0.80, block_prob + 0.16) if codename == "terra" else block_prob
-	if opp_attacking and dist < 185.0:
+	if opp_attacking and dist < 195.0:
 		if randf() < eff_block_prob:
-			block_timer = randf_range(0.24, 0.38)
+			block_timer = randf_range(0.24, 0.36)
 			inp["block_held"] = true
 			move_hold = 0.0
-			if codename == "titan" and difficulty != GameState.AIDifficulty.EASY and randf() < 0.35:
+			var opp_h: int = int(opp.current_move.get("hit_height", Fighter.HitHeight.MID))
+			var height_acc: float = 0.82 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.58 if difficulty == GameState.AIDifficulty.MEDIUM else 0.25)
+			if opp_h == Fighter.HitHeight.LOW and randf() < height_acc:
+				crouch_timer = 0.24
+				inp["down"] = true
+			elif opp_h == Fighter.HitHeight.OVERHEAD or not opp.grounded:
+				if randf() < height_acc:
+					crouch_timer = 0.0
+					inp["down"] = false
+			elif codename == "titan" and difficulty != GameState.AIDifficulty.EASY and randf() < 0.30:
 				crouch_timer = 0.22
 				inp["down"] = true
 			return inp
@@ -313,47 +344,73 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
 		inp["block_held"] = true
 		return inp
+
+	# Occasional EX Prime before offensive pressure (35..90 Ink)
+	if difficulty >= GameState.AIDifficulty.MEDIUM and me.ink >= 40.0 and me.ink < 95.0 and me.ex_prime_timer <= 0.0 and me.special_cooldown <= 0.35 and dist < 260.0 and randf() < 0.14:
+		inp["ink_act_just"] = true
 		return inp
 
-	# 6. Close-range combat choices
+	# 6. Close-range combat choices + High/Low Mix-ups (6H Overhead, 2H Low) & 6S
 	var close_grab_dist: float = 148.0 if codename == "titan" else 118.0
 	if dist < close_grab_dist:
 		var opp_guarded: bool = opp.is_guarding() or opp.is_anchored()
 		var titan_grab_bias: float = 0.32 if codename == "titan" else 0.0
-		if opp_guarded and randf() < minf(0.85, grapple_prob + titan_grab_bias):
-			inp["grapple_just"] = true
-			move_hold = 0.0
-			breather_timer = post_atk_breather
-			return inp
+		if opp_guarded:
+			var mix_roll: float = randf()
+			if mix_roll < minf(0.55, grapple_prob + titan_grab_bias):
+				inp["grapple_just"] = true
+				inp["move_x"] = -dir_to_opp if (me.position.x < 260.0 or me.position.x > 1020.0) else 0.0
+				move_hold = 0.0
+				breather_timer = post_atk_breather
+				return inp
+			elif difficulty >= GameState.AIDifficulty.MEDIUM and mix_roll < 0.82:
+				inp["heavy_just"] = true
+				if opp.is_crouch_guarding():
+					inp["move_x"] = dir_to_opp # 6H Overhead!
+				else:
+					inp["down"] = true # 2H Low Sweep!
+				move_hold = 0.0
+				breather_timer = post_atk_breather
+				return inp
 
 		if randf() < aggro_prob:
 			var roll: float = randf()
-			if roll < 0.50:
+			if roll < 0.44:
 				inp["light_just"] = true
-				if randf() < 0.25:
+				var low_or_fwd: float = randf()
+				if low_or_fwd < 0.28:
 					inp["down"] = true
-			elif roll < 0.78:
-				if codename == "titan" and difficulty != GameState.AIDifficulty.EASY and randf() < 0.35:
+				elif low_or_fwd < 0.50:
+					inp["move_x"] = dir_to_opp
+			elif roll < 0.72:
+				if difficulty >= GameState.AIDifficulty.MEDIUM and randf() < 0.42:
+					if opp.is_crouch_guarding():
+						inp["move_x"] = dir_to_opp
+					else:
+						inp["down"] = true
+				elif codename == "titan" and difficulty != GameState.AIDifficulty.EASY and randf() < 0.35:
 					crouch_timer = 0.14
 					inp["down"] = true
 				inp["heavy_just"] = true
-			elif roll < 0.90 and randf() < minf(0.90, grapple_prob * 1.3 + titan_grab_bias):
+			elif roll < 0.85 and randf() < minf(0.90, grapple_prob * 1.3 + titan_grab_bias):
 				inp["grapple_just"] = true
-			elif (me.ink >= Fighter.SPECIAL_COST or (codename == "blaze" and me.trait_value >= 100.0)) and randf() < special_prob:
-				# Up close, ALWAYS use Down+Special tactical / close-range moves instead of point-blank projectiles!
+			elif (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0 or (codename == "blaze" and me.trait_value >= 100.0)) and randf() < special_prob:
 				inp["special_just"] = true
-				inp["down"] = true
+				if randf() < 0.52:
+					inp["down"] = true # 2S tactical
+				else:
+					inp["move_x"] = dir_to_opp # 6S advancing special!
 			else:
 				inp["light_just"] = true
 			move_hold = 0.0
 			breather_timer = post_atk_breather
 			return inp
 
-	# 7. Mid-range pokes & synchronized ranged Specials (Neutral = Projectile Shot, Down+Special = Tactical/Mobility)
+	# 7. Mid-range pokes & Free/EX Specials (5S Shot, 6S Approach, 2S Tactical)
 	if dist >= 118.0 and dist <= 275.0:
 		if randf() < aggro_prob * 0.58:
 			if codename == "cloud":
-				if me.ink >= Fighter.SPECIAL_COST and randf() < special_prob * 0.7:
+				if (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and randf() < special_prob * 0.7:
 					inp["special_just"] = true
 					inp["down"] = (difficulty != GameState.AIDifficulty.EASY and randf() < 0.35)
 				else:
@@ -361,25 +418,32 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				move_hold = -dir_to_opp if dist < 190.0 else 0.0
 				breather_timer = post_atk_breather
 				return inp
-			elif codename == "titan" and me.ink >= Fighter.SPECIAL_COST and dist < 230.0 and randf() < special_prob:
+			elif codename == "titan" and (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and dist < 230.0 and randf() < special_prob:
 				inp["special_just"] = true
-				# Close/mid pull uses Down+Special; ranged shockwave uses Neutral Special
-				inp["down"] = (dist < 210.0 and difficulty != GameState.AIDifficulty.EASY and randf() < 0.45)
+				if dist < 185.0 and randf() < 0.45:
+					inp["move_x"] = dir_to_opp # 6S Crushing Grasp
+				else:
+					inp["down"] = (dist < 210.0 and difficulty != GameState.AIDifficulty.EASY and randf() < 0.45)
 				move_hold = 0.0
 				breather_timer = post_atk_breather
 				return inp
-			elif codename == "spark" and me.ink >= Fighter.SPECIAL_COST and randf() < special_prob:
+			elif codename == "spark" and (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and randf() < special_prob:
 				inp["special_just"] = true
-				# Down+Special = Shock Dash gap-closer; Neutral Special = Volt Orb projectile
-				inp["down"] = (difficulty != GameState.AIDifficulty.EASY and randf() < 0.50)
+				if randf() < 0.45:
+					inp["move_x"] = dir_to_opp # 6S Zig-Zag Blitz
+				else:
+					inp["down"] = (difficulty != GameState.AIDifficulty.EASY and randf() < 0.50)
 				move_hold = dir_to_opp
 				breather_timer = post_atk_breather
 				return inp
 			elif codename == "mirage" or codename in ["zephyr", "terra", "blaze", "aqua"]:
-				if me.ink >= Fighter.SPECIAL_COST and randf() < special_prob * 0.8:
+				if (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and randf() < special_prob * 0.8:
 					inp["special_just"] = true
-					var can_tactical: bool = (codename in ["mirage", "terra", "aqua"]) or (dist < 165.0)
-					inp["down"] = (can_tactical and difficulty != GameState.AIDifficulty.EASY and randf() < 0.35)
+					if dist < 185.0 and randf() < 0.48:
+						inp["move_x"] = dir_to_opp # 6S unique advance!
+					else:
+						var can_tactical: bool = (codename in ["mirage", "terra", "aqua"]) or (dist < 165.0)
+						inp["down"] = (can_tactical and difficulty != GameState.AIDifficulty.EASY and randf() < 0.35)
 				elif dist < 190.0:
 					inp["heavy_just"] = true
 				else:
@@ -400,7 +464,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			move_hold = 0.0
 			return inp
 		if codename == "cloud" and randf() < aggro_prob * 0.55:
-			if me.ink >= Fighter.SPECIAL_COST and randf() < special_prob * 0.6:
+			if (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and randf() < special_prob * 0.6:
 				inp["special_just"] = true
 				inp["down"] = (difficulty != GameState.AIDifficulty.EASY and randf() < 0.40)
 			else:
@@ -408,8 +472,8 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			move_hold = 0.0
 			breather_timer = post_atk_breather
 			return inp
-		elif dist > 260.0 and me.ink >= Fighter.SPECIAL_COST and randf() < special_prob * 0.35:
-			# Every fighter can fire their synchronized Neutral Special projectile at long range!
+		elif dist > 260.0 and (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and not me.free_proj_active and randf() < special_prob * 0.35:
+			# Every fighter can fire their Free Special projectile at long range (without spamming if already on screen)!
 			inp["special_just"] = true
 			inp["down"] = false
 			move_hold = 0.0

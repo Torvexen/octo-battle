@@ -445,9 +445,9 @@ func _refresh_move_lists() -> void:
 	var ctrl2: String
 	if GameState.game_mode != GameState.GameMode.VS_PLAYER:
 		if GameState.is_touch_active():
-			ctrl1 = "שליטת מגע: סטיק שמאלי לתזוזה | סילון | קלה/חזקה/מיוחד/לפיתה/הגנה/סופר/חילוץ" if is_he else "Touch: Left Stick Move | Dash | Light/Heavy/Spec/Grab/Guard/Super/Burst"
+			ctrl1 = "שליטת מגע: סטיק שמאלי + 4 כפתורי קרב + הגנה + דיו חכם (EX / זינוק / סופר / חילוץ)" if is_he else "Touch: Stick + Light/Heavy/Spec/Grab + Guard + Smart INK (EX/Surge/Super/Burst)"
 		else:
-			ctrl1 = "שליטה: WASD + Space | J=קלה  K=חזקה  L=מיוחד  I=לפיתה  J+K/O=סופר  (Xbox: X/Y/B/A + RT)" if is_he else "1P: WASD+Space | J=Light K=Heavy L=Special I=Grab J+K/O=Super (Xbox: X/Y/B/A + RT)"
+			ctrl1 = "שליטה: WASD + Space | J=קלה K=חזקה L=מיוחד (חינם!) I=לפיתה H=דיו חכם (EX/זינוק/סופר)" if is_he else "1P: WASD+Space | J=Light K=Heavy L=Spec(Free!) I=Grab H=Smart Ink (EX/Surge/Super/Burst)"
 		if GameState.game_mode == GameState.GameMode.TRAINING:
 			if GameState.is_touch_active():
 				ctrl2 = "בובת אימון (שליטה בכפתורי בובה / איפוס / אתגר למטה)" if is_he else "Training Dummy (Use Dummy / Reset / Trial buttons below)"
@@ -456,8 +456,8 @@ func _refresh_move_lists() -> void:
 		else:
 			ctrl2 = "יריב: מחשב (AI)" if is_he else "Opponent: CPU"
 	else:
-		ctrl1 = "שחקן 1: WASD+Space | F=קלה G=חזקה R=מיוחד T=לפיתה F+G=סופר (בקר 1: X/Y/B/A)" if is_he else "P1: WASD+Space | F=Light G=Heavy R=Special T=Grab F+G=Super (Pad 1)"
-		ctrl2 = "שחקן 2: חצים | J/Num1=קלה K/Num2=חזקה U/Num4=מיוחד I/Num5=לפיתה J+K=סופר (בקר 2)" if is_he else "P2: Arrows | J/Num1=Light K/Num2=Heavy U/Num4=Special I/Num5=Grab J+K=Super (Pad 2)"
+		ctrl1 = "שחקן 1: WASD+Space | F=קלה G=חזקה R=מיוחד T=לפיתה Q=דיו חכם (בקר 1: X/Y/B/A + RT)" if is_he else "P1: WASD+Space | F=Light G=Heavy R=Spec T=Grab Q=Smart Ink (Pad 1: X/Y/B/A + RT)"
+		ctrl2 = "שחקן 2: חצים | J/Num1=קלה K/Num2=חזקה U/Num4=מיוחד I/Num5=לפיתה P=דיו חכם (בקר 2)" if is_he else "P2: Arrows | J/Num1=Light K/Num2=Heavy U/Num4=Spec I/Num5=Grab P=Smart Ink (Pad 2)"
 	GameState.apply_body_align(moves_p1_label)
 	GameState.apply_body_align(moves_p2_label)
 	moves_p1_label.text = str(p1.data[k_name]) + "\n" + ctrl1 + "\n\n• " + "\n• ".join(m1)
@@ -903,19 +903,21 @@ class _HudDrawCanvas extends Control:
 		_draw_trait_gauge(Vector2(720.0, 88.0), hud.p2, false, f_bold)
 
 		# --- INK / SUPER METER FRAMES & BURST BADGES ---
-		_draw_ink_frame(hud.ink_bar_p1.position, hud.ink_bar_p1.size.x, hud.ink_bar_p1.size.y, hud.p1.ink, true, f_bold, hud.p1.burst_ready, hud.p1.momentum_timer > 0.0)
-		_draw_ink_frame(hud.ink_bar_p2.position, hud.ink_bar_p2.size.x, hud.ink_bar_p2.size.y, hud.p2.ink, false, f_bold, hud.p2.burst_ready, hud.p2.momentum_timer > 0.0)
+		var cd1: float = clampf(hud.p1.special_cooldown / maxf(hud.p1.special_cooldown_max, 0.1), 0.0, 1.0)
+		var cd2: float = clampf(hud.p2.special_cooldown / maxf(hud.p2.special_cooldown_max, 0.1), 0.0, 1.0)
+		_draw_ink_frame(hud.ink_bar_p1.position, hud.ink_bar_p1.size.x, hud.ink_bar_p1.size.y, hud.p1.ink, true, f_bold, hud.p1.burst_ready, hud.p1.momentum_timer > 0.0, hud.p1.ex_prime_timer > 0.0, cd1)
+		_draw_ink_frame(hud.ink_bar_p2.position, hud.ink_bar_p2.size.x, hud.ink_bar_p2.size.y, hud.p2.ink, false, f_bold, hud.p2.burst_ready, hud.p2.momentum_timer > 0.0, hud.p2.ex_prime_timer > 0.0, cd2)
 
-		# Quick 4-button hint above Pause button (hidden in Touch mode for clean mobile viewport)
+		# Quick control hint above Pause button (hidden in Touch mode for clean mobile viewport)
 		if not GameState.is_touch_active():
 			var has_pad: bool = hud._cached_has_pad
 			var hint_txt: String
 			if has_pad:
-				hint_txt = "בקר: X קלה | Y חזקה | B מיוחד(ירייה) | A לפיתה | LT הגנה | RT סופר" if is_he else "Pad: X Light | Y Heavy | B Special(Shot) | A Grab | LT Block | RT Super"
+				hint_txt = "בקר: X קלה | Y חזקה | B מיוחד | A לפיתה | LT הגנה | RT דיו חכם" if is_he else "Pad: X Light | Y Heavy | B Spec | A Grab | LT Guard | RT Smart Ink"
 			elif GameState.game_mode != GameState.GameMode.VS_PLAYER:
-				hint_txt = "מקלדת: J קלה | K חזקה | L מיוחד(ירייה) | I לפיתה | J+K סופר" if is_he else "J Light | K Heavy | L Special(Shot) | I Grab | J+K Super | Back=Block"
+				hint_txt = "מקלדת: J קלה | K חזקה | L מיוחד | I לפיתה | H דיו חכם (EX/זינוק/סופר)" if is_he else "J Light | K Heavy | L Spec | I Grab | H Smart Ink (EX/Surge/Super) | Back=Guard"
 			else:
-				hint_txt = "שחקן 1: F G R T  |  שחקן 2: J K U I (או Num)  |  מיוחד=ירייה" if is_he else "P1: F G R T  |  P2: J K U I (Num 1 2 4 5)  |  Special = Shot"
+				hint_txt = "שחקן 1: F G R T Q  |  שחקן 2: J K U I P" if is_he else "P1: F G R T Q  |  P2: J K U I P"
 			GameState.draw_ui_text(self, f_reg, Vector2(370.0, 665.0), hint_txt, HORIZONTAL_ALIGNMENT_CENTER, 540.0, 13, Color(0.86, 0.96, 1.0, 0.90))
 
 		# --- ANIME COMBO COUNTERS ---
@@ -1213,15 +1215,21 @@ class _HudDrawCanvas extends Control:
 			GameState.draw_ui_text(self, font, Vector2(mx, pos.y + 12.0), GameState.t("momentum_tag"), HORIZONTAL_ALIGNMENT_CENTER, 86.0, 10, Color("#fde047"))
 
 
-	func _draw_ink_frame(pos: Vector2, w: float, h: float, ink_val: float, align_left: bool, font: Font, burst_ok: bool = true, has_momentum: bool = false) -> void:
+	func _draw_ink_frame(pos: Vector2, w: float, h: float, ink_val: float, align_left: bool, font: Font, burst_ok: bool = true, has_momentum: bool = false, ex_primed: bool = false, spec_cd_ratio: float = 0.0) -> void:
 		var is_full: bool = ink_val >= Fighter.INK_MAX
 		for k in [1, 2, 3]:
-			var tx: float = pos.x + w * (float(k) * 0.25)
-			draw_line(Vector2(tx, pos.y), Vector2(tx, pos.y + h), Color(0.02, 0.05, 0.12, 0.85), 2.5)
+			var tx: float = pos.x + (w * (float(k) * 0.25) if align_left else w * (1.0 - float(k) * 0.25))
+			var tick_col: Color = Color("#f59e0b") if k == 1 else (Color("#38bdf8") if k == 2 else Color(0.02, 0.05, 0.12, 0.85))
+			draw_line(Vector2(tx, pos.y), Vector2(tx, pos.y + h), tick_col if ink_val >= float(k) * 25.0 else Color(0.02, 0.05, 0.12, 0.85), 2.5)
 
-		if has_momentum:
+		if spec_cd_ratio > 0.01:
+			var cd_w: float = w * clampf(spec_cd_ratio, 0.0, 1.0)
+			var cd_x: float = pos.x if align_left else (pos.x + w - cd_w)
+			draw_rect(Rect2(cd_x, pos.y - 4.0, cd_w, 3.0), Color("#c084fc"))
+
+		if has_momentum or ex_primed:
 			var m_pulse: float = 0.55 + 0.45 * sin(float(Time.get_ticks_msec()) * 0.014)
-			var m_col: Color = Color("#fde047").lerp(Color("#38bdf8"), m_pulse)
+			var m_col: Color = Color("#fde047").lerp(Color("#38bdf8") if has_momentum else Color("#f59e0b"), m_pulse)
 			draw_rect(Rect2(pos.x - 3.0, pos.y - 3.0, w + 6.0, h + 6.0), Color(m_col.r, m_col.g, m_col.b, 0.60), false, 3.0)
 			draw_rect(Rect2(pos.x, pos.y, w, h), m_col, false, 3.2)
 		else:

@@ -1110,6 +1110,47 @@ func _curve_attack(
 			var p1 := root + Vector2(cos(ab_ang - 0.75) * ab_rad * 0.48, sin(ab_ang - 0.75) * ab_rad * 0.36)
 			var p2 := root + Vector2(cos(ab_ang - 0.35) * ab_rad * 0.88, sin(ab_ang - 0.35) * ab_rad * 0.68 - wave_y * 0.5)
 			return _build_bezier(root, p1, p2, tip)
+		"poke":
+			var pk_x: float = f * (146.0 * r * ext)
+			var tip := root + Vector2(pk_x, (-10.0 + spread * 10.0) * s)
+			return _build_bezier(root, root + Vector2(pk_x * 0.35, -16.0 * s), root + Vector2(pk_x * 0.72, spread * 8.0 * s), tip)
+		"overhead", "spec_rekka_2_over":
+			var ov_ang: float = lerpf(-1.75, 0.38, prog) + spread * 0.18
+			var ov_len: float = 152.0 * r * ext
+			var tip := root + Vector2(cos(ov_ang) * ov_len * f, sin(ov_ang) * ov_len * 0.78 - 16.0 * s)
+			return _build_bezier(root, root + Vector2(f * 34.0 * r, -68.0 * s), root + Vector2(cos(ov_ang - 0.3) * ov_len * 0.65 * f, sin(ov_ang - 0.3) * ov_len * 0.55 - 24.0 * s), tip)
+		"low_heavy", "spec_rekka_2_low":
+			var lh_x: float = f * (152.0 * r * ext)
+			var tip := Vector2(root.x + lh_x, -6.0 + spread * 5.0)
+			return _build_bezier(root, root + Vector2(f * 36.0 * r, 26.0 * s), Vector2(root.x + lh_x * 0.68, -4.0), tip)
+		"air_throw":
+			var at_ang: float = anim_time * 12.0 + float(slot) * 1.6
+			var tip := root + Vector2(f * 78.0 * r * ext + cos(at_ang) * 18.0 * s, (18.0 + spread * 24.0 + sin(at_ang) * 14.0) * s)
+			return _build_bezier(root, root + Vector2(f * 34.0 * r, -10.0 * s), tip + Vector2(-f * 20.0 * s, -22.0 * s), tip)
+		"spec_rekka_1", "spec_6s_rush":
+			var sr_x: float = f * (132.0 * r * ext)
+			var sr_y: float = (spread * 20.0 + sin(prog * PI * 3.0 + float(slot)) * 16.0) * s
+			var tip := root + Vector2(sr_x, sr_y)
+			return _build_bezier(root, root + Vector2(f * 42.0 * r, sr_y * 0.35), root + Vector2(sr_x * 0.75, sr_y * 1.15), tip)
+		"spec_6s_whip":
+			var wh_x: float = f * (205.0 * r * ext)
+			var wh_y: float = (spread * 12.0 + sin(prog * PI * 2.5 + float(slot)) * 12.0) * s
+			var tip := root + Vector2(wh_x, wh_y)
+			return _build_bezier(root, root + Vector2(wh_x * 0.35, -22.0 * s), root + Vector2(wh_x * 0.70, wh_y + 14.0 * s), tip)
+		"spec_6s_shield":
+			var sh_a: float = float(slot) * (TAU / float(maxi(total, 1))) + anim_time * 8.0
+			var sh_r: float = 92.0 * r * ext
+			var tip := root + Vector2(cos(sh_a) * sh_r, sin(sh_a) * sh_r * 0.85)
+			return _build_bezier(root, root + Vector2(cos(sh_a - 0.5) * sh_r * 0.45, sin(sh_a - 0.5) * sh_r * 0.4), tip + Vector2(sin(sh_a) * 18.0 * s, -cos(sh_a) * 18.0 * s), tip)
+		"spec_air_dive":
+			var ad_x: float = f * (112.0 + spread * 14.0) * r * ext
+			var ad_y: float = 94.0 * r * ext
+			var tip := root + Vector2(ad_x, ad_y)
+			return _build_bezier(root, root + Vector2(-f * 26.0 * r, -30.0 * s), root + Vector2(ad_x * 0.72, ad_y * 0.45), tip)
+		"spec_air_cast":
+			var ac_x: float = f * (96.0 + spread * 18.0) * r * ext
+			var tip := root + Vector2(ac_x, (32.0 + spread * 18.0) * s)
+			return _build_bezier(root, root + Vector2(f * 32.0 * r, -16.0 * s), tip + Vector2(-f * 18.0 * s, -12.0 * s), tip)
 		_:
 			var def_x: float = f * (115.0 * r * ext)
 			var tip := root + Vector2(def_x, spread * 20.0 * s)
@@ -1393,7 +1434,8 @@ func draw_arm_vfx_overlay(
 	body_scale: float,
 	is_active_attack: bool,
 	is_anchored: bool,
-	is_all_free_air: bool = false
+	is_all_free_air: bool = false,
+	guard_ratio: float = 1.0
 ) -> void:
 	## Draws glowing attack slash smears & stance rings OUTSIDE CanvasGroup silhouette outline.
 	var accent_col: Color = colors["accent"]
@@ -1460,7 +1502,17 @@ func draw_arm_vfx_overlay(
 			canvas.draw_arc(e_mid, 11.0 * body_scale, 0.0, TAU, e_seg, Color(0.75, 0.38, 1.0, 0.65 * e_p), 2.0, aa)
 		elif role == Role.GUARD:
 			var g_pt: Vector2 = pts[POINTS_PER_ARM - 3]
-			canvas.draw_arc(g_pt, 11.0 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(0.35, 0.96, 1.0, 0.55), 2.4, aa)
+			var g_col: Color = Color(0.35, 0.96, 1.0, 0.60)
+			if guard_ratio < 0.25:
+				var gp: float = 0.55 + 0.45 * sin(anim_time * 24.0)
+				g_col = Color(1.0, 0.24, 0.30, 0.92 * gp)
+			elif guard_ratio < 0.55:
+				g_col = Color(1.0, 0.74, 0.22, 0.78)
+			var g_seg: int = 10 if _is_web else 14
+			canvas.draw_arc(g_pt, 11.5 * body_scale, 0.0, TAU, g_seg, g_col, 2.8 if guard_ratio < 0.25 else 2.4, aa)
+			if guard_ratio < 0.25:
+				canvas.draw_line(g_pt + Vector2(-7.0, -7.0) * body_scale, g_pt + Vector2(7.0, 7.0) * body_scale, Color.WHITE, 1.6, aa)
+				canvas.draw_line(g_pt + Vector2(6.0, -6.0) * body_scale, g_pt + Vector2(-6.0, 6.0) * body_scale, Color.WHITE, 1.6, aa)
 		elif is_all_free_air and role == Role.IDLE:
 			var air_pt: Vector2 = pts[POINTS_PER_ARM - 1]
 			var sp_a: float = 0.45 + 0.35 * sin(anim_time * 12.0 + float(i))
