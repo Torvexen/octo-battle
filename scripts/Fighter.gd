@@ -12,6 +12,10 @@ signal burst_triggered(fighter: Fighter)
 signal floor_decal_requested(x_pos: float, kind: String, col: Color)
 signal boss_phase2_triggered(boss: Fighter)
 signal ink_veil_requested(fighter: Fighter)
+signal surge_triggered(fighter: Fighter)
+signal projectile_shield_triggered(fighter: Fighter, radius: float)
+
+enum HitHeight { MID, HIGH, LOW, OVERHEAD }
 
 enum State {
 	IDLE,
@@ -133,6 +137,7 @@ var buf_action: String = ""
 var buf_timer: float = 0.0
 var buf_down: bool = false
 var buf_up: bool = false
+var buf_forward: bool = false
 var light_chain_step: int = 0
 var parry_window: float = 0.0
 var parry_cooldown: float = 0.0
@@ -140,6 +145,23 @@ var prev_block_held: bool = false
 var grapple_tech_timer: float = 0.0
 var wall_bounce_used: bool = false
 var wakeup_roll_dir: int = 0
+
+# OCTO-FLOW v2.0 Combat Depth: Height Mix-ups, Diegetic Guard, Free+EX Specials & Ink Surge
+var guard_hp: float = 100.0
+var guard_regen_delay: float = 0.0
+var guard_switch_grace: float = 0.0
+var prev_crouch_guard: bool = false
+var crouch_block_held: bool = false
+var special_cooldown: float = 0.0
+var special_cooldown_max: float = 1.0
+var free_proj_active: bool = false
+var ex_prime_timer: float = 0.0
+var ink_gain_lock_timer: float = 0.0
+var surge_used_this_combo: bool = false
+var combo_starter_scale: float = 1.0
+var post_surge_scale: float = 1.0
+var overwhelm_timer: float = 0.0
+var throw_dir_choice: int = 0
 
 # Active move data
 var current_move: Dictionary = {}
@@ -436,6 +458,22 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	in_ink_veil = false
 	in_enemy_veil = false
 	vent_cooldown = 0.0
+	guard_hp = 100.0
+	guard_regen_delay = 0.0
+	guard_switch_grace = 0.0
+	prev_crouch_guard = false
+	crouch_block_held = false
+	special_cooldown = 0.0
+	special_cooldown_max = 1.0
+	free_proj_active = false
+	ex_prime_timer = 0.0
+	ink_gain_lock_timer = 0.0
+	surge_used_this_combo = false
+	combo_starter_scale = 1.0
+	post_surge_scale = 1.0
+	overwhelm_timer = 0.0
+	throw_dir_choice = 0
+	buf_forward = false
 	_reset_trait_for_round()
 	arm_system = ArmSystem.new()
 	_ensure_render_layers()
@@ -538,6 +576,10 @@ func is_guarding() -> bool:
 	return state == State.BLOCKSTUN or (block_held and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR])
 
 
+func is_crouch_guarding() -> bool:
+	return is_guarding() and (state == State.CROUCH_ANCHOR or crouch_block_held)
+
+
 func is_anchored() -> bool:
 	return grounded and state == State.CROUCH_ANCHOR
 
@@ -601,6 +643,18 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			spawn_vfx.emit("bubble_pop", position + Vector2(randf_range(-24.0, 24.0), -52.0), Color("#ffd166"), "")
 	if vent_cooldown > 0.0:
 		vent_cooldown = maxf(0.0, vent_cooldown - dt)
+	if guard_regen_delay > 0.0:
+		guard_regen_delay = maxf(0.0, guard_regen_delay - dt)
+	if guard_switch_grace > 0.0:
+		guard_switch_grace = maxf(0.0, guard_switch_grace - dt)
+	if special_cooldown > 0.0:
+		special_cooldown = maxf(0.0, special_cooldown - dt)
+	if ex_prime_timer > 0.0:
+		ex_prime_timer = maxf(0.0, ex_prime_timer - dt)
+	if ink_gain_lock_timer > 0.0:
+		ink_gain_lock_timer = maxf(0.0, ink_gain_lock_timer - dt)
+	if overwhelm_timer > 0.0:
+		overwhelm_timer = maxf(0.0, overwhelm_timer - dt)
 	if last_tap_timer > 0.0:
 		last_tap_timer = maxf(0.0, last_tap_timer - dt)
 	if light_buf_timer > 0.0:
@@ -622,7 +676,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	if bool(inp.get("heavy_just", false)):
 		heavy_buf_timer = 0.065
 	if bool(inp.get("grapple_just", false)):
-		grapple_tech_timer = 0.14
+		grapple_tech_timer = 0.16
 	if can_control:
 		_capture_input_buffer(inp)
 	if combo_display_timer > 0.0:
@@ -630,6 +684,9 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		if combo_display_timer <= 0.0:
 			combo_hits = 0
 			combo_damage = 0
+			surge_used_this_combo = false
+			combo_starter_scale = 1.0
+			post_surge_scale = 1.0
 
 	# Abyssal Rage Comeback (< 32% HP) + Passive Ink trickle
 	if not training_dummy_immortal and state != State.KO and hp > 0.0 and hp <= max_hp * 0.32:
@@ -644,12 +701,13 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		if _vfx_accum_rage >= 0.105:
 			_vfx_accum_rage = fmod(_vfx_accum_rage, 0.105)
 			spawn_vfx.emit("rage_flame", position + Vector2(randf_range(-24.0, 24.0), -46.0), Color("#fbbf24"), "")
-	if can_control and state != State.KO and state != State.VICTORY:
+	if can_control and state != State.KO and state != State.VICTORY and ink_gain_lock_timer <= 0.0:
 		var mom_ink: float = 1.35 if momentum_timer > 0.0 else 1.0
 		ink = minf(INK_MAX, ink + (3.8 if rage_active else 1.9) * ink_gain_mult * mom_ink * dt)
 
-	# Emergency Ink Burst (combo escape once per round!)
-	var burst_cmd: bool = bool(inp.get("burst_just", false)) or (bool(inp.get("special_just", false)) and bool(inp.get("grapple_just", false)))
+	# Emergency Ink Burst (combo escape once per round — supports dedicated button, S+Grab chord, or smart INK button!)
+	var ink_burst_cmd: bool = bool(inp.get("ink_act_just", false)) and state in [State.HITSTUN, State.BLOCKSTUN, State.KNOCKDOWN]
+	var burst_cmd: bool = bool(inp.get("burst_just", false)) or ink_burst_cmd or (bool(inp.get("special_just", false)) and bool(inp.get("grapple_just", false)))
 	if can_control and burst_ready and burst_cmd and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR, State.AIRBORNE, State.HITSTUN, State.BLOCKSTUN, State.KNOCKDOWN]:
 		burst_ready = false
 		invuln_timer = 0.32
@@ -689,7 +747,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		burn_tick += dt
 		if burn_tick >= 0.45:
 			burn_tick -= 0.45
-			hp = maxf(1.0, hp - 6.0)
+			hp = maxf(1.0, hp - 4.0)
 			flash_timer = 0.08
 			flash_color = Color("#fb923c")
 			spawn_vfx.emit("rage_flame", position + Vector2(randf_range(-20, 20), -58), Color("#fb923c"), "")
@@ -755,6 +813,13 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	var proj_threat: bool = bool(inp.get("proj_threat", false))
 	var opp_threatening: bool = proj_threat or (opponent != null and opponent.state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.JET_DASH])
 	block_held = can_control and (block_btn or (holding_back and opp_threatening and grounded))
+	crouch_block_held = block_held and down_held
+	var now_cg: bool = is_crouch_guarding()
+	if block_held and now_cg != prev_crouch_guard:
+		guard_switch_grace = 0.10
+	prev_crouch_guard = now_cg
+	if not is_guarding() and guard_regen_delay <= 0.0:
+		guard_hp = minf(100.0, guard_hp + 24.0 * dt)
 
 	# Rising edge of Guard opens a crisp Perfect Parry window (Aqua has an extended hydro-parry window!)
 	if block_held and not prev_block_held and parry_cooldown <= 0.0 and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR]:
@@ -922,6 +987,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 				state = State.AIRBORNE
 				velocity = Vector2(away_dir * 540.0, -470.0)
 				invuln_timer = maxf(invuln_timer, 0.12)
+				overwhelm_timer = 0.42
 				squash = Vector2(1.24, 0.78)
 				SfxPlayer.play("jet_dash", 0.06, -5.0, 1.15)
 				spawn_vfx.emit("hit_water", position + Vector2(away_dir * 20.0, -46.0), data["colors"]["accent"], "")
@@ -1187,6 +1253,7 @@ func _handle_neutral_state(
 		state_timer = 0.14 if str(data.get("codename", "")) == "titan" else 0.16
 		dash_cooldown = 0.55
 		invuln_timer = 0.10
+		overwhelm_timer = 0.42
 		if str(data.get("codename", "")) == "titan":
 			super_armor_hits = 1
 		squash = Vector2(1.24, 0.82)
@@ -1253,6 +1320,8 @@ func _capture_input_buffer(inp: Dictionary) -> void:
 	var act: String = ""
 	if bool(inp.get("super_just", false)) or (light_buf_timer > 0.0 and heavy_buf_timer > 0.0):
 		act = "super"
+	elif bool(inp.get("ink_act_just", false)):
+		act = "ink_act"
 	elif bool(inp.get("special_just", false)):
 		act = "special"
 	elif bool(inp.get("grapple_just", false)):
@@ -1271,6 +1340,7 @@ func _capture_input_buffer(inp: Dictionary) -> void:
 		buf_timer = 0.13
 		buf_down = bool(inp.get("down", false))
 		buf_up = bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))
+		buf_forward = (float(inp.get("move_x", 0.0)) * float(facing) > 0.45)
 
 
 func _clear_buffer() -> void:
@@ -1282,8 +1352,11 @@ func _merge_buffered_input(inp: Dictionary) -> Dictionary:
 	if buf_timer <= 0.0 or buf_action == "":
 		return inp
 	var merged: Dictionary = inp.duplicate()
+	if buf_forward and absf(float(merged.get("move_x", 0.0))) < 0.2:
+		merged["move_x"] = float(facing)
 	match buf_action:
 		"super": merged["super_just"] = true
+		"ink_act": merged["ink_act_just"] = true
 		"special":
 			merged["special_just"] = true
 			if buf_down:
@@ -1293,6 +1366,8 @@ func _merge_buffered_input(inp: Dictionary) -> Dictionary:
 		"grapple": merged["grapple_just"] = true
 		"heavy":
 			merged["heavy_just"] = true
+			if buf_down:
+				merged["down"] = true
 			if buf_up:
 				merged["up_held"] = true
 		"light":
@@ -1304,23 +1379,42 @@ func _merge_buffered_input(inp: Dictionary) -> Dictionary:
 	return merged
 
 
+func _can_trigger_special(inp: Dictionary) -> bool:
+	var blaze_free_ex: bool = (str(data.get("codename", "")) == "blaze" and trait_value >= 100.0)
+	var is_up_spec: bool = (not bool(inp.get("down", false))) and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false)))
+	if is_up_spec and ink >= SPECIAL_COST:
+		return true
+	if ex_prime_timer > 0.0 and ink >= SPECIAL_COST:
+		return true
+	if blaze_free_ex:
+		return true
+	return special_cooldown <= 0.0
+
+
 func _check_attack_inputs(inp: Dictionary, opponent: Fighter) -> void:
 	var chord_super: bool = (light_buf_timer > 0.0 and heavy_buf_timer > 0.0)
-	var super_cmd: bool = bool(inp.get("super_just", false)) or chord_super
+	var ink_act: bool = bool(inp.get("ink_act_just", false))
+	var super_cmd: bool = bool(inp.get("super_just", false)) or chord_super or (ink_act and ink >= INK_MAX)
 	if super_cmd and ink >= INK_MAX:
 		light_buf_timer = 0.0
 		heavy_buf_timer = 0.0
 		_clear_buffer()
 		_start_super(opponent)
 		return
-	var blaze_free_ex: bool = (str(data.get("codename", "")) == "blaze" and trait_value >= 100.0)
-	if bool(inp.get("special_just", false)) and (ink >= SPECIAL_COST or blaze_free_ex):
+	if ink_act and ink >= SPECIAL_COST and ink < INK_MAX:
+		_clear_buffer()
+		ex_prime_timer = 1.8
+		SfxPlayer.play("ui_confirm", 0.04, -5.0, 1.35)
+		spawn_vfx.emit("ring", position + Vector2(0.0, -54.0), Color("#ffd166"), "")
+		spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#ffd166"), GameState.t("ex_call"))
+		return
+	if bool(inp.get("special_just", false)) and _can_trigger_special(inp):
 		_clear_buffer()
 		_start_special(inp, opponent)
 		return
 	if bool(inp.get("grapple_just", false)):
 		_clear_buffer()
-		_start_grapple()
+		_start_grapple(inp)
 		return
 	if bool(inp.get("heavy_just", false)):
 		_clear_buffer()
@@ -1331,20 +1425,54 @@ func _check_attack_inputs(inp: Dictionary, opponent: Fighter) -> void:
 		_start_light(inp)
 
 
+func _trigger_ink_surge(_opponent: Fighter) -> void:
+	ink = maxf(0.0, ink - 50.0)
+	surge_used_this_combo = true
+	ink_gain_lock_timer = 1.8
+	post_surge_scale = 0.80
+	ex_prime_timer = 0.0
+	overwhelm_timer = 0.45
+	current_move = {}
+	cancel_window = false
+	light_chain_step = 0
+	multi_hits_left = 0
+	state = State.IDLE if grounded else State.AIRBORNE
+	velocity.x = float(facing) * 420.0
+	if not grounded:
+		velocity.y = minf(velocity.y, -90.0)
+	squash = Vector2(1.26, 0.78)
+	surge_triggered.emit(self)
+	SfxPlayer.play("super_burst", 0.04, -5.0, 1.32)
+	spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#38bdf8"), "")
+	spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#38bdf8"), GameState.t("ink_surge_call"))
+
+
 func _check_cancel_inputs(inp: Dictionary, opponent: Fighter) -> bool:
 	var eff: Dictionary = _merge_buffered_input(inp)
 	var cur_tag: String = str(current_move.get("tag", ""))
 	var is_sup: bool = bool(current_move.get("is_super", false))
-	var is_spec: bool = bool(current_move.get("is_special", false)) or cur_tag.begins_with("special_")
+	var is_spec: bool = bool(current_move.get("is_special", false)) or cur_tag.begins_with("special_") or cur_tag.begins_with("spec_")
+	var ink_act: bool = bool(eff.get("ink_act_just", false))
 
-	# 1. Any hit can cancel into 8-Arm Super!
+	# 1. Any hit can cancel into 8-Arm Super or Ink Surge (50 Ink)!
 	var chord_super: bool = (light_buf_timer > 0.0 and heavy_buf_timer > 0.0)
-	var super_cmd: bool = bool(eff.get("super_just", false)) or chord_super
+	var super_cmd: bool = bool(eff.get("super_just", false)) or chord_super or (ink_act and ink >= INK_MAX and absf(float(eff.get("move_x", 0.0))) < 0.35)
 	if super_cmd and ink >= INK_MAX and not is_sup:
 		light_buf_timer = 0.0
 		heavy_buf_timer = 0.0
 		_clear_buffer()
 		_start_super(opponent)
+		return true
+	if ink_act and not is_sup and ink >= 50.0 and not surge_used_this_combo:
+		_clear_buffer()
+		_trigger_ink_surge(opponent)
+		return true
+
+	# 1b. Blaze 6S Rekka step 1 cancels directly into Low (Down+S) or Overhead (S) finisher!
+	if cur_tag == "spec_rekka_1" and bool(eff.get("special_just", false)):
+		_clear_buffer()
+		var rek2: Dictionary = MoveData.build_rekka_2(bool(eff.get("down", false)), float(data["speed_mult"]), float(data["power_mult"]), trait_value >= 60.0)
+		_begin_move(rek2)
 		return true
 
 	# 2. Anti-Air Jump-Cancel (all fighters) & Zephyr Universal Air-Chase Jump-Cancel!
@@ -1372,27 +1500,27 @@ func _check_cancel_inputs(inp: Dictionary, opponent: Fighter) -> bool:
 		state_timer = 0.14
 		dash_cooldown = 0.0
 		invuln_timer = 0.10
+		overwhelm_timer = 0.42
 		squash = Vector2(1.24, 0.82)
 		SfxPlayer.play("jet_dash", 0.08, -7.0, 1.25)
 		spawn_vfx.emit("spark", position + Vector2(0.0, -48.0), data["colors"]["accent"], "")
 		return true
 
-	# 3. Normals cancel cleanly into Special!
-	var blaze_free_ex: bool = (str(data.get("codename", "")) == "blaze" and trait_value >= 100.0)
-	if not is_spec and not is_sup and bool(eff.get("special_just", false)) and (ink >= SPECIAL_COST or blaze_free_ex):
+	# 3. Normals cancel cleanly into Special (Free or EX)!
+	if not is_spec and not is_sup and bool(eff.get("special_just", false)) and _can_trigger_special(eff):
 		_clear_buffer()
 		_start_special(eff, opponent)
 		return true
 
-	# 4. Light attacks cancel cleanly into Heavy!
-	if cur_tag in ["light", "light2", "light3", "light4", "light5", "low", "air_light"] and bool(eff.get("heavy_just", false)):
+	# 4. Light attacks branch cleanly into 5H / 6H Overhead / 2H Low Sweep!
+	if cur_tag in ["light", "light2", "light3", "light4", "light5", "poke", "low", "air_light"] and bool(eff.get("heavy_just", false)):
 		_clear_buffer()
 		_start_heavy(eff)
 		return true
 
 	# 5. Light Target Combo (3-Hit normal, or 5-Hit Rapid Barrage for Spark!)
 	var max_chain: int = int(data.get("max_light_chain", 3))
-	if grounded and cur_tag in ["light", "light2", "light3", "light4"] and light_chain_step < max_chain and bool(eff.get("light_just", false)):
+	if grounded and cur_tag in ["light", "poke", "light2", "light3", "light4"] and light_chain_step < max_chain and bool(eff.get("light_just", false)):
 		_clear_buffer()
 		_start_light(eff)
 		return true
@@ -1416,6 +1544,7 @@ func _start_light(inp: Dictionary) -> void:
 			"reach": 128.0,
 			"y_offset": -38.0,
 			"height": 78.0,
+			"hit_height": HitHeight.OVERHEAD,
 			"hitstun": 0.30,
 			"blockstun": 0.16,
 			"knockback": Vector2(180.0, -110.0),
@@ -1440,6 +1569,8 @@ func _start_light(inp: Dictionary) -> void:
 			"reach": low_reach,
 			"y_offset": -24.0,
 			"height": 46.0,
+			"hit_height": HitHeight.LOW,
+			"starter_scale": 0.84,
 			"hitstun": 0.34 if codename == "zephyr" else 0.28,
 			"blockstun": 0.16,
 			"knockback": low_kb,
@@ -1448,6 +1579,9 @@ func _start_light(inp: Dictionary) -> void:
 			"sfx": "light_hit",
 			"heavy": false,
 		})
+	elif float(inp.get("move_x", 0.0)) * float(facing) > 0.45 and light_chain_step == 0:
+		light_chain_step = 1
+		_begin_move(MoveData.build_6l(codename, spd, pwr))
 	elif light_chain_step == 1:
 		light_chain_step = 2
 		_begin_move({
@@ -1577,7 +1711,7 @@ func _start_heavy(inp: Dictionary) -> void:
 				"damage": 0.0,
 				"spawn_proj": "bubble_spread",
 				"cloud_overpressure": overp_air,
-				"proj_dmg": (34.0 if overp_air else 38.0) * pwr,
+				"proj_dmg": (38.0 if overp_air else 43.0) * pwr,
 				"ink_gain": 6.0,
 				"sfx": "bubble",
 				"heavy": true,
@@ -1596,6 +1730,7 @@ func _start_heavy(inp: Dictionary) -> void:
 				"reach": 134.0,
 				"y_offset": -24.0,
 				"height": 84.0,
+				"hit_height": HitHeight.OVERHEAD,
 				"hitstun": 0.38,
 				"blockstun": 0.19,
 				"knockback": Vector2(240.0, 260.0),
@@ -1614,12 +1749,13 @@ func _start_heavy(inp: Dictionary) -> void:
 				"startup": 0.10 / spd,
 				"active": 0.20,
 				"recovery": 0.16 / spd,
-				"damage": 48.0 * pwr,
+				"damage": 56.0 * pwr,
 				"multi_hits": 2,
 				"hit_interval": 0.09,
 				"reach": 152.0,
 				"y_offset": -46.0,
 				"height": 96.0,
+				"hit_height": HitHeight.OVERHEAD,
 				"hitstun": 0.40,
 				"blockstun": 0.18,
 				"knockback": Vector2(140.0, -290.0),
@@ -1638,6 +1774,7 @@ func _start_heavy(inp: Dictionary) -> void:
 			"reach": 132.0,
 			"y_offset": -18.0,
 			"height": 86.0,
+			"hit_height": HitHeight.OVERHEAD,
 			"hitstun": 0.38,
 			"blockstun": 0.20,
 			"knockback": Vector2(220.0, 320.0),
@@ -1670,6 +1807,14 @@ func _start_heavy(inp: Dictionary) -> void:
 		})
 		return
 
+	if bool(inp.get("down", false)):
+		_begin_move(MoveData.build_2h(codename, spd, pwr))
+		return
+
+	if float(inp.get("move_x", 0.0)) * float(facing) > 0.45:
+		_begin_move(MoveData.build_6h(codename, spd, pwr))
+		return
+
 	# Cloud (Dumbo) Ground Heavy shoots a pressurized Hydro Bubble Cannon (or 2 bubbles with Orb!)
 	if codename == "cloud":
 		var overp_g: bool = (trait_value >= 1.0)
@@ -1682,7 +1827,7 @@ func _start_heavy(inp: Dictionary) -> void:
 			"damage": 0.0,
 			"spawn_proj": "bubble",
 			"cloud_overpressure": overp_g,
-			"proj_dmg": (68.0 if overp_g else 88.0) * pwr,
+			"proj_dmg": (74.0 if overp_g else 94.0) * pwr,
 			"ink_gain": 6.0,
 			"sfx": "bubble",
 			"heavy": true,
@@ -1724,7 +1869,7 @@ func _start_heavy(inp: Dictionary) -> void:
 			"startup": 0.18 / spd,
 			"active": 0.14,
 			"recovery": 0.26 / spd,
-			"damage": 94.0 * pwr,
+			"damage": 100.0 * pwr,
 			"reach": 184.0,
 			"y_offset": -24.0,
 			"height": 58.0,
@@ -1747,7 +1892,7 @@ func _start_heavy(inp: Dictionary) -> void:
 			"startup": 0.14 / spd,
 			"active": 0.13,
 			"recovery": 0.22 / spd,
-			"damage": 86.0 * pwr,
+			"damage": 94.0 * pwr,
 			"reach": 168.0,
 			"y_offset": -56.0,
 			"height": 84.0,
@@ -1796,7 +1941,7 @@ func _start_heavy(inp: Dictionary) -> void:
 			"startup": 0.17 / spd,
 			"active": 0.14,
 			"recovery": 0.24 / spd,
-			"damage": (112.0 if hot_whip else 96.0) * pwr,
+			"damage": (104.0 if hot_whip else 92.0) * pwr,
 			"reach": 164.0,
 			"y_offset": -52.0,
 			"height": 76.0,
@@ -1820,7 +1965,7 @@ func _start_heavy(inp: Dictionary) -> void:
 			"startup": 0.17 / spd,
 			"active": 0.15,
 			"recovery": 0.24 / spd,
-			"damage": (118.0 if ts_surge else 92.0) * pwr,
+			"damage": (122.0 if ts_surge else 100.0) * pwr,
 			"reach": 192.0 if ts_surge else 178.0,
 			"y_offset": -38.0,
 			"height": 72.0,
@@ -1859,19 +2004,29 @@ func _start_heavy(inp: Dictionary) -> void:
 	})
 
 
-func _start_grapple() -> void:
+func _start_grapple(inp: Dictionary = {}) -> void:
 	var spd: float = float(data["speed_mult"])
 	var pwr: float = float(data["power_mult"])
 	var codename: String = str(data.get("codename", ""))
+	var mx: float = float(inp.get("move_x", 0.0))
+	if mx * float(facing) < -0.45:
+		throw_dir_choice = -1
+	elif bool(inp.get("down", false)):
+		throw_dir_choice = 2
+	else:
+		throw_dir_choice = 0
+	if not grounded:
+		_begin_move(MoveData.build_air_throw(spd, pwr))
+		return
 	var g_reach: float = 106.0 * float(data.get("grapple_reach", 1.0))
-	var g_dmg: float = 118.0 * pwr
+	var g_dmg: float = 112.0 * pwr
 	var g_titan_crush: bool = false
 	if codename == "titan":
 		super_armor_hits = 1
-		g_dmg = 142.0 * pwr
+		g_dmg = 134.0 * pwr
 		if trait_value >= 100.0:
 			g_titan_crush = true
-			g_dmg *= 1.28
+			g_dmg *= 1.24
 	_begin_move({
 		"tag": "grapple",
 		"arms_used": 3,
@@ -1883,12 +2038,15 @@ func _start_grapple() -> void:
 		"y_offset": -54.0,
 		"height": 76.0,
 		"is_grapple": true,
+		"starter_scale": 0.84,
 		"consume_trait": "titan_crush" if g_titan_crush else "",
 		"ink_gain": 10.0,
 		"sfx": "grapple",
 		"heavy": true,
 	})
 
+
+var _pending_spec_mode: int = 0 # 0=normal, 1=free special, 2=EX special
 
 func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 	var spd: float = float(data["speed_mult"])
@@ -1898,6 +2056,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 	var is_up_spec: bool = (not is_down_spec) and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false)))
 	if is_up_spec and ink >= SPECIAL_COST:
 		ink = maxf(0.0, ink - SPECIAL_COST)
+		_pending_spec_mode = 0
 		ink_veil_requested.emit(self)
 		SfxPlayer.play("ink_splat", 0.05, -4.0, 1.05)
 		spawn_vfx.emit("ink_burst", position + Vector2(0.0, -56.0), data["colors"]["ink"], "")
@@ -1910,13 +2069,33 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 			"recovery": 0.12,
 			"damage": 0.0,
 			"reach": 0.0,
+			"spec_cd": 0.45,
 			"is_special": true,
 			"no_hitbox": true,
 		})
 		return
 	var blaze_ex: bool = (codename == "blaze" and trait_value >= 100.0)
-	if not blaze_ex:
-		ink = maxf(0.0, ink - SPECIAL_COST)
+	var is_ex: bool = (ex_prime_timer > 0.0 and ink >= SPECIAL_COST) or blaze_ex
+	if ex_prime_timer > 0.0 and ink >= SPECIAL_COST:
+		ex_prime_timer = 0.0
+		if not blaze_ex:
+			ink = maxf(0.0, ink - SPECIAL_COST)
+		spawn_vfx.emit("super_ring", position + Vector2(0.0, -54.0), Color("#ffd166"), "")
+		SfxPlayer.play("rage", 0.05, -7.0, 1.25)
+
+	# Airborne Special (Air S) for all fighters!
+	if not grounded:
+		_pending_spec_mode = 0
+		_begin_move(MoveData.build_air_s(codename, spd, pwr, is_ex))
+		return
+
+	# Forward + Special (6S) for all fighters!
+	if not is_down_spec and float(inp.get("move_x", 0.0)) * float(facing) > 0.45:
+		_pending_spec_mode = 0
+		_begin_move(MoveData.build_6s(codename, spd, pwr, is_ex, trait_value))
+		return
+
+	_pending_spec_mode = 2 if is_ex else 1
 
 	if is_down_spec:
 		# Synchronized Down+Special: Tactical / Mobility / Close-Range Signature Move for ALL 8 fighters!
@@ -2031,7 +2210,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 					"startup": 0.09 / spd,
 					"active": 0.24,
 					"recovery": 0.22 / spd,
-					"damage": 84.0 * pwr,
+					"damage": 94.0 * pwr,
 					"reach": 134.0,
 					"y_offset": -64.0,
 					"height": 124.0,
@@ -2048,8 +2227,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 				})
 				return
 			"terra":
-				# Erupting Crystal Spire under opponent area + armor (3 Shards = Twin Emerald Shatter!)
-				super_armor_hits = 1
+				# Erupting Crystal Spire under opponent area (armor only on EX!)
 				var shat_sp: bool = (trait_value >= 3.0)
 				var sx: float = clampf(opponent.position.x if opponent != null else (position.x + float(facing) * 190.0), position.x - 320.0, position.x + 320.0)
 				sx = clampf(sx, LEFT_WALL + 20.0, RIGHT_WALL - 20.0)
@@ -2064,7 +2242,8 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 					"spawn_proj": "earth_spire",
 					"spire_x": sx,
 					"terra_shatter": shat_sp,
-					"proj_dmg": (108.0 if shat_sp else 92.0) * pwr,
+					"grant_armor": 1 if is_ex else 0,
+					"proj_dmg": (104.0 if shat_sp else 88.0) * pwr,
 					"ink_gain": 0.0,
 					"sfx": "wall_bounce",
 					"heavy": true,
@@ -2081,7 +2260,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 					"startup": (0.075 if blaze_ex else 0.09) / spd,
 					"active": 0.30 if blaze_ex else 0.26,
 					"recovery": 0.26 / spd,
-					"damage": (58.0 if blaze_ex else (64.0 if hot_up else 56.0)) * pwr,
+					"damage": (52.0 if blaze_ex else (56.0 if hot_up else 48.0)) * pwr,
 					"multi_hits": 3 if blaze_ex else 2,
 					"hit_interval": 0.085,
 					"reach": 136.0 if blaze_ex else 124.0,
@@ -2145,10 +2324,13 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 				return
 
 	# Synchronized Neutral Special: ALWAYS Ranged / Projectile Shot across ALL 8 octopuses!
+	if not is_ex and free_proj_active:
+		_pending_spec_mode = 0
+		_begin_move(MoveData.build_6s(codename, spd, pwr, false, trait_value))
+		return
 	match codename:
 		"titan":
-			# Armored Seismic Shockwave projectile along seafloor!
-			super_armor_hits = 1
+			# Seismic Shockwave projectile along seafloor (Armor on EX!)
 			_begin_move({
 				"tag": "special_cast",
 				"arms_used": 4,
@@ -2157,7 +2339,8 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 				"recovery": 0.24 / spd,
 				"damage": 0.0,
 				"spawn_proj": "shockwave",
-				"proj_dmg": 86.0 * pwr,
+				"grant_armor": 1 if is_ex else 0,
+				"proj_dmg": 84.0 * pwr,
 				"ink_gain": 0.0,
 				"sfx": "wall_bounce",
 				"heavy": true,
@@ -2221,15 +2404,14 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 				"recovery": 0.20 / spd,
 				"damage": 0.0,
 				"spawn_proj": "tornado",
-				"proj_dmg": 78.0 * pwr,
+				"proj_dmg": 88.0 * pwr,
 				"ink_gain": 0.0,
 				"sfx": "jet_dash",
 				"heavy": true,
 				"is_special": true,
 			})
 		"terra":
-			# Armored Rolling Boulder throw (3 Shards = Emerald Shatter bonus spire!)
-			super_armor_hits = 1
+			# Rolling Boulder throw (Armor on EX! 3 Shards = Emerald Shatter bonus spire!)
 			var shat_bd: bool = (trait_value >= 3.0)
 			_begin_move({
 				"tag": "special_cast",
@@ -2240,7 +2422,8 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 				"damage": 0.0,
 				"spawn_proj": "boulder",
 				"terra_shatter": shat_bd,
-				"proj_dmg": (106.0 if shat_bd else 88.0) * pwr,
+				"grant_armor": 1 if is_ex else 0,
+				"proj_dmg": (100.0 if shat_bd else 84.0) * pwr,
 				"ink_gain": 0.0,
 				"sfx": "wall_bounce",
 				"heavy": true,
@@ -2259,7 +2442,7 @@ func _start_special(inp: Dictionary, opponent: Fighter) -> void:
 				"spawn_proj": "fireball",
 				"ex_shot": blaze_ex,
 				"blaze_ex_consume": blaze_ex,
-				"proj_dmg": (98.0 if blaze_ex else (92.0 if hot_fb else 80.0)) * pwr,
+				"proj_dmg": (90.0 if blaze_ex else (84.0 if hot_fb else 74.0)) * pwr,
 				"ink_gain": 0.0,
 				"sfx": "heavy_hit",
 				"heavy": true,
@@ -2515,6 +2698,58 @@ func _start_super(_opponent: Fighter) -> void:
 
 func _begin_move(move_dict: Dictionary) -> void:
 	var m: Dictionary = move_dict.duplicate()
+	var spec_mode: int = _pending_spec_mode
+	_pending_spec_mode = 0
+	if spec_mode == 1:
+		m["is_free_special"] = true
+		m["is_ex_special"] = false
+		if float(m.get("damage", 0.0)) > 0.0:
+			m["damage"] = float(m["damage"]) * 0.82
+		if float(m.get("proj_dmg", 0.0)) > 0.0:
+			m["proj_dmg"] = float(m["proj_dmg"]) * 0.82
+		m["ink_gain"] = 4.0
+		if not m.has("spec_cd"):
+			m["spec_cd"] = 1.35 if str(m.get("spawn_proj", "")) != "" else 0.90
+	elif spec_mode == 2:
+		m["is_free_special"] = false
+		m["is_ex_special"] = true
+		if float(m.get("damage", 0.0)) > 0.0:
+			m["damage"] = float(m["damage"]) * 1.18
+		if float(m.get("proj_dmg", 0.0)) > 0.0:
+			m["proj_dmg"] = float(m["proj_dmg"]) * 1.18
+		m["ink_gain"] = 0.0
+		m["ex_shot"] = true
+		m["spec_cd"] = 0.25
+
+	if int(m.get("grant_armor", 0)) > 0:
+		super_armor_hits = maxi(super_armor_hits, int(m["grant_armor"]))
+
+	# Entangle Soft Friction: 2 tied arms add +3 frames (+0.05s) to heavy 4+ arm startups without ever locking buttons!
+	if entangled_arms >= 2 and int(m.get("arms_used", 1)) >= 4:
+		m["startup"] = float(m.get("startup", 0.12)) + 0.05
+
+	# 8-Arm Overwhelm: attacking straight from Jet Dash / Wall-Leap / Ink Surge boosts reach (+10%) & wall knockback (+15%)!
+	if overwhelm_timer > 0.0 and float(m.get("damage", 0.0)) > 0.0:
+		overwhelm_timer = 0.0
+		m["overwhelm_boost"] = true
+		if float(m.get("reach", 0.0)) > 0.0:
+			m["reach"] = float(m["reach"]) * 1.10
+		if m.has("knockback"):
+			var okb: Vector2 = m["knockback"]
+			m["knockback"] = Vector2(okb.x * 1.15, okb.y)
+		spawn_vfx.emit("bubble_pop", position + Vector2(float(facing) * 24.0, -56.0), Color("#38bdf8"), "")
+
+	if bool(m.get("is_special", false)):
+		special_cooldown = float(m.get("spec_cd", 0.90))
+		special_cooldown_max = maxf(0.1, special_cooldown)
+
+	var h_type: int = int(m.get("hit_height", HitHeight.MID))
+	if h_type == HitHeight.OVERHEAD:
+		spawn_vfx.emit("overhead_flash", position + Vector2(float(facing) * 18.0, -96.0), Color("#fbbf24"), "")
+		SfxPlayer.play("ui_move", 0.05, -6.0, 1.45)
+	elif h_type == HitHeight.LOW:
+		spawn_vfx.emit("low_flash", position + Vector2(float(facing) * 28.0, -14.0), Color("#38bdf8"), "")
+
 	var codename: String = str(data.get("codename", ""))
 	if bool(m.get("is_super", false)) and super_heal_pct > 0.0:
 		var heal_amt: float = max_hp * super_heal_pct
@@ -2613,6 +2848,16 @@ func _enter_attack_active(opponent: Fighter) -> void:
 		ex_wave.setup(player_idx, "tidal_wave", tw_start, Vector2(float(facing) * 520.0, 0.0), 46.0 * float(data["power_mult"]), 48.0, data["colors"]["accent"], data["colors"]["ink"], 2, 1.8, false)
 		spawn_projectile.emit(ex_wave)
 
+	if bool(current_move.get("clear_projs", false)):
+		projectile_shield_triggered.emit(self, 165.0)
+	if bool(current_move.get("cross_through", false)):
+		position.x = clampf(position.x + float(facing) * 72.0, LEFT_WALL, RIGHT_WALL)
+	if bool(current_move.get("spawn_clone", false)):
+		var cl_trap := Projectile.new()
+		cl_trap.setup(player_idx, "ink_clone", position + Vector2(0.0, -48.0), Vector2.ZERO, 60.0 * float(data["power_mult"]), 44.0, data["colors"]["accent"], data["colors"]["ink"], 1, 3.4, true)
+		cl_trap.is_free_shot = bool(current_move.get("is_free_special", false))
+		spawn_projectile.emit(cl_trap)
+
 	# Mirage Ink Blink teleport + spawn exploding Ink Clone decoy trap at departure spot!
 	if current_move.has("blink_x"):
 		var clone := Projectile.new()
@@ -2630,6 +2875,7 @@ func _enter_attack_active(opponent: Fighter) -> void:
 	var proj_kind: String = str(current_move.get("spawn_proj", ""))
 	if proj_kind != "":
 		var dmg: float = float(current_move.get("proj_dmg", 80.0))
+		var free_shot: bool = bool(current_move.get("is_free_special", false))
 		if proj_kind == "bubble_spread":
 			var spread_origin := position + Vector2(float(facing) * 44.0, -36.0)
 			spawn_vfx.emit("cast_bubble", spread_origin, data["colors"]["accent"], "")
@@ -2642,6 +2888,7 @@ func _enter_attack_active(opponent: Fighter) -> void:
 			for b_vel in vels:
 				var bp := Projectile.new()
 				bp.setup(player_idx, "bubble", spread_origin, b_vel, dmg, 20.0, data["colors"]["accent"], data["colors"]["ink"], 1, 1.4, false)
+				bp.is_free_shot = free_shot
 				spawn_projectile.emit(bp)
 			SfxPlayer.play("bubble", 0.08, -6.0)
 			return
@@ -2650,6 +2897,7 @@ func _enter_attack_active(opponent: Fighter) -> void:
 			for dir_s in [-1.0, 1.0]:
 				var sw := Projectile.new()
 				sw.setup(player_idx, "shockwave", Vector2(position.x + dir_s * 56.0, FLOOR_Y - 18.0), Vector2(dir_s * 570.0, 0.0), dmg, 34.0, data["colors"]["accent"], data["colors"]["ink"], 1, 0.95, false)
+				sw.is_free_shot = free_shot
 				spawn_projectile.emit(sw)
 			SfxPlayer.play("wall_bounce", 0.08, -5.0)
 			return
@@ -2662,6 +2910,7 @@ func _enter_attack_active(opponent: Fighter) -> void:
 				var spd_o: float = 420.0 + float(o_i) * 95.0
 				var yo: float = -float(o_i) * 28.0
 				vo.setup(player_idx, "void_orb", start_vo + Vector2(float(facing) * float(o_i) * 16.0, yo), Vector2(float(facing) * spd_o, 0.0), dmg, 26.0, data["colors"]["accent"], data["colors"]["ink"], 1, 2.1, true)
+				vo.is_free_shot = free_shot
 				spawn_projectile.emit(vo)
 			SfxPlayer.play("ink_splat", 0.06, -5.0)
 			return
@@ -2757,6 +3006,7 @@ func _enter_attack_active(opponent: Fighter) -> void:
 			spawn_vfx.emit("cast_water", start_p, data["colors"]["accent"], "")
 			proj.setup(player_idx, "super_wave", start_p, Vector2(float(facing) * 660.0, 20.0), dmg, 62.0, data["colors"]["accent"], data["colors"]["ink"], 3, 2.2, true)
 			SfxPlayer.play("super_burst", 0.05, -5.0)
+		proj.is_free_shot = free_shot
 		spawn_projectile.emit(proj)
 
 
@@ -2805,7 +3055,8 @@ func notify_hit_connected(was_grapple: bool, target: Fighter) -> void:
 	if codename == "aqua" and trait_value > 0.0:
 		base_ink_gain *= (1.0 + trait_value * 0.20)
 	var mom_ink_mult: float = 1.35 if momentum_timer > 0.0 else 1.0
-	ink = minf(INK_MAX, ink + base_ink_gain * ink_gain_mult * mom_ink_mult)
+	if ink_gain_lock_timer <= 0.0:
+		ink = minf(INK_MAX, ink + base_ink_gain * ink_gain_mult * mom_ink_mult)
 	if codename == "spark" and not trait_active_flag:
 		trait_value = minf(100.0, trait_value + 14.0)
 	elif codename == "zephyr" and (not grounded or str(current_move.get("tag", "")) in ["special_updraft", "air_cutter", "anti_air"]):
@@ -2842,9 +3093,24 @@ func _release_grapple_throw() -> void:
 	if is_instance_valid(grapple_target):
 		grapple_target.is_bubble_trapped = false
 		var codename: String = str(data.get("codename", ""))
-		var dmg: float = float(current_move.get("damage", 115.0))
+		var dmg: float = float(current_move.get("damage", 112.0))
 		var throw_kb := Vector2(float(facing) * 420.0, -320.0)
-		if codename == "titan":
+		if str(current_move.get("tag", "")) == "air_throw":
+			throw_kb = Vector2(float(facing) * 240.0, 280.0)
+			SfxPlayer.play("heavy_hit", 0.05, -4.0)
+			spawn_vfx.emit("callout", grapple_target.position + Vector2(0.0, -110.0), data["colors"]["accent"], GameState.t("air_throw_call"))
+		elif throw_dir_choice == -1:
+			# Directional Back Throw swaps sides to throw foe into the corner!
+			position.x = clampf(grapple_target.position.x + float(facing) * 76.0, LEFT_WALL, RIGHT_WALL)
+			facing = -facing
+			throw_kb = Vector2(float(facing) * 440.0, -290.0)
+			SfxPlayer.play("heavy_hit", 0.05, -4.0)
+		elif throw_dir_choice == 2:
+			# Directional Down Slam keeps foe close for tight Okizeme mix-ups!
+			throw_kb = Vector2(float(facing) * 155.0, -220.0)
+			floor_decal_requested.emit(grapple_target.position.x, "crack", data["colors"]["accent"])
+			SfxPlayer.play("wall_bounce", 0.05, -4.0)
+		elif codename == "titan":
 			# Kraken Overhead Slam -> huge ground bounce!
 			throw_kb = Vector2(float(facing) * 210.0, -455.0)
 			SfxPlayer.play("wall_bounce", 0.05, -3.0)
@@ -2936,16 +3202,21 @@ func receive_hit(
 	causes_knockdown: bool,
 	attacker: Fighter,
 	applies_burn: bool = false,
-	guard_crush: bool = false
+	guard_crush: bool = false,
+	hit_height: int = HitHeight.MID,
+	starter_scale: float = 1.0
 ) -> Dictionary:
 	# Returns { "result": "miss"|"blocked"|"armor"|"hit"|"grappled"|"ko", "damage": int }
 	if state == State.KO or invuln_timer > 0.0:
 		return {"result": "miss", "damage": 0}
 	var codename: String = str(data.get("codename", ""))
 
-	# Grapple breaks Guard & Anchor — UNLESS defender techs the throw at the same moment!
+	# Grapple breaks Guard & Anchor — supports both Ground Throws and Air Throws!
 	if is_grapple:
-		if not grounded:
+		var atk_air: bool = (attacker != null and not attacker.grounded)
+		if atk_air and grounded:
+			return {"result": "miss", "damage": 0}
+		if not atk_air and not grounded:
 			return {"result": "miss", "damage": 0}
 		var trying_grapple: bool = grapple_tech_timer > 0.0 or (state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE] and str(current_move.get("tag", "")) == "grapple")
 		if trying_grapple and attacker != null:
@@ -2968,68 +3239,91 @@ func receive_hit(
 		spawn_vfx.emit("ring", position + Vector2(0.0, -56.0), Color("#ff66ff"), "")
 		return {"result": "grappled", "damage": 0}
 
-	# Check Block / Guard — with Perfect Parry on crisp timing!
+	# Check Block / Guard — with Perfect Parry, High/Low/Overhead Mix-Up, and Diegetic Guard Integrity!
 	if is_guarding() and state != State.HITSTUN and state != State.KNOCKDOWN:
-		if parry_window > 0.0:
-			parry_window = 0.0
-			stat_parries += 1
-			ink = minf(INK_MAX, ink + 15.0)
+		var height_defeated: bool = false
+		if parry_window <= 0.0 and guard_switch_grace <= 0.0 and not is_super:
+			if hit_height == HitHeight.LOW and not is_crouch_guarding():
+				height_defeated = true
+				spawn_vfx.emit("callout", position + Vector2(0.0, -124.0), Color("#38bdf8"), GameState.t("low_call"))
+			elif hit_height == HitHeight.OVERHEAD and is_crouch_guarding():
+				height_defeated = true
+				spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#fbbf24"), GameState.t("overhead_call"))
+		if not height_defeated:
+			if parry_window > 0.0:
+				parry_window = 0.0
+				stat_parries += 1
+				ink = minf(INK_MAX, ink + 15.0)
+				if codename == "terra":
+					trait_value = minf(3.0, trait_value + 1.0)
+					trait_active_flag = (trait_value >= 3.0)
+				elif codename == "aqua":
+					trait_value = minf(3.0, trait_value + 1.0)
+					trait_active_flag = (trait_value >= 3.0)
+					hp = minf(max_hp, hp + 22.0)
+				invuln_timer = 0.14
+				state = State.IDLE
+				velocity.x = kb_dir_x * 90.0
+				flash_timer = 0.16
+				flash_color = Color("#00f5d4")
+				SfxPlayer.play("parry", 0.03, -4.0)
+				spawn_vfx.emit("super_ring", position + Vector2(float(facing) * 30.0, -56.0), Color("#00f5d4"), "")
+				spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#00f5d4"), GameState.t("parry"))
+				return {"result": "parried", "damage": 0}
+			if guard_crush:
+				var crush_dmg: int = int(roundf(raw_damage * 0.35))
+				hp = maxf(1.0, hp - float(crush_dmg))
+				if attacker != null:
+					attacker.register_combo_hit(crush_dmg)
+				state = State.HITSTUN
+				state_timer = 0.44
+				velocity.x = kb_dir_x * 260.0
+				flash_timer = 0.16
+				flash_color = Color("#fbbf24")
+				SfxPlayer.play("wall_bounce", 0.05, -4.0)
+				spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
+				spawn_vfx.emit("callout", position + Vector2(0.0, -140.0), Color("#fbbf24"), GameState.t("call_crush"))
+				return {"result": "hit", "damage": crush_dmg}
 			if codename == "terra":
-				trait_value = minf(3.0, trait_value + 1.0)
-				trait_active_flag = (trait_value >= 3.0)
-			elif codename == "aqua":
-				trait_value = minf(3.0, trait_value + 1.0)
-				trait_active_flag = (trait_value >= 3.0)
-				hp = minf(max_hp, hp + 22.0)
-			invuln_timer = 0.14
-			state = State.IDLE
-			velocity.x = kb_dir_x * 90.0
-			flash_timer = 0.16
-			flash_color = Color("#00f5d4")
-			SfxPlayer.play("parry", 0.03, -4.0)
-			spawn_vfx.emit("super_ring", position + Vector2(float(facing) * 30.0, -56.0), Color("#00f5d4"), "")
-			spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#00f5d4"), GameState.t("parry"))
-			return {"result": "parried", "damage": 0}
-		if guard_crush:
-			var crush_dmg: int = int(roundf(raw_damage * 0.35))
-			hp = maxf(1.0, hp - float(crush_dmg))
-			if attacker != null:
-				attacker.register_combo_hit(crush_dmg)
-			state = State.HITSTUN
-			state_timer = 0.44
-			velocity.x = kb_dir_x * 260.0
-			flash_timer = 0.16
-			flash_color = Color("#fbbf24")
-			SfxPlayer.play("wall_bounce", 0.05, -4.0)
-			spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
-			spawn_vfx.emit("callout", position + Vector2(0.0, -140.0), Color("#fbbf24"), GameState.t("call_crush"))
-			return {"result": "hit", "damage": crush_dmg}
-		if codename == "terra":
-			if trait_value >= 1.0 and (is_heavy or is_super) and attacker != null and attacker != self:
-				attacker.hp = maxf(1.0, attacker.hp - 18.0)
-				attacker.flash_timer = 0.10
-				attacker.flash_color = data["colors"]["accent"]
-				ink = minf(INK_MAX, ink + 10.0)
-				spawn_vfx.emit("ring", position + Vector2(float(facing) * 28.0, -56.0), data["colors"]["accent"], "")
-				spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), data["colors"]["accent"], GameState.t("call_crystal_reflect"))
-			if is_heavy or is_super:
-				trait_value = minf(3.0, trait_value + 1.0)
-				trait_active_flag = (trait_value >= 3.0)
-		var chip_ratio: float = (0.20 if is_super else (0.14 if is_heavy else 0.0)) + (0.05 * float(entangled_arms) if entangled_arms > 0 else 0.0)
-		var chip: int = int(roundf(raw_damage * chip_dmg_mult * chip_ratio))
-		hp = maxf(1.0 if not is_super else 0.0, hp - float(chip))
-		ink = minf(INK_MAX, ink + 8.0)
-		state = State.BLOCKSTUN
-		state_timer = blockstun_dur
-		velocity.x = kb_dir_x * kb_vec.x * (0.28 if is_anchored() else 0.45) / float(data["weight"])
-		flash_timer = 0.08
-		flash_color = Color("#7ef7ff")
-		SfxPlayer.play("block", 0.08, -6.0)
-		spawn_vfx.emit("block", position + Vector2(float(facing) * 36.0, -56.0), Color("#7ef7ff"), "")
-		if hp <= 0.0:
-			_enter_ko(Vector2(kb_dir_x * 260.0, -240.0))
-			return {"result": "ko", "damage": chip}
-		return {"result": "blocked", "damage": chip}
+				if trait_value >= 1.0 and (is_heavy or is_super) and attacker != null and attacker != self:
+					attacker.hp = maxf(1.0, attacker.hp - 12.0)
+					attacker.flash_timer = 0.10
+					attacker.flash_color = data["colors"]["accent"]
+					ink = minf(INK_MAX, ink + 10.0)
+					spawn_vfx.emit("ring", position + Vector2(float(facing) * 28.0, -56.0), data["colors"]["accent"], "")
+					spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), data["colors"]["accent"], GameState.t("call_crystal_reflect"))
+				if is_heavy or is_super:
+					trait_value = minf(3.0, trait_value + 1.0)
+					trait_active_flag = (trait_value >= 3.0)
+			var guard_drain: float = (24.0 if is_super else (16.0 if is_heavy else 7.5)) + (4.0 if entangled_arms > 0 else 0.0)
+			guard_hp = maxf(0.0, guard_hp - guard_drain)
+			guard_regen_delay = 0.55
+			var chip_ratio: float = (0.20 if is_super else (0.14 if is_heavy else 0.0)) + (0.05 * float(entangled_arms) if entangled_arms > 0 else 0.0)
+			var chip: int = int(roundf(raw_damage * chip_dmg_mult * chip_ratio))
+			hp = maxf(1.0 if not is_super else 0.0, hp - float(chip))
+			ink = minf(INK_MAX, ink + 8.0)
+			if guard_hp <= 0.0 and not is_super and hp > 0.0:
+				guard_hp = 100.0
+				state = State.HITSTUN
+				state_timer = 0.65
+				velocity.x = kb_dir_x * 290.0
+				flash_timer = 0.16
+				flash_color = Color("#fbbf24")
+				SfxPlayer.play("wall_bounce", 0.05, -3.0)
+				spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
+				spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#fbbf24"), GameState.t("guard_break"))
+				return {"result": "hit", "damage": chip}
+			state = State.BLOCKSTUN
+			state_timer = blockstun_dur
+			velocity.x = kb_dir_x * kb_vec.x * (0.28 if is_anchored() else 0.45) / float(data["weight"])
+			flash_timer = 0.08
+			flash_color = Color("#7ef7ff")
+			SfxPlayer.play("block", 0.08, -6.0)
+			spawn_vfx.emit("block", position + Vector2(float(facing) * 36.0, -56.0), Color("#7ef7ff"), "")
+			if hp <= 0.0:
+				_enter_ko(Vector2(kb_dir_x * 260.0, -240.0))
+				return {"result": "ko", "damage": chip}
+			return {"result": "blocked", "damage": chip}
 
 	# Check Titan's Anchor Super Armor & Golden Shell round-start Armor!
 	if (super_armor_hits > 0 or round_armor_hits > 0) and not is_super:
@@ -3055,14 +3349,21 @@ func receive_hit(
 	wall_cling_timer = 0.0
 	var is_counter: bool = (state == State.ATTACK_STARTUP)
 	var combo_scale: float = 1.0
-	if attacker != null and state in [State.HITSTUN, State.KNOCKDOWN]:
-		combo_scale = maxf(0.25, pow(0.82, float(attacker.combo_hits)))
+	var s_proration: float = 1.0
+	var surge_proration: float = 1.0
+	if attacker != null:
+		if attacker.combo_hits == 0:
+			attacker.combo_starter_scale = 1.08 if is_counter else starter_scale
+		s_proration = attacker.combo_starter_scale
+		surge_proration = attacker.post_surge_scale
+		if state in [State.HITSTUN, State.KNOCKDOWN]:
+			combo_scale = maxf(0.25, pow(0.82, float(attacker.combo_hits)))
 	var mom_dmg_mult: float = 1.12 if (attacker != null and attacker.momentum_timer > 0.0) else 1.0
 	var hp_pct: float = hp / maxf(max_hp, 1.0)
 	var guts_mult: float = 0.75 if hp_pct <= 0.20 else (0.85 if hp_pct <= 0.40 else 1.0)
 	if guts_mult < 1.0:
 		spawn_vfx.emit("guts_glint", position + Vector2(0.0, -56.0), Color("#fde047"), "")
-	var final_dmg: int = int(roundf(raw_damage * combo_scale * mom_dmg_mult * guts_mult * (1.15 if is_counter else 1.0)))
+	var final_dmg: int = int(roundf(raw_damage * combo_scale * s_proration * surge_proration * mom_dmg_mult * guts_mult * (1.15 if is_counter else 1.0)))
 
 	hp = maxf(0.0, hp - float(final_dmg))
 	ink = minf(INK_MAX, ink + 6.5 * ink_gain_mult)
@@ -3349,7 +3650,7 @@ func _draw_overlay_layer(canvas: CanvasItem) -> void:
 	var is_all_free_air: bool = (not grounded and arm_system.count_move == 0 and state in [State.AIRBORNE, State.ATTACK_STARTUP, State.ATTACK_ACTIVE])
 
 	# Active attack slash smears & Anchor/Guard/Air-bonus rings outside CanvasGroup outline
-	arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, is_anchored(), is_all_free_air)
+	arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, is_anchored(), is_all_free_air, clampf(guard_hp / 100.0, 0.0, 1.0))
 
 	var bob_y: float = _cached_bob_y
 	var mantle_pos := Vector2(0.0, -58.0 * s + bob_y)

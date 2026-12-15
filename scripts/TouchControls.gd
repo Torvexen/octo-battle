@@ -7,7 +7,7 @@ extends Control
 const STICK_DEADZONE: float = 0.24
 const TOUCH_ACTIONS: Array[String] = [
 	"left", "right", "up", "down",
-	"dash", "light", "heavy", "special", "grapple", "block", "super", "burst",
+	"dash", "light", "heavy", "special", "grapple", "block", "ink_act",
 ]
 
 var battle_active: bool = false
@@ -24,6 +24,7 @@ var _stick_vec: Vector2 = Vector2.ZERO
 var _btn_fingers: Dictionary = {} # finger_index -> action_suffix
 var _anim_t: float = 0.0
 var _buttons: Array[Dictionary] = []
+var _last_draw_sig: String = ""
 
 
 func _ready() -> void:
@@ -57,13 +58,12 @@ func _update_layout() -> void:
 
 	_buttons = [
 		{"act": "dash", "pos": Vector2(left_pad + 248.0, by - 84.0), "r": 44.0, "col": Color("#06b6d4"), "lbl": "t_dash", "contextual": false},
-		{"act": "light", "pos": Vector2(rx - 186.0, by - 98.0), "r": 56.0, "col": Color("#38bdf8"), "lbl": "t_light", "contextual": false},
-		{"act": "heavy", "pos": Vector2(rx - 74.0, by - 168.0), "r": 54.0, "col": Color("#f59e0b"), "lbl": "t_heavy", "contextual": false},
-		{"act": "special", "pos": Vector2(rx - 74.0, by - 66.0), "r": 48.0, "col": Color("#a855f7"), "lbl": "t_special", "contextual": false},
-		{"act": "block", "pos": Vector2(rx - 294.0, by - 78.0), "r": 46.0, "col": Color("#14b8a6"), "lbl": "t_block", "contextual": false},
-		{"act": "grapple", "pos": Vector2(rx - 184.0, by - 216.0), "r": 45.0, "col": Color("#f43f5e"), "lbl": "t_grab", "contextual": false},
-		{"act": "super", "pos": Vector2(rx - 296.0, by - 196.0), "r": 52.0, "col": Color("#fbbf24"), "lbl": "t_super", "contextual": true},
-		{"act": "burst", "pos": Vector2(rx - 78.0, by - 282.0), "r": 44.0, "col": Color("#fb7185"), "lbl": "t_burst", "contextual": true},
+		{"act": "light", "pos": Vector2(rx - 188.0, by - 102.0), "r": 56.0, "col": Color("#38bdf8"), "lbl": "t_light", "contextual": false},
+		{"act": "heavy", "pos": Vector2(rx - 76.0, by - 172.0), "r": 54.0, "col": Color("#f59e0b"), "lbl": "t_heavy", "contextual": false},
+		{"act": "special", "pos": Vector2(rx - 76.0, by - 66.0), "r": 50.0, "col": Color("#a855f7"), "lbl": "t_special", "contextual": false},
+		{"act": "block", "pos": Vector2(rx - 296.0, by - 82.0), "r": 48.0, "col": Color("#14b8a6"), "lbl": "t_block", "contextual": false},
+		{"act": "grapple", "pos": Vector2(rx - 188.0, by - 218.0), "r": 46.0, "col": Color("#f43f5e"), "lbl": "t_grab", "contextual": false},
+		{"act": "ink_act", "pos": Vector2(rx - 296.0, by - 196.0), "r": 50.0, "col": Color("#fbbf24"), "lbl": "t_ink_ex", "contextual": false},
 	]
 
 
@@ -94,18 +94,31 @@ func _process(dt: float) -> void:
 	if vp != _last_vp and vp.x >= 100.0:
 		_update_layout()
 	_anim_t += dt
-	queue_redraw()
+	var need_pulse: bool = (_stick_finger != -1 or not _btn_fingers.is_empty())
+	var sig: String = ""
+	if p1 != null:
+		if p1.special_cooldown > 0.0 or p1.ex_prime_timer > 0.0 or p1.ink >= Fighter.INK_MAX:
+			need_pulse = true
+		sig = "%d|%d|%d|%d" % [p1.state, int(p1.ink >= 25.0) + int(p1.ink >= 50.0) + int(p1.ink >= Fighter.INK_MAX), int(p1.cancel_window), int(p1.burst_ready)]
+	if need_pulse or sig != _last_draw_sig:
+		_last_draw_sig = sig
+		queue_redraw()
 
 
-func _is_button_visible(act: String) -> bool:
-	if act == "super":
-		return p1 != null and p1.ink >= Fighter.INK_MAX
-	if act == "burst":
-		if p1 == null or not p1.burst_ready:
-			return false
-		if GameState.game_mode == GameState.GameMode.TRAINING:
-			return true
-		return p1.state == Fighter.State.HITSTUN or p1.state == Fighter.State.KNOCKDOWN or p1.hp < p1.max_hp * 0.45
+func _get_ink_mode() -> Dictionary:
+	if p1 != null:
+		if p1.state in [Fighter.State.HITSTUN, Fighter.State.BLOCKSTUN, Fighter.State.KNOCKDOWN] and p1.burst_ready:
+			return {"lbl": "t_ink_burst", "icon": "burst_ring", "col": Color("#fb7185"), "active": true, "pulse": true}
+		if p1.state in [Fighter.State.ATTACK_ACTIVE, Fighter.State.ATTACK_RECOVERY] and p1.cancel_window and p1.ink >= 50.0 and not p1.surge_used_this_combo:
+			return {"lbl": "t_ink_surge", "icon": "combo", "col": Color("#38bdf8"), "active": true, "pulse": true}
+		if p1.ink >= Fighter.INK_MAX:
+			return {"lbl": "t_ink_super", "icon": "star8", "col": Color("#fbbf24"), "active": true, "pulse": true}
+		if p1.ink >= Fighter.SPECIAL_COST:
+			return {"lbl": "t_ink_ex", "icon": "star8", "col": Color("#f59e0b"), "active": true, "pulse": p1.ex_prime_timer > 0.0}
+	return {"lbl": "t_ink_ex", "icon": "ink", "col": Color("#475569"), "active": false, "pulse": false}
+
+
+func _is_button_visible(_act: String) -> bool:
 	return true
 
 
@@ -214,19 +227,20 @@ func _update_stick_pos(pos: Vector2) -> void:
 
 func _sync_actions() -> void:
 	var held: Dictionary = {}
+	for act_val in _btn_fingers.values():
+		var act_s: String = str(act_val)
+		if _is_button_visible(act_s):
+			held[act_s] = true
 	if _stick_finger != -1:
 		if _stick_vec.x <= -STICK_DEADZONE:
 			held["left"] = true
 		elif _stick_vec.x >= STICK_DEADZONE:
 			held["right"] = true
+		var down_thresh: float = 0.35 if (bool(held.get("block", false)) or absf(_stick_vec.x) >= STICK_DEADZONE) else 0.46
 		if _stick_vec.y <= -0.56:
 			held["up"] = true
-		elif _stick_vec.y >= 0.48:
+		elif _stick_vec.y >= down_thresh:
 			held["down"] = true
-	for act_val in _btn_fingers.values():
-		var act_s: String = str(act_val)
-		if _is_button_visible(act_s):
-			held[act_s] = true
 
 	for act_name in TOUCH_ACTIONS:
 		GameState.set_touch_action(act_name, bool(held.get(act_name, false)))
@@ -275,12 +289,25 @@ func _draw() -> void:
 
 		var avail_alpha: float = 1.0
 		var halo_pulse: float = 0.0
-		if act == "super":
-			halo_pulse = 0.5 + 0.5 * sin(_anim_t * 10.0)
-		elif act == "burst":
-			halo_pulse = 0.4 + 0.4 * sin(_anim_t * 11.0)
-		elif act == "special" and p1 != null and p1.ink < Fighter.SPECIAL_COST:
-			avail_alpha = 0.48
+		var lbl_key: String = str(b["lbl"])
+		var icon_act: String = act
+		var cd_ratio: float = 0.0
+		if act == "ink_act":
+			var ink_m: Dictionary = _get_ink_mode()
+			col = ink_m["col"]
+			lbl_key = str(ink_m["lbl"])
+			icon_act = str(ink_m["icon"])
+			if not bool(ink_m["active"]):
+				avail_alpha = 0.46
+			if bool(ink_m["pulse"]):
+				halo_pulse = 0.45 + 0.55 * sin(_anim_t * 10.0)
+		elif act == "special" and p1 != null:
+			if p1.ex_prime_timer > 0.0:
+				col = Color("#fbbf24")
+				halo_pulse = 0.5 + 0.5 * sin(_anim_t * 12.0)
+			elif p1.special_cooldown > 0.0:
+				avail_alpha = 0.72
+				cd_ratio = clampf(p1.special_cooldown / maxf(p1.special_cooldown_max, 0.1), 0.0, 1.0)
 
 		if halo_pulse > 0.0:
 			draw_circle(bp, r_draw + 9.0 + halo_pulse * 5.0, Color(col.r, col.g, col.b, 0.36 * halo_pulse))
@@ -292,13 +319,18 @@ func _draw() -> void:
 			draw_circle(bp, r_draw * 0.84, Color(1.0, 1.0, 1.0, 0.24))
 		var rim_col: Color = Color.WHITE if (pressed_now or halo_pulse > 0.45) else Color(col.r, col.g, col.b, 0.96 * avail_alpha)
 		draw_arc(bp, r_draw, 0.0, TAU, 24 if _is_web else 28, rim_col, 4.4 if pressed_now else 3.4, aa)
+		if cd_ratio > 0.01:
+			draw_arc(bp, r_draw * 0.88, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - cd_ratio), 16, Color("#e9d5ff", 0.85), 3.0, aa)
 
 		var icon_center: Vector2 = bp + Vector2(0.0, -r_draw * 0.22)
 		var icon_r: float = r_draw * 0.31
 		var icon_col := Color(1.0, 1.0, 1.0, 0.95 * avail_alpha) if pressed_now else Color(col.lightened(0.45).r, col.lightened(0.45).g, col.lightened(0.45).b, 0.96 * avail_alpha)
-		_draw_btn_icon(act, icon_center, icon_r, icon_col, aa)
+		if act == "ink_act":
+			GameState.draw_vector_icon(self, icon_act, icon_center, icon_r, icon_col, aa)
+		else:
+			_draw_btn_icon(act, icon_center, icon_r, icon_col, aa)
 
-		var lbl_txt: String = GameState.t(str(b["lbl"]))
+		var lbl_txt: String = GameState.t(lbl_key)
 		var fsz: int = 17 if br >= 52.0 else 15
 		var lbl_pos: Vector2 = bp + Vector2(-r_draw, r_draw * 0.56)
 		GameState.draw_ui_text(self, f_bold, lbl_pos + Vector2(1.5, 1.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 2.0, fsz, Color(0.0, 0.0, 0.0, 0.92 * avail_alpha))

@@ -129,6 +129,8 @@ var applies_burn: bool = false
 var just_bounced: bool = false
 var hit_target: bool = false
 var telegraph_duration: float = 0.0
+var is_free_shot: bool = false
+var hit_height: int = 0
 
 var trail: Array[Vector2] = []
 var micro_parts: Array[Dictionary] = []
@@ -174,6 +176,8 @@ func setup(
 	applies_burn = p_burn
 	just_bounced = false
 	hit_target = false
+	is_free_shot = false
+	hit_height = 0
 	trail.clear()
 	micro_parts.clear()
 	_emit_accum = 0.0
