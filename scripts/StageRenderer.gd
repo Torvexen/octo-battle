@@ -30,6 +30,13 @@ var interactive_state: Dictionary = {}
 var ink_veils: Array[Dictionary] = []
 
 var wall_tex: Texture2D = null
+var wall_cracked_tex: Texture2D = null
+var wall_crack_blend: Array[float] = [0.0, 0.0]
+var wall_impact_flash: Array[float] = [0.0, 0.0]
+var wall_impact_y: Array[float] = [380.0, 380.0]
+var wall_chunks: Array[Dictionary] = []
+var wall_silt: Array[Dictionary] = []
+var wall_shock_rings: Array[Dictionary] = []
 var prop_vent_tex: Texture2D = null
 var prop_pillar_tex: Texture2D = null
 var prop_stump_tex: Texture2D = null
@@ -39,26 +46,112 @@ var prop_crystal_tex: Texture2D = null
 func set_wall_cracks(left_dmg: int, right_dmg: int) -> void:
 	wall_cracks_left = left_dmg
 	wall_cracks_right = right_dmg
+	if left_dmg == 0:
+		wall_crack_blend[0] = 0.0
+		wall_impact_flash[0] = 0.0
+		wall_hidden[0] = false
+	if right_dmg == 0:
+		wall_crack_blend[1] = 0.0
+		wall_impact_flash[1] = 0.0
+		wall_hidden[1] = false
+	if left_dmg == 0 and right_dmg == 0:
+		wall_chunks.clear()
+		wall_silt.clear()
+		wall_shock_rings.clear()
 
 
-func trigger_wall_hit_fx(side_idx: int, shattered: bool) -> void:
+func trigger_wall_hit_fx(side_idx: int, shattered: bool, impact_y: float = 380.0) -> void:
 	var si: int = clampi(side_idx, 0, 1)
-	wall_shake[si] = 14.0 if shattered else 9.0
+	var imp_y: float = clampf(impact_y, 175.0, Fighter.FLOOR_Y - 35.0)
+	wall_impact_y[si] = imp_y
+	wall_shake[si] = 15.0 if shattered else 10.5
+	wall_impact_flash[si] = 1.0
 	if shattered:
 		wall_hidden[si] = true
-	var wx: float = (Fighter.LEFT_WALL - 24.0) if si == 0 else (Fighter.RIGHT_WALL + 24.0)
+
+	var inner_x: float = (Fighter.LEFT_WALL - 4.0) if si == 0 else (Fighter.RIGHT_WALL + 4.0)
 	var dir_in: float = 1.0 if si == 0 else -1.0
-	var cnt: int = 18 if shattered else 7
+	var acc_col: Color = _get_stage_wall_accent()
 	var c_col: Color = _get_stage_crumb_color()
-	for _i in range(cnt):
-		wall_crumbs.append({
-			"pos": Vector2(wx + randf_range(-24.0, 24.0), randf_range(220.0, 520.0)),
-			"vel": Vector2(dir_in * randf_range(60.0, 320.0 if shattered else 160.0), randf_range(-240.0 if shattered else -80.0, 60.0)),
-			"r": randf_range(4.0, 11.0 if shattered else 7.0),
-			"col": c_col,
+	var s_col: Color = _get_stage_silt_color()
+
+	wall_shock_rings.append({
+		"pos": Vector2(inner_x - dir_in * 10.0, imp_y),
+		"r0": 16.0 if shattered else 12.0,
+		"r1": 135.0 if shattered else 88.0,
+		"col": acc_col,
+		"life": 0.42 if shattered else 0.30,
+		"age": 0.0,
+	})
+
+	var silt_cnt: int = 10 if shattered else 5
+	for _s in range(silt_cnt):
+		var sy: float = randf_range(160.0, Fighter.FLOOR_Y - 25.0) if shattered else clampf(imp_y + randf_range(-65.0, 65.0), 155.0, Fighter.FLOOR_Y - 25.0)
+		wall_silt.append({
+			"kind": "bubble" if randf() < 0.30 else "silt",
+			"pos": Vector2(inner_x - dir_in * randf_range(10.0, 48.0), sy),
+			"vel": Vector2(dir_in * randf_range(40.0, 190.0 if shattered else 120.0), randf_range(-65.0, 25.0)),
+			"r": randf_range(8.0, 16.0),
+			"r_end": randf_range(28.0, 56.0 if shattered else 38.0),
+			"col": s_col,
 			"life": randf_range(0.55, 1.05),
 			"age": 0.0,
 		})
+
+	var cnt: int = 16 if shattered else 9
+	for _i in range(cnt):
+		var cy_c: float = randf_range(175.0, 540.0) if shattered else clampf(imp_y + randf_range(-60.0, 60.0), 160.0, Fighter.FLOOR_Y - 20.0)
+		wall_crumbs.append({
+			"pos": Vector2(inner_x - dir_in * randf_range(12.0, 46.0), cy_c),
+			"vel": Vector2((dir_in if not shattered else -dir_in) * randf_range(70.0, 310.0 if shattered else 170.0), randf_range(-210.0 if shattered else -95.0, 60.0)),
+			"r": randf_range(4.0, 10.5 if shattered else 6.8),
+			"col": c_col,
+			"rot": randf_range(0.0, TAU),
+			"rot_vel": randf_range(-8.0, 8.0),
+			"life": randf_range(0.55, 1.05),
+			"age": 0.0,
+		})
+
+	if shattered:
+		var src_tex: Texture2D = wall_cracked_tex if wall_cracked_tex != null else wall_tex
+		if src_tex != null and src_tex.get_width() > 0 and src_tex.get_height() > 0:
+			var tex_w: float = float(src_tex.get_width())
+			var tex_h: float = float(src_tex.get_height())
+			var draw_h: float = 612.0
+			var y_top: float = Fighter.FLOOR_Y + 18.0 - draw_h
+			var draw_w: float = draw_h * (tex_w / tex_h)
+			var cols: int = 2
+			var rows: int = 4
+			for ry_i in range(rows):
+				var v0: float = float(ry_i) / float(rows)
+				var v1: float = float(ry_i + 1) / float(rows)
+				for cx_i in range(cols):
+					var u0: float = float(cx_i) / float(cols)
+					var u1: float = float(cx_i + 1) / float(cols)
+					var src_r := Rect2(u0 * tex_w, v0 * tex_h, (u1 - u0) * tex_w, (v1 - v0) * tex_h)
+					var cw: float = (u1 - u0) * draw_w
+					var ch: float = (v1 - v0) * draw_h
+					var center_u: float = (u0 + u1) * 0.5
+					var world_cx: float = (inner_x - draw_w + center_u * draw_w) if si == 0 else (inner_x + draw_w - center_u * draw_w)
+					var world_cy: float = y_top + ((v0 + v1) * 0.5) * draw_h
+					var dist_y: float = absf(world_cy - imp_y)
+					var dist_boost: float = lerpf(1.35, 0.72, clampf(dist_y / 320.0, 0.0, 1.0))
+					var vx: float = (-dir_in) * randf_range(240.0, 560.0) * dist_boost
+					if cx_i == 1 and (ry_i == 0 or ry_i == 3):
+						vx = dir_in * randf_range(90.0, 210.0)
+					var vy: float = clampf((world_cy - imp_y) * 1.15, -240.0, 180.0) + randf_range(-90.0, 40.0)
+					wall_chunks.append({
+						"tex": src_tex,
+						"src": src_r,
+						"size": Vector2(cw, ch),
+						"flip_x": (si == 1),
+						"pos": Vector2(world_cx, world_cy),
+						"vel": Vector2(vx, vy),
+						"rot": 0.0,
+						"rot_vel": (-dir_in) * randf_range(1.8, 5.2) * (1.0 if ry_i % 2 == 0 else -1.0),
+						"life": randf_range(0.65, 0.95),
+						"age": 0.0,
+					})
 
 
 func set_wall_proximity_warn(left_w: float, right_w: float) -> void:
@@ -77,6 +170,22 @@ func _get_stage_crumb_color() -> Color:
 		GameState.StageId.SUNKEN_TEMPLE: return Color("#bae6fd")
 		GameState.StageId.KRAKEN_THRONE: return Color("#6d28d9")
 		_: return Color("#3b4f73")
+
+
+func _get_stage_wall_accent() -> Color:
+	match stage_id:
+		GameState.StageId.CORAL_REEF: return Color("#38bdf8")
+		GameState.StageId.SUNKEN_TEMPLE: return Color("#22d3ee")
+		GameState.StageId.KRAKEN_THRONE: return Color("#c084fc")
+		_: return Color("#00e5ff")
+
+
+func _get_stage_silt_color() -> Color:
+	match stage_id:
+		GameState.StageId.CORAL_REEF: return Color("#d6c29f")
+		GameState.StageId.SUNKEN_TEMPLE: return Color("#94c5cc")
+		GameState.StageId.KRAKEN_THRONE: return Color("#6b4c8a")
+		_: return Color("#3b5578")
 
 
 func set_interactive_state(st: Dictionary, veils: Array[Dictionary]) -> void:
@@ -110,16 +219,22 @@ func add_floor_decal(x_pos: float, kind: String, col: Color) -> void:
 
 func setup(p_stage_id: int) -> void:
 	_is_web = OS.has_feature("web")
-	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 	stage_id = p_stage_id
 	boss_phase2_active = false
 	_embers.clear()
 	wall_cracks_left = 0
 	wall_cracks_right = 0
+	wall_crack_blend = [0.0, 0.0]
+	wall_impact_flash = [0.0, 0.0]
+	wall_impact_y = [380.0, 380.0]
 	wall_shake = [0.0, 0.0]
 	wall_hidden = [false, false]
 	wall_near_warn = [0.0, 0.0]
 	wall_crumbs.clear()
+	wall_chunks.clear()
+	wall_silt.clear()
+	wall_shock_rings.clear()
 	interactive_state = {}
 	ink_veils = []
 	var bg_paths: Array[String] = [
@@ -136,6 +251,13 @@ func setup(p_stage_id: int) -> void:
 		"res://assets/props/wall_kraken_throne.png",
 	]
 	wall_tex = GameState.load_texture(wall_paths[clampi(stage_id, 0, wall_paths.size() - 1)])
+	var wall_cracked_paths: Array[String] = [
+		"res://assets/props/wall_coral_reef_cracked.png",
+		"res://assets/props/wall_sunken_temple_cracked.png",
+		"res://assets/props/wall_abyssal_trench_cracked.png",
+		"res://assets/props/wall_kraken_throne_cracked.png",
+	]
+	wall_cracked_tex = GameState.load_texture(wall_cracked_paths[clampi(stage_id, 0, wall_cracked_paths.size() - 1)])
 	prop_vent_tex = GameState.load_texture("res://assets/props/prop_coral_vent.png")
 	prop_pillar_tex = GameState.load_texture("res://assets/props/prop_temple_pillar.png")
 	prop_stump_tex = GameState.load_texture("res://assets/props/prop_temple_stump.png")
@@ -281,23 +403,51 @@ func _process(dt: float) -> void:
 	for wi in range(2):
 		if wall_shake[wi] > 0.0:
 			wall_shake[wi] = maxf(0.0, wall_shake[wi] - dt * 28.0)
+		var dmg_wi: int = wall_cracks_left if wi == 0 else wall_cracks_right
+		if dmg_wi > 0:
+			wall_crack_blend[wi] = minf(1.0, wall_crack_blend[wi] + dt * 6.5)
+		else:
+			wall_crack_blend[wi] = maxf(0.0, wall_crack_blend[wi] - dt * 6.5)
+		if wall_impact_flash[wi] > 0.0:
+			wall_impact_flash[wi] = maxf(0.0, wall_impact_flash[wi] - dt * 4.2)
+
+	var drag: float = pow(0.28, dt)
 	if wall_cracks_left > 0 or wall_cracks_right > 0:
 		_crumb_accum += dt
-		if _crumb_accum >= 0.34:
+		var max_warn: float = maxf(wall_near_warn[0], wall_near_warn[1])
+		var crumb_iv: float = 0.22 if max_warn > 0.25 else 0.42
+		if _crumb_accum >= crumb_iv:
 			_crumb_accum = 0.0
 			var c_col: Color = _get_stage_crumb_color()
+			var s_col: Color = _get_stage_silt_color()
 			for wi in range(2):
 				var dmg_w: int = wall_cracks_left if wi == 0 else wall_cracks_right
 				if dmg_w > 0 and not wall_hidden[wi]:
-					var wx_c: float = (Fighter.LEFT_WALL - 14.0) if wi == 0 else (Fighter.RIGHT_WALL + 14.0)
+					var inner_c: float = (Fighter.LEFT_WALL - 4.0) if wi == 0 else (Fighter.RIGHT_WALL + 4.0)
+					var dir_c: float = 1.0 if wi == 0 else -1.0
+					var spawn_x: float = inner_c - dir_c * randf_range(22.0, 56.0)
+					var spawn_y: float = randf_range(210.0, 515.0)
 					wall_crumbs.append({
-						"pos": Vector2(wx_c + randf_range(-16.0, 16.0), randf_range(240.0, 480.0)),
-						"vel": Vector2((1.0 if wi == 0 else -1.0) * randf_range(12.0, 44.0), randf_range(-20.0, 20.0)),
-						"r": randf_range(3.0, 5.8),
+						"pos": Vector2(spawn_x, spawn_y),
+						"vel": Vector2(dir_c * randf_range(12.0, 48.0), randf_range(-18.0, 22.0)),
+						"r": randf_range(2.8, 5.4),
 						"col": c_col,
-						"life": 0.72,
+						"rot": randf_range(0.0, TAU),
+						"rot_vel": randf_range(-6.0, 6.0),
+						"life": 0.78,
 						"age": 0.0,
 					})
+					if randf() < 0.55:
+						wall_silt.append({
+							"kind": "bubble" if randf() < 0.42 else "silt",
+							"pos": Vector2(spawn_x, spawn_y),
+							"vel": Vector2(dir_c * randf_range(8.0, 28.0), randf_range(-52.0, -18.0)),
+							"r": randf_range(4.0, 8.0),
+							"r_end": randf_range(12.0, 22.0),
+							"col": s_col,
+							"life": randf_range(0.65, 1.15),
+							"age": 0.0,
+						})
 	var wc_i: int = wall_crumbs.size() - 1
 	while wc_i >= 0:
 		var wc: Dictionary = wall_crumbs[wc_i]
@@ -305,9 +455,38 @@ func _process(dt: float) -> void:
 		if float(wc["age"]) >= float(wc["life"]):
 			wall_crumbs.remove_at(wc_i)
 		else:
-			wc["vel"] = Vector2(wc["vel"]) + Vector2(0.0, 620.0 * dt)
+			wc["vel"] = (Vector2(wc["vel"]) + Vector2(0.0, 460.0 * dt)) * drag
 			wc["pos"] = Vector2(wc["pos"]) + Vector2(wc["vel"]) * dt
+			wc["rot"] = float(wc.get("rot", 0.0)) + float(wc.get("rot_vel", 0.0)) * dt
 		wc_i -= 1
+	var ws_i: int = wall_silt.size() - 1
+	while ws_i >= 0:
+		var ws: Dictionary = wall_silt[ws_i]
+		ws["age"] = float(ws["age"]) + dt
+		if float(ws["age"]) >= float(ws["life"]):
+			wall_silt.remove_at(ws_i)
+		else:
+			ws["vel"] = (Vector2(ws["vel"]) + Vector2(0.0, -45.0 * dt)) * pow(0.18, dt)
+			ws["pos"] = Vector2(ws["pos"]) + Vector2(ws["vel"]) * dt
+		ws_i -= 1
+	var wr_i: int = wall_shock_rings.size() - 1
+	while wr_i >= 0:
+		var wr: Dictionary = wall_shock_rings[wr_i]
+		wr["age"] = float(wr["age"]) + dt
+		if float(wr["age"]) >= float(wr["life"]):
+			wall_shock_rings.remove_at(wr_i)
+		wr_i -= 1
+	var wch_i: int = wall_chunks.size() - 1
+	while wch_i >= 0:
+		var wch: Dictionary = wall_chunks[wch_i]
+		wch["age"] = float(wch["age"]) + dt
+		if float(wch["age"]) >= float(wch["life"]):
+			wall_chunks.remove_at(wch_i)
+		else:
+			wch["vel"] = (Vector2(wch["vel"]) + Vector2(0.0, 360.0 * dt)) * drag
+			wch["pos"] = Vector2(wch["pos"]) + Vector2(wch["vel"]) * dt
+			wch["rot"] = float(wch.get("rot", 0.0)) + float(wch.get("rot_vel", 0.0)) * dt
+		wch_i -= 1
 	queue_redraw()
 
 
@@ -329,11 +508,20 @@ func _draw() -> void:
 			ray_col = Color(0.96, 0.36, 0.42, 0.075) if boss_phase2_active else Color(0.68, 0.48, 1.0, 0.055)
 		if stage_id == GameState.StageId.KRAKEN_THRONE and boss_phase2_active:
 			draw_rect(Rect2(-360.0, -120.0, 2000.0, 980.0), Color(0.32, 0.04, 0.10, 0.24))
-		# On Web, tile the pre-baked seamless caustic texture across the stage (fast 1-quad underwater shimmer!)
+		# On Web, tile the pre-baked seamless caustic texture across the stage (fast manual tiling without texture_repeat seams!)
 		if _is_web and GameState.tex_caustics != null:
 			var c_tint := Color(ray_col.r, ray_col.g, ray_col.b, 0.65)
-			var c_off := Vector2(time * 24.0 - px * 0.12, -time * 16.0)
-			draw_texture_rect_region(GameState.tex_caustics, Rect2(-360.0, -120.0, 2000.0, 980.0), Rect2(c_off, Vector2(1260.0, 620.0)), c_tint)
+			var tw: float = 512.0
+			var th: float = 512.0
+			var ox: float = fposmod(-(time * 24.0 - px * 0.12), tw) - tw
+			var oy: float = fposmod(time * 16.0, th) - th
+			var x_cur: float = -360.0 + ox
+			while x_cur < 1640.0:
+				var y_cur: float = -120.0 + oy
+				while y_cur < 860.0:
+					draw_texture_rect(GameState.tex_caustics, Rect2(x_cur, y_cur, tw, th), false, c_tint)
+					y_cur += th
+				x_cur += tw
 		for r_i in range(4):
 			var base_rx: float = 160.0 + float(r_i) * 310.0 - px * 0.14 + sin(time * 0.6 + float(r_i) * 1.4) * 35.0
 			var rw: float = 88.0 + float(r_i % 2) * 36.0
@@ -436,7 +624,9 @@ func _draw() -> void:
 	# 1e. Physical Painted Arena Walls, Signature Interactive Stage Props & Ink Veils
 	_draw_transition_visual(aa)
 	_draw_arena_walls(aa)
+	_draw_wall_chunks()
 	_draw_interactive_stage_elements(aa)
+	_draw_wall_silt_and_rings(aa)
 	_draw_wall_crumbs(aa)
 	_draw_ink_veil_backdrops(aa)
 
@@ -490,6 +680,7 @@ func _draw_arena_walls(aa: bool) -> void:
 	var draw_w: float = 212.0
 	if wall_tex != null and wall_tex.get_height() > 0:
 		draw_w = draw_h * (float(wall_tex.get_width()) / float(wall_tex.get_height()))
+	var acc_col: Color = _get_stage_wall_accent()
 
 	for side_idx in range(2):
 		if wall_hidden[side_idx]:
@@ -497,12 +688,15 @@ func _draw_arena_walls(aa: bool) -> void:
 		var dmg: int = wall_cracks_left if side_idx == 0 else wall_cracks_right
 		var warn: float = wall_near_warn[side_idx]
 		var shk_x: float = sin(time * 58.0) * wall_shake[side_idx] if wall_shake[side_idx] > 0.1 else 0.0
-		if dmg > 0 and warn > 0.1:
-			shk_x += sin(time * 34.0) * 1.8 * warn
+		if dmg > 0 and warn > 0.35:
+			shk_x += sin(time * 28.0) * 1.1 * warn
 
 		var inner_x: float = (Fighter.LEFT_WALL - 4.0) if side_idx == 0 else (Fighter.RIGHT_WALL + 4.0)
 		var x_sh: float = inner_x + shk_x
 		var dir_in: float = 1.0 if side_idx == 0 else -1.0
+		var c_blend: float = wall_crack_blend[side_idx]
+		var imp_f: float = wall_impact_flash[side_idx]
+		var imp_y: float = wall_impact_y[side_idx]
 
 		# Grounded contact shadow under wall base
 		draw_set_transform(Vector2(x_sh - dir_in * 78.0, Fighter.FLOOR_Y + 12.0), 0.0, Vector2(2.6, 0.34))
@@ -513,38 +707,79 @@ func _draw_arena_walls(aa: bool) -> void:
 			var left_ext_w: float = maxf(0.0, (x_sh - draw_w) + 520.0)
 			if left_ext_w > 1.0:
 				draw_rect(Rect2(-520.0, y_top - 40.0, left_ext_w + 18.0, draw_h + 180.0), wall_fill)
+			var w_rect_l := Rect2(x_sh - draw_w, y_top, draw_w, draw_h)
 			if wall_tex != null:
-				draw_texture_rect(wall_tex, Rect2(x_sh - draw_w, y_top, draw_w, draw_h), false)
+				draw_texture_rect(wall_tex, w_rect_l, false)
+			if c_blend > 0.01 and wall_cracked_tex != null:
+				draw_texture_rect(wall_cracked_tex, w_rect_l, false, Color(1.0, 1.0, 1.0, c_blend))
+				if imp_f > 0.01:
+					draw_texture_rect(wall_cracked_tex, w_rect_l, false, Color(1.0, 0.96, 0.85, imp_f * 0.42))
 		else:
 			var right_start: float = x_sh + draw_w - 14.0
 			draw_rect(Rect2(right_start, y_top - 40.0, 620.0, draw_h + 180.0), wall_fill)
+			var w_rect_r := Rect2(-draw_w, y_top, draw_w, draw_h)
+			draw_set_transform(Vector2(x_sh, 0.0), 0.0, Vector2(-1.0, 1.0))
 			if wall_tex != null:
-				draw_set_transform(Vector2(x_sh, 0.0), 0.0, Vector2(-1.0, 1.0))
-				draw_texture_rect(wall_tex, Rect2(-draw_w, y_top, draw_w, draw_h), false)
-				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				draw_texture_rect(wall_tex, w_rect_r, false)
+			if c_blend > 0.01 and wall_cracked_tex != null:
+				draw_texture_rect(wall_cracked_tex, w_rect_r, false, Color(1.0, 1.0, 1.0, c_blend))
+				if imp_f > 0.01:
+					draw_texture_rect(wall_cracked_tex, w_rect_r, false, Color(1.0, 0.96, 0.85, imp_f * 0.42))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-		# Wall crack fracture fissures etched onto the physical wall surface!
-		if dmg > 0:
-			var pulse: float = 0.65 + 0.35 * sin(time * (12.0 if warn > 0.15 else 7.0))
-			var crack_a: float = clampf(0.75 + warn * 0.25, 0.0, 1.0) * pulse
-			var f_x: float = x_sh - dir_in * 14.0
-			if GameState.tex_glow != null and warn > 0.05:
-				draw_texture_rect(GameState.tex_glow, Rect2(f_x - 75.0, 250.0, 150.0, 260.0), false, Color(1.0, 0.72, 0.22, 0.28 * warn * pulse))
-			var pts := PackedVector2Array([
-				Vector2(f_x - dir_in * 8.0, 195.0),
-				Vector2(f_x - dir_in * 38.0, 268.0),
-				Vector2(f_x - dir_in * 10.0, 342.0),
-				Vector2(f_x - dir_in * 44.0, 418.0),
-				Vector2(f_x - dir_in * 14.0, 495.0),
-				Vector2(f_x - dir_in * 30.0, 565.0),
-			])
-			draw_polyline(pts, Color(0.04, 0.02, 0.06, 0.85), 7.5, aa)
-			draw_polyline(pts, Color(1.0, 0.78, 0.22, crack_a), 3.4, aa)
-			for b_i in [1, 2, 3, 4]:
-				var bp: Vector2 = pts[b_i]
-				var spur_end: Vector2 = bp + Vector2(-dir_in * (24.0 if b_i % 2 == 0 else 36.0), -22.0 if b_i % 2 == 1 else 26.0)
-				draw_line(bp, spur_end, Color(0.04, 0.02, 0.06, 0.80), 5.2, aa)
-				draw_line(bp, spur_end, Color(0.45, 0.96, 1.0, crack_a * 0.95), 2.2, aa)
+		# Localized impact glow burst at actual hit Y + gentle organic depth breath inside rock body when cornered
+		if GameState.tex_glow != null:
+			if imp_f > 0.01:
+				var gx_imp: float = x_sh - dir_in * 38.0
+				draw_texture_rect(GameState.tex_glow, Rect2(gx_imp - 90.0, imp_y - 90.0, 180.0, 180.0), false, Color(1.0, 0.92, 0.72, imp_f * 0.55))
+			if dmg > 0 and warn > 0.08:
+				var breath: float = 0.5 + 0.5 * sin(time * 3.0)
+				var gx_body: float = x_sh - dir_in * 72.0
+				draw_texture_rect(GameState.tex_glow, Rect2(gx_body - 70.0, 220.0, 140.0, 320.0), false, Color(acc_col.r, acc_col.g, acc_col.b, 0.18 * warn * breath))
+
+
+func _draw_wall_chunks() -> void:
+	if transition_state.get("active", false) and float(transition_state.get("prog", 0.0)) > 0.45:
+		return
+	for ch in wall_chunks:
+		var t: float = clampf(float(ch["age"]) / float(ch["life"]), 0.0, 1.0)
+		var a: float = clampf(1.0 - maxf(0.0, t - 0.55) / 0.45, 0.0, 1.0)
+		var tex: Texture2D = ch["tex"]
+		var src: Rect2 = ch["src"]
+		var sz: Vector2 = ch["size"]
+		var pos: Vector2 = ch["pos"]
+		var rot: float = float(ch.get("rot", 0.0))
+		var sc_x: float = -1.0 if bool(ch.get("flip_x", false)) else 1.0
+		draw_set_transform(pos, rot, Vector2(sc_x, 1.0))
+		draw_texture_rect_region(tex, Rect2(-sz.x * 0.5, -sz.y * 0.5, sz.x, sz.y), src, Color(1.0, 1.0, 1.0, a))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_wall_silt_and_rings(aa: bool) -> void:
+	for wr in wall_shock_rings:
+		var t: float = clampf(float(wr["age"]) / float(wr["life"]), 0.0, 1.0)
+		var ease_t: float = 1.0 - pow(1.0 - t, 2.2)
+		var rad: float = lerpf(float(wr["r0"]), float(wr["r1"]), ease_t)
+		var col: Color = wr["col"]
+		var a: float = (1.0 - t) * 0.72
+		draw_arc(Vector2(wr["pos"]), rad, 0.0, TAU, 16 if _is_web else 24, Color(col.r, col.g, col.b, a), lerpf(4.5, 1.5, t), aa)
+	for ws in wall_silt:
+		var t: float = clampf(float(ws["age"]) / float(ws["life"]), 0.0, 1.0)
+		var a: float = (1.0 - t)
+		var pos: Vector2 = ws["pos"]
+		var r: float = lerpf(float(ws["r"]), float(ws["r_end"]), 1.0 - pow(1.0 - t, 1.8))
+		var col: Color = ws["col"]
+		if str(ws.get("kind", "silt")) == "bubble":
+			var br: float = float(ws["r"]) * lerpf(0.85, 1.15, t)
+			if GameState.tex_bubble != null:
+				draw_texture_rect(GameState.tex_bubble, Rect2(pos.x - br, pos.y - br, br * 2.0, br * 2.0), false, Color(0.90, 0.99, 1.0, a * 0.80))
+			else:
+				draw_arc(pos, br, 0.0, TAU, 10, Color(0.88, 0.98, 1.0, a * 0.65), 1.4, aa)
+		else:
+			if GameState.tex_glow != null:
+				draw_texture_rect(GameState.tex_glow, Rect2(pos.x - r, pos.y - r, r * 2.0, r * 2.0), false, Color(col.r, col.g, col.b, a * 0.36))
+			else:
+				draw_circle(pos, r * 0.75, Color(col.r, col.g, col.b, a * 0.25))
 
 
 func _draw_wall_crumbs(aa: bool) -> void:
@@ -554,12 +789,20 @@ func _draw_wall_crumbs(aa: bool) -> void:
 		var pos := Vector2(wc["pos"])
 		var r: float = float(wc["r"])
 		var c: Color = wc["col"]
-		var poly := PackedVector2Array([
-			pos + Vector2(-r, -r * 0.5),
-			pos + Vector2(r * 0.8, -r * 0.8),
-			pos + Vector2(r, r * 0.6),
-			pos + Vector2(-r * 0.6, r),
-		])
+		var rot: float = float(wc.get("rot", 0.0))
+		var cs: float = cos(rot)
+		var sn: float = sin(rot)
+		var raw_pts := [
+			Vector2(-r, -r * 0.5),
+			Vector2(r * 0.8, -r * 0.8),
+			Vector2(r, r * 0.6),
+			Vector2(-r * 0.6, r),
+		]
+		var poly := PackedVector2Array()
+		poly.resize(4)
+		for pi in range(4):
+			var rp: Vector2 = raw_pts[pi]
+			poly[pi] = pos + Vector2(rp.x * cs - rp.y * sn, rp.x * sn + rp.y * cs)
 		draw_colored_polygon(poly, Color(c.r, c.g, c.b, a))
 		draw_polyline(poly, Color(0.05, 0.06, 0.10, a * 0.85), 1.6, aa)
 

@@ -1393,9 +1393,10 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 	wall_hit_cd[wall_idx] = 0.50
 	wall_integrity[wall_idx] = maxi(0, wall_integrity[wall_idx] - 1)
 	var wall_x: float = Fighter.LEFT_WALL if wall_idx == 0 else Fighter.RIGHT_WALL
+	var impact_y: float = clampf(victim.position.y - 58.0, 180.0, Fighter.FLOOR_Y - 40.0)
 	if wall_integrity[wall_idx] == 1:
 		stage.set_wall_cracks(2 - wall_integrity[0], 2 - wall_integrity[1])
-		stage.trigger_wall_hit_fx(wall_idx, false)
+		stage.trigger_wall_hit_fx(wall_idx, false, impact_y)
 		SfxPlayer.play("wall_bounce", 0.04, -2.0, 0.85)
 		vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 60.0), Color("#ffd166"))
 		vfx.spawn("callout", Vector2(wall_x + (90.0 if wall_idx == 0 else -90.0), 290.0), Color("#ffd166"), GameState.t("wall_crack_call"))
@@ -1407,7 +1408,7 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 	var break_dir: float = -1.0 if wall_idx == 0 else 1.0
 	var away_dir: float = -break_dir
 	victim.receive_hit(65.0, away_dir, Vector2(320.0, -240.0), 0.55, 0.20, true, false, false, false, false, true, attacker)
-	stage.trigger_wall_hit_fx(wall_idx, true)
+	stage.trigger_wall_hit_fx(wall_idx, true, impact_y)
 	hitstop_timer = 0.16
 	slowmo_timer = 0.0
 	shake_mag = 22.0
