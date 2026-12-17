@@ -1474,7 +1474,7 @@ func draw_arm_vfx_overlay(
 			# Signature elemental smear crest overlays along active strike arc
 			var tip_now: Vector2 = pts[POINTS_PER_ARM - 1]
 			match style:
-				"blue_ring":
+				"blue_ringed":
 					for k in range(mini(trail_pts.size() - 1, 5)):
 						var a_e: float = (1.0 - float(k) / 5.0) * 0.90
 						var p0: Vector2 = trail_pts[k]
@@ -1521,12 +1521,12 @@ func draw_arm_vfx_overlay(
 						var n_a := Vector2(-d_a.y, d_a.x) * (7.0 * body_scale)
 						canvas.draw_line(trail_pts[k] + n_a, trail_pts[k + 1] + n_a, Color(0.65, 0.96, 0.82, a_air), 2.6 * body_scale, aa)
 						canvas.draw_line(trail_pts[k] - n_a, trail_pts[k + 1] - n_a, Color(1.0, 1.0, 1.0, a_air * 0.90), 2.2 * body_scale, aa)
-				"heavy":
+				"titan":
 					for k in range(mini(trail_pts.size() - 1, 4)):
 						var a_h: float = (1.0 - float(k) / 4.0) * 0.80
 						canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(0.96, 0.25, 0.37, a_h * 0.60), 16.0 * body_scale * w_mult, aa)
 					canvas.draw_arc(tip_now, 14.0 * body_scale * w_mult, 0.0, TAU, 10 if _is_web else 14, Color(1.0, 0.82, 0.24, 0.82), 2.6 * body_scale, aa)
-				"mimic", "dumbo", "boss":
+				"mimic", "dumbo", "kraken":
 					for k in range(mini(trail_pts.size() - 1, 5)):
 						var a_v: float = (1.0 - float(k) / 5.0) * 0.82
 						var d_v: Vector2 = (trail_pts[k + 1] - trail_pts[k]).normalized()

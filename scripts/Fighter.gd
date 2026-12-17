@@ -3787,7 +3787,7 @@ func _draw_overlay_layer(canvas: CanvasItem) -> void:
 					var f_pos: Vector2 = mantle_pos + Vector2(sin(f_ang) * 24.0 * s, (12.0 - fmod(anim_time * 4.5 + float(fi) * 0.3, 1.0) * 52.0) * s)
 					canvas.draw_circle(f_pos, 7.5 * s * er_t, Color(0.98, 0.45, 0.09, er_t * 0.78))
 					canvas.draw_circle(f_pos, 3.6 * s * er_t, Color(1.0, 0.90, 0.32, er_t * 0.92))
-			"blue_ring":
+			"blue_ringed":
 				for bi in range(2):
 					var zp0: Vector2 = mantle_pos + Vector2(-28.0 + float(bi) * 22.0, -18.0 + float(bi) * 16.0) * s
 					var zp1: Vector2 = zp0 + Vector2(18.0, -12.0 + sin(anim_time * 44.0 + float(bi)) * 10.0) * s
@@ -3808,7 +3808,7 @@ func _draw_overlay_layer(canvas: CanvasItem) -> void:
 				for ai_i in range(2):
 					var ang_a: float = anim_time * 10.0 + float(ai_i) * PI
 					canvas.draw_arc(mantle_pos, 42.0 * s, ang_a, ang_a + PI * 0.65, 10, Color(0.65, 0.96, 0.82, er_t * 0.85), 2.8 * s, aa)
-			"heavy":
+			"titan":
 				canvas.draw_arc(mantle_pos, (34.0 + (1.0 - er_t) * 18.0) * s, 0.0, TAU, 12, Color(1.0, 0.82, 0.24, er_t * 0.80), 3.2 * s, aa)
 			_:
 				for vi in range(3):

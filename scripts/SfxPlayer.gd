@@ -382,29 +382,31 @@ func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
 		Input.start_joy_vibration(dev, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), clampf(dur, 0.05, 1.0))
 
 
-func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0) -> void:
-	var key: String = ""
-	var pitch_mul: float = 1.0
+func get_elemental_hit_key(style: String) -> String:
 	match style:
-		"blue_ring":
-			key = "elem_electric"
+		"blue_ringed":
+			return "elem_electric"
 		"fire":
-			key = "elem_fire"
+			return "elem_fire"
 		"water":
-			key = "elem_water"
-		"earth":
-			key = "elem_earth"
-		"heavy":
-			key = "elem_earth"
-			pitch_mul = 0.85
+			return "elem_water"
+		"earth", "titan":
+			return "elem_earth"
 		"air":
-			key = "elem_air"
+			return "elem_air"
 		"mimic", "dumbo":
-			key = "elem_ink"
-		"boss":
-			key = "elem_void"
+			return "elem_ink"
+		"kraken":
+			return "elem_void"
 		_:
-			return
+			return ""
+
+
+func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0) -> void:
+	var key: String = get_elemental_hit_key(style)
+	if key == "":
+		return
+	var pitch_mul: float = 0.85 if style == "titan" else 1.0
 	var p_eff: float = clampf(combo_pitch * pitch_mul, 0.82, 1.30)
 	play(key, 0.04, -6.5 if is_heavy else -9.5, p_eff)
 
