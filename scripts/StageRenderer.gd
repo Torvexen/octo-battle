@@ -604,9 +604,13 @@ func _draw() -> void:
 		var bg_y: float = -188.0 if is_throne else -132.0
 		var bg_h: float = 940.0 if is_throne else 900.0
 		var top_fill: Color = Color("#130a2a") if is_throne else (Color("#041226") if stage_id == GameState.StageId.ABYSSAL_TRENCH else Color("#063352"))
-		var bot_fill: Color = Color("#1a0c2e") if is_throne else (Color("#0a192e") if stage_id == GameState.StageId.ABYSSAL_TRENCH else Color("#1e3645"))
+		var bot_fill: Color = Color("#8a7959")
+		match stage_id:
+			GameState.StageId.SUNKEN_TEMPLE: bot_fill = Color("#1d3c47")
+			GameState.StageId.ABYSSAL_TRENCH: bot_fill = Color("#091528")
+			GameState.StageId.KRAKEN_THRONE: bot_fill = Color("#1a0c2e")
 		draw_rect(Rect2(-480.0, bg_y - 240.0, 2240.0, 246.0), top_fill)
-		draw_rect(Rect2(-480.0, bg_y + bg_h - 4.0, 2240.0, 320.0), bot_fill)
+		draw_rect(Rect2(-480.0, bg_y + bg_h - 4.0, 2240.0, 420.0), bot_fill)
 		draw_texture_rect(bg_tex, Rect2(-360.0 - px * 0.08, bg_y, 2000.0, bg_h), false)
 		# Soft diagonal volumetric underwater sunlit god-rays!
 		var ray_col := Color(0.55, 0.98, 1.0, 0.065) if stage_id == GameState.StageId.CORAL_REEF else (Color(0.28, 0.95, 0.85, 0.055) if stage_id == GameState.StageId.SUNKEN_TEMPLE else Color(0.45, 0.68, 1.0, 0.045))
@@ -846,7 +850,7 @@ func _draw_arena_walls(aa: bool) -> void:
 		if side_idx == 0:
 			var left_ext_w: float = maxf(0.0, (x_sh - draw_w) + 520.0)
 			if left_ext_w > 1.0:
-				draw_rect(Rect2(-520.0, y_top - 40.0, left_ext_w + 18.0, draw_h + 180.0), wall_fill)
+				draw_rect(Rect2(-520.0, y_top - 40.0, left_ext_w + 18.0, draw_h + 300.0), wall_fill)
 			var w_rect_l := Rect2(x_sh - draw_w, y_top, draw_w, draw_h)
 			if wall_tex != null:
 				draw_texture_rect(wall_tex, w_rect_l, false)
@@ -856,7 +860,7 @@ func _draw_arena_walls(aa: bool) -> void:
 					draw_texture_rect(wall_cracked_tex, w_rect_l, false, Color(1.0, 0.96, 0.85, imp_f * 0.42))
 		else:
 			var right_start: float = x_sh + draw_w - 14.0
-			draw_rect(Rect2(right_start, y_top - 40.0, 620.0, draw_h + 180.0), wall_fill)
+			draw_rect(Rect2(right_start, y_top - 40.0, 620.0, draw_h + 300.0), wall_fill)
 			var w_rect_r := Rect2(-draw_w, y_top, draw_w, draw_h)
 			draw_set_transform(Vector2(x_sh, 0.0), 0.0, Vector2(-1.0, 1.0))
 			if wall_tex != null:
@@ -947,35 +951,10 @@ func _draw_wall_crumbs(aa: bool) -> void:
 		draw_polyline(poly, Color(0.05, 0.06, 0.10, a * 0.85), 1.6, aa)
 
 
-func _draw_foreground_depth(px: float) -> void:
-	draw_rect(Rect2(-480.0, Fighter.FLOOR_Y + 44.0, 2240.0, 220.0), Color(0.01, 0.03, 0.08, 0.24))
-	var sil_col := Color("#0c1e2a")
-	match stage_id:
-		GameState.StageId.SUNKEN_TEMPLE: sil_col = Color("#0a222b")
-		GameState.StageId.ABYSSAL_TRENCH: sil_col = Color("#050c1d")
-		GameState.StageId.KRAKEN_THRONE: sil_col = Color("#0e071e")
-	var fg_c := Color(sil_col.r, sil_col.g, sil_col.b, 0.48)
-	var base_y: float = 752.0
-	var par_x: float = -px * 0.52
-	var ridges := [
-		[-40.0, 96.0, 118.0],
-		[280.0, 62.0, 86.0],
-		[840.0, 66.0, 90.0],
-		[1180.0, 102.0, 124.0],
-	]
-	for rg in ridges:
-		var rx: float = float(rg[0]) + par_x
-		var h: float = float(rg[1])
-		var w: float = float(rg[2])
-		var top_y: float = maxf(Fighter.FLOOR_Y + 42.0, base_y - h - 75.0)
-		var poly := PackedVector2Array([
-			Vector2(rx - w, base_y),
-			Vector2(rx - w * 0.55, top_y + 18.0),
-			Vector2(rx - w * 0.12, top_y),
-			Vector2(rx + w * 0.35, top_y + 14.0),
-			Vector2(rx + w, base_y),
-		])
-		draw_colored_polygon(poly, fg_c)
+func _draw_foreground_depth(_px: float) -> void:
+	draw_rect(Rect2(-480.0, 636.0, 2240.0, 60.0), Color(0.01, 0.03, 0.08, 0.10))
+	draw_rect(Rect2(-480.0, 696.0, 2240.0, 84.0), Color(0.01, 0.03, 0.08, 0.16))
+	draw_rect(Rect2(-480.0, 780.0, 2240.0, 200.0), Color(0.01, 0.03, 0.08, 0.24))
 
 
 func _draw_transition_visual(aa: bool) -> void:
