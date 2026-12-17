@@ -87,6 +87,10 @@ var _replay_data: Dictionary = {}
 var _replay_f1: PackedInt32Array = PackedInt32Array()
 var _replay_f2: PackedInt32Array = PackedInt32Array()
 var _rec_meta: Dictionary = {}
+var _pending_just_p1: Dictionary = {}
+var _pending_just_p2: Dictionary = {}
+
+const JUST_INPUT_ACTIONS: Array[String] = ["up", "light", "heavy", "grapple", "special", "super", "dash", "burst", "ink_act", "taunt"]
 
 
 func _ready() -> void:
@@ -148,6 +152,7 @@ func _start_new_match() -> void:
 	paused = false
 	_sim_accum = 0.0
 	_replay_cursor = 0
+	_clear_pending_inputs()
 	hud.set_paused_ui(false)
 	hud.hide_match_over()
 	round_num = 1
@@ -352,6 +357,8 @@ func _cycle_trial() -> void:
 
 
 func _start_round(is_first: bool) -> void:
+	_sim_accum = 0.0
+	_clear_pending_inputs()
 	_clear_projectiles()
 	_reset_stage_mechanics()
 	if stage != null:
@@ -425,6 +432,7 @@ func _toggle_pause() -> void:
 	paused = not paused
 	if paused:
 		GameState.clear_touch_actions()
+		_clear_pending_inputs()
 	stage.paused = paused
 	vfx.paused = paused
 	hud.paused = paused
@@ -479,6 +487,14 @@ func _process(raw_dt: float) -> void:
 	if paused:
 		return
 
+	# Always latch 1-frame edge presses (keyboard/gamepad/touch) before hitstop or fixed-step substeps,
+	# otherwise 120Hz/144Hz monitors or 60Hz browser frame jitter (<16.67ms) drop inputs silently.
+	if phase == Phase.FIGHTING and not is_replay_mode:
+		_latch_human_just_inputs(0, _pending_just_p1)
+		if not is_training and ai_ctrl == null:
+			_latch_human_just_inputs(1, _pending_just_p2)
+		GameState.consume_touch_just_pressed()
+
 	var dt: float = minf(raw_dt, 0.033)
 	if clash_cooldown > 0.0:
 		clash_cooldown = maxf(0.0, clash_cooldown - raw_dt)
@@ -520,13 +536,6 @@ func _process(raw_dt: float) -> void:
 				if Input.is_action_just_pressed("train_trial"):
 					_cycle_trial()
 
-			var base_inp1: Dictionary = {}
-			var base_inp2: Dictionary = {}
-			if not is_replay_mode:
-				base_inp1 = _sample_human_input(0)
-				if not is_training and ai_ctrl == null:
-					base_inp2 = _sample_human_input(1)
-
 			_sim_accum += dt
 			var substeps: int = 0
 			while _sim_accum >= FIXED_DT and substeps < 3 and phase == Phase.FIGHTING:
@@ -543,21 +552,18 @@ func _process(raw_dt: float) -> void:
 						f_inp2 = ReplaySystem.unpack_input(0)
 					_replay_cursor += 1
 				else:
-					f_inp1 = base_inp1.duplicate() if substeps == 1 else _strip_just_inputs(base_inp1)
+					f_inp1 = _build_human_tick_input(0, _pending_just_p1)
 					if is_training:
-						if substeps == 1:
-							_record_input_history(f_inp1)
+						_record_input_history(f_inp1)
 						f_inp2 = _sample_dummy_input(FIXED_DT)
 					elif ai_ctrl != null:
 						f_inp2 = ai_ctrl.compute_input(FIXED_DT, p2, p1, projectiles, stage_props)
 					else:
-						f_inp2 = base_inp2.duplicate() if substeps == 1 else _strip_just_inputs(base_inp2)
+						f_inp2 = _build_human_tick_input(1, _pending_just_p2)
 					if not is_training and _rec_p1.size() < ReplaySystem.MAX_REPLAY_FRAMES:
 						_rec_p1.append(ReplaySystem.pack_input(f_inp1))
 						_rec_p2.append(ReplaySystem.pack_input(f_inp2))
 				_step_fighting_tick(FIXED_DT, f_inp1, f_inp2)
-			if not is_replay_mode:
-				GameState.consume_touch_just_pressed()
 
 		Phase.STAGE_TRANSITION:
 			_step_stage_transition(dt)
@@ -578,22 +584,6 @@ func _process(raw_dt: float) -> void:
 		Phase.MATCH_OVER:
 			p1.step_fighter(dt, {}, p2, false)
 			p2.step_fighter(dt, {}, p1, false)
-
-
-func _strip_just_inputs(src: Dictionary) -> Dictionary:
-	var out: Dictionary = src.duplicate()
-	out["up_just"] = false
-	out["light_just"] = false
-	out["heavy_just"] = false
-	out["grapple_just"] = false
-	out["special_just"] = false
-	out["super_just"] = false
-	out["dash_just"] = false
-	out["burst_just"] = false
-	out["ink_act_just"] = false
-	out["taunt_just"] = false
-	out["tap_dir"] = 0
-	return out
 
 
 func _step_fighting_tick(step_dt: float, inp1: Dictionary, inp2: Dictionary) -> void:
@@ -868,32 +858,36 @@ func _has_incoming_projectile(target: Fighter) -> bool:
 	return false
 
 
-func _sample_human_input(p_idx: int) -> Dictionary:
+func _clear_pending_inputs() -> void:
+	_pending_just_p1.clear()
+	_pending_just_p2.clear()
+
+
+func _latch_human_just_inputs(p_idx: int, dest: Dictionary) -> void:
+	for act in JUST_INPUT_ACTIONS:
+		if GameState.is_player_action_just_pressed(p_idx, act):
+			dest[act + "_just"] = true
+	if GameState.is_player_action_just_pressed(p_idx, "left"):
+		dest["tap_dir"] = -1
+	elif GameState.is_player_action_just_pressed(p_idx, "right"):
+		dest["tap_dir"] = 1
+
+
+func _build_human_tick_input(p_idx: int, pending: Dictionary) -> Dictionary:
 	var left: bool = GameState.is_player_action_pressed(p_idx, "left")
 	var right: bool = GameState.is_player_action_pressed(p_idx, "right")
-	var mx: float = (-1.0 if left else 0.0) + (1.0 if right else 0.0)
-	var tap: int = 0
-	if GameState.is_player_action_just_pressed(p_idx, "left"):
-		tap = -1
-	elif GameState.is_player_action_just_pressed(p_idx, "right"):
-		tap = 1
-	return {
-		"move_x": mx,
+	var inp: Dictionary = {
+		"move_x": (-1.0 if left else 0.0) + (1.0 if right else 0.0),
 		"down": GameState.is_player_action_pressed(p_idx, "down"),
-		"up_just": GameState.is_player_action_just_pressed(p_idx, "up"),
 		"up_held": GameState.is_player_action_pressed(p_idx, "up"),
-		"light_just": GameState.is_player_action_just_pressed(p_idx, "light"),
-		"heavy_just": GameState.is_player_action_just_pressed(p_idx, "heavy"),
-		"grapple_just": GameState.is_player_action_just_pressed(p_idx, "grapple"),
-		"special_just": GameState.is_player_action_just_pressed(p_idx, "special"),
-		"super_just": GameState.is_player_action_just_pressed(p_idx, "super"),
 		"block_held": GameState.is_player_action_pressed(p_idx, "block"),
-		"dash_just": GameState.is_player_action_just_pressed(p_idx, "dash"),
-		"burst_just": GameState.is_player_action_just_pressed(p_idx, "burst"),
-		"ink_act_just": GameState.is_player_action_just_pressed(p_idx, "ink_act"),
-		"taunt_just": GameState.is_player_action_just_pressed(p_idx, "taunt"),
-		"tap_dir": tap,
+		"tap_dir": int(pending.get("tap_dir", 0)),
 	}
+	for act in JUST_INPUT_ACTIONS:
+		var key: String = act + "_just"
+		inp[key] = bool(pending.get(key, false))
+	pending.clear()
+	return inp
 
 
 func _resolve_pushboxes() -> void:
