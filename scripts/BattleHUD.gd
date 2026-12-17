@@ -288,7 +288,7 @@ func bind_fighters(f1: Fighter, f2: Fighter) -> void:
 		m2.set_shader_parameter("color_b", p2.data["colors"]["body"])
 
 	if touch_controls != null:
-		touch_controls.bind_fighter(f1)
+		touch_controls.bind_fighters(f1, f2)
 	_layout_for_touch(GameState.is_touch_active())
 	_refresh_move_lists()
 
@@ -921,10 +921,15 @@ class _HudDrawCanvas extends Control:
 			GameState.draw_ui_text(self, f_reg, Vector2(370.0, 665.0), hint_txt, HORIZONTAL_ALIGNMENT_CENTER, 540.0, 13, Color(0.86, 0.96, 1.0, 0.90))
 
 		# --- ANIME COMBO COUNTERS ---
+		var touch_on_hud: bool = GameState.is_touch_active()
+		var is_train_hud: bool = (GameState.game_mode == GameState.GameMode.TRAINING)
 		if hud.p1.combo_hits >= 2 and hud.p1.combo_display_timer > 0.0:
-			_draw_combo_badge(Vector2(44.0, 168.0), hud.p1.combo_hits, hud.p1.combo_damage, Color("#38bdf8"), f_bold, true)
-		if hud.p2.combo_hits >= 2 and hud.p2.combo_display_timer > 0.0:
-			_draw_combo_badge(Vector2(1016.0, 168.0), hud.p2.combo_hits, hud.p2.combo_damage, Color("#f43f5e"), f_bold, false)
+			var c1_x: float = (122.0 if (touch_on_hud and is_train_hud) else 44.0)
+			var c1_y: float = 204.0 if touch_on_hud else 168.0
+			_draw_combo_badge(Vector2(c1_x, c1_y), hud.p1.combo_hits, hud.p1.combo_damage, Color("#38bdf8"), f_bold, true)
+		if hud.p2.combo_hits >= 2 and hud.p2.combo_display_timer > 0.0 and not (touch_on_hud and is_train_hud):
+			var c2_y: float = 204.0 if touch_on_hud else 168.0
+			_draw_combo_badge(Vector2(1016.0, c2_y), hud.p2.combo_hits, hud.p2.combo_damage, Color("#f43f5e"), f_bold, false)
 
 		# --- TRAINING MODE LIVE INFO & MOVE GUIDE ---
 		if GameState.game_mode == GameState.GameMode.TRAINING:
@@ -1196,7 +1201,11 @@ class _HudDrawCanvas extends Control:
 				GameState.t("arms_free"), arms.count_free
 			]
 		var txt_x: float = (start_x + total_w + 10.0) if align_left else (start_x - 220.0)
-		GameState.draw_ui_text(self, font, Vector2(txt_x, pos.y + 11.0), summary, HORIZONTAL_ALIGNMENT_LEFT if align_left else HORIZONTAL_ALIGNMENT_RIGHT, 210.0, 13, Color(0.90, 0.97, 1.0, 0.95))
+		var sum_align := HORIZONTAL_ALIGNMENT_LEFT if align_left else HORIZONTAL_ALIGNMENT_RIGHT
+		var arm_bg_x: float = (txt_x - 4.0) if align_left else (txt_x + 34.0)
+		draw_rect(Rect2(arm_bg_x, pos.y - 1.0, 180.0, 15.0), Color(0.02, 0.06, 0.14, 0.44))
+		GameState.draw_ui_text(self, font, Vector2(txt_x + 1.0, pos.y + 12.0), summary, sum_align, 210.0, 13, Color(0.0, 0.0, 0.0, 0.86))
+		GameState.draw_ui_text(self, font, Vector2(txt_x, pos.y + 11.0), summary, sum_align, 210.0, 13, Color(0.92, 0.98, 1.0, 0.98))
 
 
 	func _draw_trait_gauge(pos: Vector2, fighter: Fighter, align_left: bool, font: Font) -> void:
@@ -1238,8 +1247,13 @@ class _HudDrawCanvas extends Control:
 			draw_rect(bg_r, Color("#fde047") if is_ready else Color(col.r, col.g, col.b, 0.65), false, 1.6)
 
 		var lbl_x: float = (gauge_x + gauge_w + 10.0) if align_left else (gauge_x - 220.0)
-		var lbl_col: Color = Color("#fde047") if is_ready else col.lightened(0.28)
-		GameState.draw_ui_text(self, font, Vector2(lbl_x, pos.y + 12.0), lbl, HORIZONTAL_ALIGNMENT_LEFT if align_left else HORIZONTAL_ALIGNMENT_RIGHT, 210.0, 11, lbl_col)
+		var lbl_col: Color = Color("#fde047") if is_ready else col.lightened(0.32)
+		var tr_align := HORIZONTAL_ALIGNMENT_LEFT if align_left else HORIZONTAL_ALIGNMENT_RIGHT
+		if lbl != "":
+			var tr_bg_x: float = (lbl_x - 4.0) if align_left else (lbl_x + 48.0)
+			draw_rect(Rect2(tr_bg_x, pos.y + 1.0, 166.0, 13.0), Color(0.02, 0.06, 0.14, 0.44))
+		GameState.draw_ui_text(self, font, Vector2(lbl_x + 1.0, pos.y + 13.0), lbl, tr_align, 210.0, 11, Color(0.0, 0.0, 0.0, 0.88))
+		GameState.draw_ui_text(self, font, Vector2(lbl_x, pos.y + 12.0), lbl, tr_align, 210.0, 11, lbl_col)
 		if fighter.momentum_timer > 0.0:
 			var mx: float = (pos.x + 368.0) if align_left else pos.x
 			var mr := Rect2(mx, pos.y + 1.0, 86.0, 15.0)

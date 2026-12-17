@@ -1168,14 +1168,14 @@ func _check_round_end() -> void:
 func _update_camera(dt: float) -> void:
 	if p1 == null or p2 == null:
 		return
+	var is_touch: bool = GameState.is_touch_active()
 	var target_x: float = (p1.position.x + p2.position.x) * 0.5
-	var mid_x: float = clampf(target_x, 560.0, 720.0)
+	var mid_x: float = clampf(target_x, 475.0, 805.0) if is_touch else clampf(target_x, 560.0, 720.0)
 	if ko_focus_timer > 0.0:
 		var focus_w: float = clampf(ko_focus_timer / 0.78, 0.0, 1.0) * 0.48
 		mid_x = lerpf(mid_x, clampf(ko_focus_pos.x, 520.0, 760.0), focus_w)
 	var dist: float = absf(p1.position.x - p2.position.x)
-	var is_touch: bool = GameState.is_touch_active()
-	var base_zoom: float = clampf(1.22 - dist * 0.00024, 1.00, 1.18) if is_touch else clampf(1.12 - dist * 0.00018, 0.98, 1.10)
+	var base_zoom: float = clampf(1.12 - dist * 0.00022, 0.94, 1.09) if is_touch else clampf(1.12 - dist * 0.00018, 0.98, 1.10)
 	var target_zoom: float = base_zoom + dramatic_zoom
 	var shake_off := Vector2.ZERO
 	if shake_mag > 0.2:
@@ -1185,7 +1185,7 @@ func _update_camera(dt: float) -> void:
 		shake_mag = 0.0
 
 	var z: float = lerpf(cam.zoom.x, target_zoom, clampf(dt * 5.0, 0.0, 1.0))
-	var zoom_y_bias: float = lerpf(360.0, 392.0, clampf((z - 1.0) / 0.22, 0.0, 1.0)) if is_touch else 360.0
+	var zoom_y_bias: float = lerpf(436.0, 456.0, clampf((z - 0.94) / 0.18, 0.0, 1.0)) if is_touch else 360.0
 	cam.position = cam.position.lerp(Vector2(mid_x, zoom_y_bias), clampf(dt * 7.0, 0.0, 1.0))
 	cam.offset = shake_off
 	cam.zoom = Vector2(z, z)
@@ -1444,7 +1444,7 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 		SfxPlayer.play("wall_bounce", 0.04, -2.0, 0.85)
 		SfxPlayer.play("counter_hit", 0.03, -5.0)
 		vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 60.0), Color("#ffd166"))
-		vfx.spawn("callout", Vector2(wall_x + (90.0 if wall_idx == 0 else -90.0), 290.0), Color("#ffd166"), GameState.t("wall_crack_call"))
+		vfx.spawn("callout", Vector2(wall_x + (135.0 if wall_idx == 0 else -135.0), 275.0), Color("#ffd166"), GameState.t("wall_crack_call"))
 		return
 
 	# WALL BREAK! Enter 3-Beat Cinematic Stage Transition (Shatter -> Underwater Tunnel -> New Arena Crash)

@@ -12,11 +12,15 @@ const TOUCH_ACTIONS: Array[String] = [
 
 var battle_active: bool = false
 var p1: Fighter = null
+var p2: Fighter = null
 var _is_web: bool = false
 var _last_vp: Vector2 = Vector2.ZERO
+var _btn_scale: float = 1.0
+var _left_fade: float = 1.0
+var _right_fade: float = 1.0
 var _stick_origin := Vector2(150.0, 554.0)
-var _stick_outer_r: float = 96.0
-var _stick_knob_r: float = 40.0
+var _stick_outer_r: float = 88.0
+var _stick_knob_r: float = 36.0
 var _stick_finger: int = -1
 var _stick_center: Vector2 = Vector2(150.0, 554.0)
 var _stick_knob: Vector2 = Vector2(150.0, 554.0)
@@ -50,25 +54,35 @@ func _update_layout() -> void:
 	var right_pad: float = maxf(side_pad, insets.z + 8.0)
 	var rx: float = vp.x - right_pad
 	var by: float = vp.y - insets.w
+	var aspect: float = vp.x / maxf(vp.y, 1.0)
+	var sc: float = clampf(lerpf(0.84, 0.94, clampf((aspect - 1.33) / 0.65, 0.0, 1.0)), 0.84, 0.94)
+	_btn_scale = sc
+	_stick_outer_r = 88.0 * sc
+	_stick_knob_r = 36.0 * sc
 
-	_stick_origin = Vector2(left_pad + 106.0, by - 166.0)
+	_stick_origin = Vector2(left_pad + 96.0 * sc, by - 134.0 * sc)
 	if _stick_finger == -1:
 		_stick_center = _stick_origin
 		_stick_knob = _stick_origin
 
 	_buttons = [
-		{"act": "dash", "pos": Vector2(left_pad + 248.0, by - 84.0), "r": 44.0, "col": Color("#06b6d4"), "lbl": "t_dash", "contextual": false},
-		{"act": "light", "pos": Vector2(rx - 188.0, by - 102.0), "r": 56.0, "col": Color("#38bdf8"), "lbl": "t_light", "contextual": false},
-		{"act": "heavy", "pos": Vector2(rx - 76.0, by - 172.0), "r": 54.0, "col": Color("#f59e0b"), "lbl": "t_heavy", "contextual": false},
-		{"act": "special", "pos": Vector2(rx - 76.0, by - 66.0), "r": 50.0, "col": Color("#a855f7"), "lbl": "t_special", "contextual": false},
-		{"act": "block", "pos": Vector2(rx - 296.0, by - 82.0), "r": 48.0, "col": Color("#14b8a6"), "lbl": "t_block", "contextual": false},
-		{"act": "grapple", "pos": Vector2(rx - 188.0, by - 218.0), "r": 46.0, "col": Color("#f43f5e"), "lbl": "t_grab", "contextual": false},
-		{"act": "ink_act", "pos": Vector2(rx - 296.0, by - 196.0), "r": 50.0, "col": Color("#fbbf24"), "lbl": "t_ink_ex", "contextual": false},
+		{"act": "dash", "side": "left", "pos": Vector2(left_pad + 224.0 * sc, by - 68.0 * sc), "r": 40.0 * sc, "col": Color("#06b6d4"), "lbl": "t_dash", "contextual": false},
+		{"act": "light", "side": "right", "pos": Vector2(rx - 168.0 * sc, by - 84.0 * sc), "r": 52.0 * sc, "col": Color("#38bdf8"), "lbl": "t_light", "contextual": false},
+		{"act": "heavy", "side": "right", "pos": Vector2(rx - 66.0 * sc, by - 146.0 * sc), "r": 50.0 * sc, "col": Color("#f59e0b"), "lbl": "t_heavy", "contextual": false},
+		{"act": "special", "side": "right", "pos": Vector2(rx - 66.0 * sc, by - 56.0 * sc), "r": 46.0 * sc, "col": Color("#a855f7"), "lbl": "t_special", "contextual": false},
+		{"act": "block", "side": "right", "pos": Vector2(rx - 268.0 * sc, by - 68.0 * sc), "r": 44.0 * sc, "col": Color("#14b8a6"), "lbl": "t_block", "contextual": false},
+		{"act": "grapple", "side": "right", "pos": Vector2(rx - 168.0 * sc, by - 186.0 * sc), "r": 42.0 * sc, "col": Color("#f43f5e"), "lbl": "t_grab", "contextual": false},
+		{"act": "ink_act", "side": "right", "pos": Vector2(rx - 268.0 * sc, by - 168.0 * sc), "r": 46.0 * sc, "col": Color("#fbbf24"), "lbl": "t_ink_ex", "contextual": false},
 	]
 
 
 func bind_fighter(f: Fighter) -> void:
 	p1 = f
+
+
+func bind_fighters(f1: Fighter, f2: Fighter) -> void:
+	p1 = f1
+	p2 = f2
 
 
 func set_battle_active(active: bool) -> void:
@@ -94,7 +108,29 @@ func _process(dt: float) -> void:
 	if vp != _last_vp and vp.x >= 100.0:
 		_update_layout()
 	_anim_t += dt
-	var need_pulse: bool = (_stick_finger != -1 or not _btn_fingers.is_empty())
+	var target_left: float = 1.0
+	var target_right: float = 1.0
+	if battle_active:
+		var insets_p: Vector4 = GameState.get_safe_insets(vp)
+		var side_p: float = clampf(vp.x * 0.036, 36.0, 74.0)
+		var lp_x: float = maxf(side_p, insets_p.x + 8.0)
+		var rp_x: float = vp.x - maxf(side_p, insets_p.z + 8.0)
+		var by_p: float = vp.y - insets_p.w
+		for f_ref in [p1, p2]:
+			if f_ref != null and is_instance_valid(f_ref) and f_ref.is_inside_tree():
+				var sp: Vector2 = f_ref.get_global_transform_with_canvas() * Vector2(0.0, -28.0)
+				if sp.x < lp_x + 305.0 * _btn_scale and sp.y > by_p - 255.0 * _btn_scale:
+					target_left = 0.28
+				if sp.x > rp_x - 340.0 * _btn_scale and sp.y > by_p - 265.0 * _btn_scale:
+					target_right = 0.28
+	var prev_lf: float = _left_fade
+	var prev_rf: float = _right_fade
+	var fade_step: float = clampf(dt * 10.0, 0.0, 1.0)
+	_left_fade = lerpf(_left_fade, target_left, fade_step)
+	_right_fade = lerpf(_right_fade, target_right, fade_step)
+	var fade_moved: bool = absf(_left_fade - prev_lf) > 0.01 or absf(_right_fade - prev_rf) > 0.01
+
+	var need_pulse: bool = (_stick_finger != -1 or not _btn_fingers.is_empty() or fade_moved)
 	var sig: String = ""
 	if p1 != null:
 		if p1.special_cooldown > 0.0 or p1.ex_prime_timer > 0.0 or p1.ink >= Fighter.INK_MAX:
@@ -160,7 +196,7 @@ func _find_button_at(pos: Vector2) -> String:
 		if not _is_button_visible(act):
 			continue
 		var bp: Vector2 = b["pos"]
-		var br: float = float(b["r"]) + 16.0
+		var br: float = float(b["r"]) + 18.0
 		var d: float = pos.distance_to(bp)
 		if d <= br and d < best_dist:
 			best_dist = d
@@ -179,10 +215,10 @@ func _handle_finger_down(idx: int, pos: Vector2) -> void:
 	var insets: Vector4 = GameState.get_safe_insets(vp)
 	var side_pad: float = clampf(vp.x * 0.036, 36.0, 74.0)
 	var left_pad: float = maxf(side_pad, insets.x + 8.0)
-	var max_stick_x: float = minf(vp.x * 0.34, left_pad + 286.0)
+	var max_stick_x: float = minf(vp.x * 0.34, left_pad + 266.0 * _btn_scale)
 	if _stick_finger == -1 and pos.x < max_stick_x and pos.y > vp.y * 0.42:
 		_stick_finger = idx
-		_stick_center = Vector2(clampf(pos.x, left_pad + 70.0, left_pad + 200.0), clampf(pos.y, vp.y - insets.w - 260.0, vp.y - insets.w - 98.0))
+		_stick_center = Vector2(clampf(pos.x, left_pad + 64.0 * _btn_scale, left_pad + 190.0 * _btn_scale), clampf(pos.y, vp.y - insets.w - 240.0 * _btn_scale, vp.y - insets.w - 88.0 * _btn_scale))
 		_update_stick_pos(pos)
 		_sync_actions()
 
@@ -253,11 +289,12 @@ func _draw() -> void:
 	var active_held: Dictionary = GameState.touch_pressed
 	var aa: bool = not _is_web
 
-	# 1. Left Analog / 8-Way Virtual Stick
-	var st_col := Color("#38bdf8") if _stick_finger != -1 else Color(0.62, 0.88, 1.0, 0.85)
-	draw_circle(_stick_center, _stick_outer_r, Color(0.02, 0.06, 0.14, 0.56 if _stick_finger == -1 else 0.70))
-	draw_arc(_stick_center, _stick_outer_r, 0.0, TAU, 36, Color(st_col.r, st_col.g, st_col.b, 0.85), 3.4, aa)
-	draw_arc(_stick_center, _stick_outer_r * 0.54, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.20), 1.6, aa)
+	# 1. Left Analog / 8-Way Virtual Stick (glassy profile + proximity auto-fade)
+	var st_fade: float = 1.0 if _stick_finger != -1 else _left_fade
+	var st_col := Color("#38bdf8") if _stick_finger != -1 else Color(0.62, 0.88, 1.0, 0.88 * lerpf(0.50, 1.0, st_fade))
+	draw_circle(_stick_center, _stick_outer_r, Color(0.02, 0.06, 0.14, (0.58 if _stick_finger != -1 else 0.34) * st_fade))
+	draw_arc(_stick_center, _stick_outer_r, 0.0, TAU, 36, Color(st_col.r, st_col.g, st_col.b, lerpf(0.45, 0.88, st_fade)), 3.2, aa)
+	draw_arc(_stick_center, _stick_outer_r * 0.54, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.18 * st_fade), 1.5, aa)
 
 	var dirs: Array = [
 		[Vector2(-1, 0), "◄", bool(active_held.get("left", false))],
@@ -268,14 +305,14 @@ func _draw() -> void:
 	for d in dirs:
 		var dv: Vector2 = d[0]
 		var on: bool = bool(d[2])
-		var dp: Vector2 = _stick_center + dv * (_stick_outer_r - 20.0)
-		var dc: Color = Color("#ffd166") if on else Color(0.84, 0.94, 1.0, 0.68)
-		GameState.draw_ui_text(self, f_bold, dp + Vector2(-14.0, 6.0), str(d[1]), HORIZONTAL_ALIGNMENT_CENTER, 28.0, 16, dc, TextServer.DIRECTION_LTR)
+		var dp: Vector2 = _stick_center + dv * (_stick_outer_r - 18.0 * _btn_scale)
+		var dc: Color = Color("#ffd166") if on else Color(0.84, 0.94, 1.0, 0.68 * lerpf(0.50, 1.0, st_fade))
+		GameState.draw_ui_text(self, f_bold, dp + Vector2(-14.0, 6.0), str(d[1]), HORIZONTAL_ALIGNMENT_CENTER, 28.0, int(roundf(15.0 * _btn_scale)), dc, TextServer.DIRECTION_LTR)
 
-	draw_circle(_stick_knob, _stick_knob_r, Color(st_col.r, st_col.g, st_col.b, 0.68 if _stick_finger == -1 else 0.92))
-	draw_arc(_stick_knob, _stick_knob_r, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.94), 3.0, aa)
+	draw_circle(_stick_knob, _stick_knob_r, Color(st_col.r, st_col.g, st_col.b, (0.86 if _stick_finger != -1 else 0.46) * st_fade))
+	draw_arc(_stick_knob, _stick_knob_r, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, lerpf(0.50, 0.94, st_fade)), 2.8, aa)
 
-	# 2. Ergonomic Action Buttons + Vector Icons + High-Contrast Outlined Labels
+	# 2. Ergonomic Action Buttons + Glassy Auto-Fade + Vector Icons + Outlined Labels
 	for b in _buttons:
 		var act: String = str(b["act"])
 		if not _is_button_visible(act):
@@ -286,6 +323,7 @@ func _draw() -> void:
 		var pressed_now: bool = bool(active_held.get(act, false))
 		var sc: float = 1.07 if pressed_now else 1.0
 		var r_draw: float = br * sc
+		var side_fade: float = 1.0 if pressed_now else (_left_fade if str(b.get("side", "right")) == "left" else _right_fade)
 
 		var avail_alpha: float = 1.0
 		var halo_pulse: float = 0.0
@@ -309,32 +347,36 @@ func _draw() -> void:
 				avail_alpha = 0.72
 				cd_ratio = clampf(p1.special_cooldown / maxf(p1.special_cooldown_max, 0.1), 0.0, 1.0)
 
-		if halo_pulse > 0.0:
-			draw_circle(bp, r_draw + 9.0 + halo_pulse * 5.0, Color(col.r, col.g, col.b, 0.36 * halo_pulse))
+		var eff_a: float = avail_alpha * side_fade
+		var content_a: float = avail_alpha * lerpf(0.42, 0.98, side_fade)
+		var rim_a: float = avail_alpha * lerpf(0.45, 0.94, side_fade)
 
-		var bg_a: float = (0.86 if pressed_now else 0.54) * avail_alpha
+		if halo_pulse > 0.0:
+			draw_circle(bp, r_draw + 8.0 + halo_pulse * 5.0, Color(col.r, col.g, col.b, 0.34 * halo_pulse * lerpf(0.45, 1.0, side_fade)))
+
+		var bg_a: float = (0.82 if pressed_now else 0.36) * eff_a
 		draw_circle(bp, r_draw, Color(col.r, col.g, col.b, bg_a))
-		draw_circle(bp, r_draw * 0.87, Color(0.025, 0.065, 0.14, (0.58 if pressed_now else 0.74) * avail_alpha))
+		draw_circle(bp, r_draw * 0.87, Color(0.025, 0.065, 0.14, (0.56 if pressed_now else 0.48) * eff_a))
 		if pressed_now:
 			draw_circle(bp, r_draw * 0.84, Color(1.0, 1.0, 1.0, 0.24))
-		var rim_col: Color = Color.WHITE if (pressed_now or halo_pulse > 0.45) else Color(col.r, col.g, col.b, 0.96 * avail_alpha)
-		draw_arc(bp, r_draw, 0.0, TAU, 24 if _is_web else 28, rim_col, 4.4 if pressed_now else 3.4, aa)
+		var rim_col: Color = Color.WHITE if (pressed_now or halo_pulse > 0.45) else Color(col.r, col.g, col.b, rim_a)
+		draw_arc(bp, r_draw, 0.0, TAU, 24 if _is_web else 28, rim_col, 4.2 if pressed_now else 3.2, aa)
 		if cd_ratio > 0.01:
-			draw_arc(bp, r_draw * 0.88, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - cd_ratio), 16, Color("#e9d5ff", 0.85), 3.0, aa)
+			draw_arc(bp, r_draw * 0.88, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - cd_ratio), 16, Color("#e9d5ff", 0.85 * eff_a), 3.0, aa)
 
 		var icon_center: Vector2 = bp + Vector2(0.0, -r_draw * 0.22)
 		var icon_r: float = r_draw * 0.31
-		var icon_col := Color(1.0, 1.0, 1.0, 0.95 * avail_alpha) if pressed_now else Color(col.lightened(0.45).r, col.lightened(0.45).g, col.lightened(0.45).b, 0.96 * avail_alpha)
+		var icon_col := Color(1.0, 1.0, 1.0, content_a) if pressed_now else Color(col.lightened(0.45).r, col.lightened(0.45).g, col.lightened(0.45).b, content_a)
 		if act == "ink_act":
 			GameState.draw_vector_icon(self, icon_act, icon_center, icon_r, icon_col, aa)
 		else:
 			_draw_btn_icon(act, icon_center, icon_r, icon_col, aa)
 
 		var lbl_txt: String = GameState.t(lbl_key)
-		var fsz: int = 17 if br >= 52.0 else 15
+		var fsz: int = 16 if br >= 48.0 else 14
 		var lbl_pos: Vector2 = bp + Vector2(-r_draw, r_draw * 0.56)
-		GameState.draw_ui_text(self, f_bold, lbl_pos + Vector2(1.5, 1.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 2.0, fsz, Color(0.0, 0.0, 0.0, 0.92 * avail_alpha))
-		GameState.draw_ui_text(self, f_bold, lbl_pos, lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 2.0, fsz, Color(1.0, 1.0, 1.0, 0.98 * avail_alpha))
+		GameState.draw_ui_text(self, f_bold, lbl_pos + Vector2(1.5, 1.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 2.0, fsz, Color(0.0, 0.0, 0.0, 0.90 * content_a))
+		GameState.draw_ui_text(self, f_bold, lbl_pos, lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 2.0, fsz, Color(1.0, 1.0, 1.0, content_a))
 
 
 func _draw_btn_icon(act: String, c: Vector2, r: float, col: Color, aa: bool) -> void:
