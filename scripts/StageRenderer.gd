@@ -39,8 +39,13 @@ var wall_silt: Array[Dictionary] = []
 var wall_shock_rings: Array[Dictionary] = []
 var prop_vent_tex: Texture2D = null
 var prop_pillar_tex: Texture2D = null
+var prop_pillar_cracked_tex: Texture2D = null
 var prop_stump_tex: Texture2D = null
 var prop_crystal_tex: Texture2D = null
+var ko_flash_timer: float = 0.0
+var ko_flash_dur: float = 0.46
+var ko_flash_pos: Vector2 = Vector2(640.0, 360.0)
+var ko_flash_color: Color = Color("#ffd166")
 
 
 func set_wall_cracks(left_dmg: int, right_dmg: int) -> void:
@@ -154,6 +159,81 @@ func trigger_wall_hit_fx(side_idx: int, shattered: bool, impact_y: float = 380.0
 					})
 
 
+func trigger_ko_finish(world_pos: Vector2, accent: Color) -> void:
+	ko_flash_timer = ko_flash_dur
+	ko_flash_pos = world_pos
+	ko_flash_color = accent
+
+
+func trigger_pillar_shatter_fx(px_i: float) -> void:
+	var c_col := Color("#bae6fd")
+	var s_col := Color("#94c5cc")
+	var mid_y: float = Fighter.FLOOR_Y - 115.0
+	wall_shock_rings.append({
+		"pos": Vector2(px_i, mid_y),
+		"r0": 16.0,
+		"r1": 115.0,
+		"col": Color("#22d3ee"),
+		"life": 0.36,
+		"age": 0.0,
+	})
+	for _s in range(8):
+		wall_silt.append({
+			"kind": "bubble" if randf() < 0.35 else "silt",
+			"pos": Vector2(px_i + randf_range(-28.0, 28.0), randf_range(Fighter.FLOOR_Y - 220.0, Fighter.FLOOR_Y - 25.0)),
+			"vel": Vector2(randf_range(-130.0, 130.0), randf_range(-90.0, 20.0)),
+			"r": randf_range(8.0, 15.0),
+			"r_end": randf_range(26.0, 48.0),
+			"col": s_col,
+			"life": randf_range(0.55, 0.95),
+			"age": 0.0,
+		})
+	for _c in range(10):
+		wall_crumbs.append({
+			"pos": Vector2(px_i + randf_range(-26.0, 26.0), randf_range(Fighter.FLOOR_Y - 210.0, Fighter.FLOOR_Y - 30.0)),
+			"vel": Vector2(randf_range(-220.0, 220.0), randf_range(-240.0, -40.0)),
+			"r": randf_range(4.0, 8.5),
+			"col": c_col,
+			"rot": randf_range(0.0, TAU),
+			"rot_vel": randf_range(-9.0, 9.0),
+			"life": randf_range(0.55, 0.95),
+			"age": 0.0,
+		})
+	var src_tex: Texture2D = prop_pillar_cracked_tex if prop_pillar_cracked_tex != null else prop_pillar_tex
+	if src_tex != null and src_tex.get_width() > 0 and src_tex.get_height() > 0:
+		var tex_w: float = float(src_tex.get_width())
+		var tex_h: float = float(src_tex.get_height())
+		var pw: float = 82.0
+		var ph: float = 252.0
+		var x0: float = px_i - pw * 0.5
+		var y0: float = Fighter.FLOOR_Y - ph + 9.0
+		var cols: int = 2
+		var rows: int = 3
+		for ry_i in range(rows):
+			var v0: float = float(ry_i) / float(rows)
+			var v1: float = float(ry_i + 1) / float(rows)
+			for cx_i in range(cols):
+				var u0: float = float(cx_i) / float(cols)
+				var u1: float = float(cx_i + 1) / float(cols)
+				var cw: float = (u1 - u0) * pw
+				var ch: float = (v1 - v0) * ph
+				var world_cx: float = x0 + ((u0 + u1) * 0.5) * pw
+				var world_cy: float = y0 + ((v0 + v1) * 0.5) * ph
+				var dir_x: float = -1.0 if cx_i == 0 else 1.0
+				wall_chunks.append({
+					"tex": src_tex,
+					"src": Rect2(u0 * tex_w, v0 * tex_h, (u1 - u0) * tex_w, (v1 - v0) * tex_h),
+					"size": Vector2(cw, ch),
+					"flip_x": false,
+					"pos": Vector2(world_cx, world_cy),
+					"vel": Vector2(dir_x * randf_range(120.0, 290.0), randf_range(-260.0, -70.0) - float(rows - ry_i) * 28.0),
+					"rot": 0.0,
+					"rot_vel": dir_x * randf_range(3.2, 7.2),
+					"life": randf_range(0.62, 0.90),
+					"age": 0.0,
+				})
+
+
 func set_wall_proximity_warn(left_w: float, right_w: float) -> void:
 	wall_near_warn[0] = clampf(left_w, 0.0, 1.0)
 	wall_near_warn[1] = clampf(right_w, 0.0, 1.0)
@@ -260,8 +340,11 @@ func setup(p_stage_id: int) -> void:
 	wall_cracked_tex = GameState.load_texture(wall_cracked_paths[clampi(stage_id, 0, wall_cracked_paths.size() - 1)])
 	prop_vent_tex = GameState.load_texture("res://assets/props/prop_coral_vent.png")
 	prop_pillar_tex = GameState.load_texture("res://assets/props/prop_temple_pillar.png")
+	prop_pillar_cracked_tex = GameState.load_texture("res://assets/props/prop_temple_pillar_cracked.png")
 	prop_stump_tex = GameState.load_texture("res://assets/props/prop_temple_stump.png")
 	prop_crystal_tex = GameState.load_texture("res://assets/props/prop_throne_crystal.png")
+	ko_flash_timer = 0.0
+	ko_flash_pos = Vector2(640.0, 360.0)
 
 	bubbles.clear()
 	critters.clear()
@@ -376,6 +459,8 @@ func _process(dt: float) -> void:
 	if paused:
 		return
 	time += dt
+	if ko_flash_timer > 0.0:
+		ko_flash_timer = maxf(0.0, ko_flash_timer - dt)
 	if super_flash_alpha > 0.0:
 		super_flash_alpha = maxf(0.0, super_flash_alpha - dt * 1.45)
 	for b in bubbles:
@@ -412,7 +497,13 @@ func _process(dt: float) -> void:
 			wall_impact_flash[wi] = maxf(0.0, wall_impact_flash[wi] - dt * 4.2)
 
 	var drag: float = pow(0.28, dt)
-	if wall_cracks_left > 0 or wall_cracks_right > 0:
+	var has_cracked_pillar: bool = false
+	if str(interactive_state.get("type", "")) == "pillars":
+		for pil_chk in interactive_state.get("items", []):
+			if int(pil_chk.get("hp", 0)) == 1:
+				has_cracked_pillar = true
+				break
+	if wall_cracks_left > 0 or wall_cracks_right > 0 or has_cracked_pillar:
 		_crumb_accum += dt
 		var max_warn: float = maxf(wall_near_warn[0], wall_near_warn[1])
 		var crumb_iv: float = 0.22 if max_warn > 0.25 else 0.42
@@ -446,6 +537,21 @@ func _process(dt: float) -> void:
 							"r_end": randf_range(12.0, 22.0),
 							"col": s_col,
 							"life": randf_range(0.65, 1.15),
+							"age": 0.0,
+						})
+			if has_cracked_pillar:
+				for pil_c in interactive_state.get("items", []):
+					if int(pil_c.get("hp", 0)) == 1 and randf() < 0.65:
+						var px_p: float = float(pil_c.get("x", 0.0)) + randf_range(-22.0, 22.0)
+						var py_p: float = randf_range(Fighter.FLOOR_Y - 190.0, Fighter.FLOOR_Y - 45.0)
+						wall_crumbs.append({
+							"pos": Vector2(px_p, py_p),
+							"vel": Vector2(randf_range(-22.0, 22.0), randf_range(-12.0, 14.0)),
+							"r": randf_range(2.4, 4.4),
+							"col": Color("#bae6fd"),
+							"rot": randf_range(0.0, TAU),
+							"rot_vel": randf_range(-5.0, 5.0),
+							"life": 0.65,
 							"age": 0.0,
 						})
 	var wc_i: int = wall_crumbs.size() - 1
@@ -613,13 +719,26 @@ func _draw() -> void:
 	for kp in kelp_strands:
 		var kx: float = float(kp["x"]) - px * 0.40
 		var kh: float = float(kp["h"])
-		var sw: float = sin(time * 2.4 + float(kp["phase"])) * 16.0 + kelp_surge
+		var k_phase: float = float(kp["phase"])
 		var k_col: Color = kp["col"]
-		var base := Vector2(kx, Fighter.FLOOR_Y + 8.0)
-		var mid := Vector2(kx + sw * 0.5, Fighter.FLOOR_Y - kh * 0.5)
-		var top := Vector2(kx + sw, Fighter.FLOOR_Y - kh)
-		draw_line(base, mid, Color(k_col.r, k_col.g, k_col.b, 0.42), 11.0, aa)
-		draw_line(mid, top, Color(k_col.r, k_col.g, k_col.b, 0.36), 6.5, aa)
+		var segs: int = 6
+		var spine := PackedVector2Array()
+		spine.resize(segs + 1)
+		for s_i in range(segs + 1):
+			var st_t: float = float(s_i) / float(segs)
+			var bend: float = sin(time * 2.4 + k_phase + st_t * 2.6) * (16.0 * st_t) + kelp_surge * pow(st_t, 1.35)
+			spine[s_i] = Vector2(kx + bend, Fighter.FLOOR_Y + 8.0 - kh * st_t)
+		for s_i in range(segs):
+			var st_t: float = float(s_i) / float(segs)
+			var seg_w: float = lerpf(8.5, 3.0, st_t)
+			draw_line(spine[s_i], spine[s_i + 1], Color(k_col.r, k_col.g, k_col.b, 0.46), seg_w, aa)
+			if s_i >= 1 and s_i <= segs - 1:
+				var leaf_dir: float = 1.0 if s_i % 2 == 0 else -1.0
+				var lp0: Vector2 = spine[s_i]
+				var leaf_len: float = lerpf(22.0, 11.0, st_t)
+				var leaf_sw: float = sin(time * 3.1 + k_phase + float(s_i)) * 4.5
+				var lp_tip: Vector2 = lp0 + Vector2(leaf_dir * leaf_len + kelp_surge * 0.25 + leaf_sw, -8.0 - float(s_i % 2) * 4.0)
+				draw_line(lp0, lp_tip, Color(minf(1.0, k_col.r * 1.18), minf(1.0, k_col.g * 1.20), minf(1.0, k_col.b * 1.08), 0.42), seg_w * 0.72, aa)
 
 	# 1e. Physical Painted Arena Walls, Signature Interactive Stage Props & Ink Veils
 	_draw_transition_visual(aa)
@@ -652,6 +771,27 @@ func _draw() -> void:
 			draw_circle(Vector2(bx, by), br, Color(0.75, 0.96, 1.0, 0.18))
 			draw_arc(Vector2(bx, by), br, 0.0, TAU, 14, Color(0.88, 0.99, 1.0, 0.44), 1.5, true)
 			draw_circle(Vector2(bx - br * 0.3, by - br * 0.3), br * 0.26, Color(1.0, 1.0, 1.0, 0.65))
+
+	# 2b. Subtle Foreground Seafloor Depth Silhouettes (2.5D Parallax below fighter floor)
+	_draw_foreground_depth(px)
+
+	# 2c. Dramatic Anime KO Finish Backdrop
+	if ko_flash_timer > 0.01:
+		var k_prog: float = clampf(1.0 - (ko_flash_timer / maxf(ko_flash_dur, 0.01)), 0.0, 1.0)
+		if k_prog < 0.24:
+			var stark_a: float = (1.0 - k_prog / 0.24) * 0.88
+			draw_rect(Rect2(-480.0, -160.0, 2240.0, 1040.0), Color(0.01, 0.03, 0.10, stark_a))
+		var ko_a: float = 1.0 - pow(k_prog, 1.45)
+		var ray_cnt: int = 16 if not _is_web else 12
+		for r_k in range(ray_cnt):
+			var ang_k: float = float(r_k) * (TAU / float(ray_cnt)) + k_prog * 0.45
+			var r_in: float = 34.0 + k_prog * 65.0
+			var r_out: float = 920.0
+			var rc: Color = Color.WHITE if r_k % 3 == 0 else ko_flash_color
+			draw_line(ko_flash_pos + Vector2(cos(ang_k), sin(ang_k)) * r_in, ko_flash_pos + Vector2(cos(ang_k), sin(ang_k)) * r_out, Color(rc.r, rc.g, rc.b, ko_a * 0.72), 8.0 if r_k % 2 == 0 else 4.0, aa)
+		if GameState.tex_glow != null:
+			var glow_r: float = lerpf(150.0, 320.0, k_prog)
+			draw_texture_rect(GameState.tex_glow, Rect2(ko_flash_pos.x - glow_r, ko_flash_pos.y - glow_r, glow_r * 2.0, glow_r * 2.0), false, Color(ko_flash_color.r, ko_flash_color.g, ko_flash_color.b, ko_a * 0.58))
 
 	# 3. Dramatic anime radial speed-lines backdrop during 8-Arm Super!
 	if super_flash_alpha > 0.01:
@@ -807,6 +947,37 @@ func _draw_wall_crumbs(aa: bool) -> void:
 		draw_polyline(poly, Color(0.05, 0.06, 0.10, a * 0.85), 1.6, aa)
 
 
+func _draw_foreground_depth(px: float) -> void:
+	draw_rect(Rect2(-480.0, Fighter.FLOOR_Y + 44.0, 2240.0, 220.0), Color(0.01, 0.03, 0.08, 0.24))
+	var sil_col := Color("#0c1e2a")
+	match stage_id:
+		GameState.StageId.SUNKEN_TEMPLE: sil_col = Color("#0a222b")
+		GameState.StageId.ABYSSAL_TRENCH: sil_col = Color("#050c1d")
+		GameState.StageId.KRAKEN_THRONE: sil_col = Color("#0e071e")
+	var fg_c := Color(sil_col.r, sil_col.g, sil_col.b, 0.48)
+	var base_y: float = 752.0
+	var par_x: float = -px * 0.52
+	var ridges := [
+		[-40.0, 96.0, 118.0],
+		[280.0, 62.0, 86.0],
+		[840.0, 66.0, 90.0],
+		[1180.0, 102.0, 124.0],
+	]
+	for rg in ridges:
+		var rx: float = float(rg[0]) + par_x
+		var h: float = float(rg[1])
+		var w: float = float(rg[2])
+		var top_y: float = maxf(Fighter.FLOOR_Y + 42.0, base_y - h - 75.0)
+		var poly := PackedVector2Array([
+			Vector2(rx - w, base_y),
+			Vector2(rx - w * 0.55, top_y + 18.0),
+			Vector2(rx - w * 0.12, top_y),
+			Vector2(rx + w * 0.35, top_y + 14.0),
+			Vector2(rx + w, base_y),
+		])
+		draw_colored_polygon(poly, fg_c)
+
+
 func _draw_transition_visual(aa: bool) -> void:
 	if not bool(transition_state.get("active", false)):
 		return
@@ -815,15 +986,63 @@ func _draw_transition_visual(aa: bool) -> void:
 		return
 	var dir_x: float = float(transition_state.get("dir", 1.0))
 	var tun_a: float = sin(clampf((prog - 0.14) / 0.76, 0.0, 1.0) * PI)
-	draw_rect(Rect2(-480.0, -140.0, 2240.0, 1020.0), Color(0.03, 0.16, 0.28, 0.72 * tun_a))
 	var acc: Color = transition_state.get("col", Color("#38bdf8"))
-	for i in range(18):
-		var sy: float = 40.0 + float(i) * 36.0
-		var spd: float = 1800.0 + float(i % 4) * 420.0
+
+	# Layered deep-to-bright underwater pressure current gradient
+	draw_rect(Rect2(-480.0, -140.0, 2240.0, 1020.0), Color(0.02, 0.09, 0.20, 0.80 * tun_a))
+	draw_rect(Rect2(-480.0, -140.0, 2240.0, 240.0), Color(0.01, 0.04, 0.10, 0.42 * tun_a))
+	draw_rect(Rect2(-480.0, 520.0, 2240.0, 320.0), Color(0.01, 0.04, 0.10, 0.42 * tun_a))
+	draw_rect(Rect2(-480.0, 195.0, 2240.0, 310.0), Color(acc.r * 0.38, acc.g * 0.52, acc.b * 0.72, 0.44 * tun_a))
+
+	# Parallax Layer A: 6 wide undulating sinusoidal water-stream ribbons
+	for r_i in range(6):
+		var cy_r: float = 110.0 + float(r_i) * 96.0
+		var rib_spd: float = 1050.0 + float(r_i % 3) * 260.0
+		var rx_head: float = fmod(time * rib_spd * (-dir_x) + float(r_i) * 340.0 + 4800.0, 1980.0) - 340.0
+		var pts_r := PackedVector2Array()
+		pts_r.resize(10)
+		for k in range(10):
+			var tk: float = float(k) / 9.0
+			var px_r: float = rx_head + (tk - 0.5) * 420.0
+			var py_r: float = cy_r + sin(time * 9.0 + float(r_i) * 1.4 + tk * 6.0) * 20.0
+			pts_r[k] = Vector2(px_r, py_r)
+		var r_col := Color(acc.r, acc.g, acc.b, 0.32 * tun_a) if r_i % 2 == 0 else Color(0.75, 0.96, 1.0, 0.24 * tun_a)
+		draw_polyline(pts_r, r_col, 18.0 + float(r_i % 2) * 8.0, aa)
+
+	# Parallax Layer B: 10 tumbling dark rock/coral debris shards flying past
+	var deb_col := Color(0.08, 0.14, 0.22, 0.78 * tun_a)
+	for d_i in range(10):
+		var dy: float = 90.0 + fmod(float(d_i) * 67.0, 520.0)
+		var d_spd: float = 1480.0 + float(d_i % 4) * 310.0
+		var dx: float = fmod(time * d_spd * (-dir_x) + float(d_i) * 250.0 + 4800.0, 2000.0) - 360.0
+		var dr: float = 9.0 + float(d_i % 3) * 5.0
+		var rot_d: float = time * (5.0 + float(d_i % 3) * 2.5) * (-dir_x)
+		var cs_d: float = cos(rot_d)
+		var sn_d: float = sin(rot_d)
+		var d_poly := PackedVector2Array([
+			Vector2(dx, dy) + Vector2(-dr * cs_d, -dr * sn_d),
+			Vector2(dx, dy) + Vector2(dr * 0.6 * cs_d - dr * 0.8 * sn_d, dr * 0.6 * sn_d + dr * 0.8 * cs_d),
+			Vector2(dx, dy) + Vector2(dr * cs_d + dr * 0.5 * sn_d, dr * sn_d - dr * 0.5 * cs_d),
+			Vector2(dx, dy) + Vector2(-dr * 0.4 * cs_d + dr * 0.9 * sn_d, -dr * 0.4 * sn_d - dr * 0.9 * cs_d),
+		])
+		draw_colored_polygon(d_poly, deb_col)
+
+	# Parallax Layer C: 14 fast specular hydro-foam lines + trailing bubbles
+	for i in range(14):
+		var sy: float = 55.0 + float(i) * 44.0
+		var spd: float = 1950.0 + float(i % 4) * 420.0
 		var sx: float = fmod(time * spd * (-dir_x) + float(i) * 290.0 + 4800.0, 1960.0) - 340.0
-		var len_s: float = 190.0 + float(i % 3) * 95.0
-		var col_s := Color(0.88, 0.98, 1.0, 0.42 * tun_a) if i % 2 == 0 else Color(acc.r, acc.g, acc.b, 0.48 * tun_a)
-		draw_line(Vector2(sx - len_s * 0.5, sy), Vector2(sx + len_s * 0.5, sy), col_s, 4.0 + float(i % 3) * 2.0, aa)
+		var len_s: float = 180.0 + float(i % 3) * 90.0
+		var col_s := Color(0.92, 0.99, 1.0, 0.52 * tun_a) if i % 2 == 0 else Color(acc.r, acc.g, acc.b, 0.56 * tun_a)
+		draw_line(Vector2(sx - len_s * 0.5, sy), Vector2(sx + len_s * 0.5, sy), col_s, 3.8 + float(i % 3) * 1.6, aa)
+		if GameState.tex_bubble != null and i % 2 == 0:
+			var br_t: float = 7.0 + float(i % 3) * 3.0
+			draw_texture_rect(GameState.tex_bubble, Rect2(sx - br_t, sy - br_t, br_t * 2.0, br_t * 2.0), false, Color(0.92, 0.99, 1.0, 0.72 * tun_a))
+
+	# Hydro-breakthrough lens flash around mid-transition stage swap
+	var swap_flash: float = exp(-pow((prog - 0.50) / 0.085, 2.0)) * 0.56
+	if swap_flash > 0.01:
+		draw_rect(Rect2(-480.0, -140.0, 2240.0, 1020.0), Color(0.84, 0.98, 1.0, swap_flash))
 
 
 func _draw_interactive_stage_elements(aa: bool) -> void:
@@ -899,17 +1118,17 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 			else:
 				var pw: float = 82.0
 				var ph: float = 252.0
-				if prop_pillar_tex != null:
-					draw_texture_rect(prop_pillar_tex, Rect2(px_i - pw * 0.5 + p_shk, Fighter.FLOOR_Y - ph + 9.0, pw, ph), false)
+				var p_rect := Rect2(px_i - pw * 0.5 + p_shk, Fighter.FLOOR_Y - ph + 9.0, pw, ph)
 				if php == 1:
-					var crk := PackedVector2Array([
-						Vector2(px_i - 22.0 + p_shk, Fighter.FLOOR_Y - 175.0),
-						Vector2(px_i + 10.0 + p_shk, Fighter.FLOOR_Y - 132.0),
-						Vector2(px_i - 14.0 + p_shk, Fighter.FLOOR_Y - 88.0),
-						Vector2(px_i + 20.0 + p_shk, Fighter.FLOOR_Y - 46.0),
-					])
-					draw_polyline(crk, Color(0.05, 0.04, 0.08, 0.90), 6.5, aa)
-					draw_polyline(crk, Color("#fbbf24"), 2.8, aa)
+					if GameState.tex_glow != null:
+						var g_pil: float = 0.22 + 0.14 * sin(time * 3.2)
+						draw_texture_rect(GameState.tex_glow, Rect2(px_i - 58.0 + p_shk, Fighter.FLOOR_Y - 196.0, 116.0, 165.0), false, Color(0.18, 0.92, 1.0, g_pil))
+					if prop_pillar_cracked_tex != null:
+						draw_texture_rect(prop_pillar_cracked_tex, p_rect, false)
+					elif prop_pillar_tex != null:
+						draw_texture_rect(prop_pillar_tex, p_rect, false)
+				elif prop_pillar_tex != null:
+					draw_texture_rect(prop_pillar_tex, p_rect, false)
 	elif st_type == "current":
 		var cst: String = str(interactive_state.get("state", "idle"))
 		var cdir: float = float(interactive_state.get("dir", 1))

@@ -205,6 +205,15 @@ var _cached_tilt: float = 0.0
 var _vfx_accum_rage: float = 0.0
 var _vfx_accum_dash: float = 0.0
 var _vfx_accum_trait: float = 0.0
+var intro_timer: float = 0.0
+var intro_duration: float = 0.0
+var intro_start_x: float = 0.0
+var intro_target_x: float = 0.0
+var intro_bubble_cd: float = 0.0
+var intro_landed: bool = false
+var elem_react_kind: String = ""
+var elem_react_timer: float = 0.0
+var elem_react_dur: float = 0.36
 
 
 func _ready() -> void:
@@ -449,6 +458,14 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	_vfx_accum_dash = 0.0
 	_vfx_accum_trait = 0.0
 	_vfx_accum_momentum = 0.0
+	intro_timer = 0.0
+	intro_duration = 0.0
+	intro_start_x = start_x
+	intro_target_x = start_x
+	intro_bubble_cd = 0.0
+	intro_landed = false
+	elem_react_kind = ""
+	elem_react_timer = 0.0
 	wall_cling_side = 0
 	wall_cling_timer = 0.0
 	wall_cling_used = false
@@ -630,6 +647,8 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		invuln_timer = maxf(0.0, invuln_timer - dt)
 	if flash_timer > 0.0:
 		flash_timer = maxf(0.0, flash_timer - dt)
+	if elem_react_timer > 0.0:
+		elem_react_timer = maxf(0.0, elem_react_timer - dt)
 	if entangle_timer > 0.0:
 		entangle_timer = maxf(0.0, entangle_timer - dt)
 		if entangle_timer <= 0.0:
@@ -1070,6 +1089,105 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		spawn_vfx.emit("foot_dust", step_pos, data["colors"]["accent"], "")
 	_update_body_shader_uniforms()
 	_queue_all_redraws()
+
+
+func start_round_intro(target_x: float, from_offset_x: float, dur: float) -> void:
+	intro_target_x = target_x
+	intro_start_x = target_x + from_offset_x
+	intro_duration = maxf(0.05, dur)
+	intro_timer = intro_duration
+	intro_bubble_cd = 0.0
+	intro_landed = false
+	position = Vector2(intro_start_x, FLOOR_Y - (20.0 if absf(from_offset_x) > 80.0 else 0.0))
+	velocity = Vector2(signf(-from_offset_x) * 260.0, 0.0)
+	grounded = absf(from_offset_x) <= 80.0
+	state = State.IDLE
+	squash = Vector2(1.16, 0.86)
+
+
+func step_intro_visual(dt: float) -> void:
+	if data.is_empty():
+		return
+	anim_time += dt
+	flash_timer = maxf(0.0, flash_timer - dt)
+	squash = squash.lerp(Vector2.ONE, minf(1.0, dt * 12.0))
+	if intro_duration > 0.0 and intro_timer > 0.0:
+		intro_timer = maxf(0.0, intro_timer - dt)
+		var prog: float = clampf(1.0 - (intro_timer / intro_duration), 0.0, 1.0)
+		if prog < 0.78:
+			var s_prog: float = prog / 0.78
+			var ease_c: float = 1.0 - pow(1.0 - s_prog, 3.0)
+			position.x = lerpf(intro_start_x, intro_target_x, ease_c)
+			var swim_arc: float = 26.0 if absf(intro_target_x - intro_start_x) > 80.0 else 10.0
+			position.y = FLOOR_Y - sin(s_prog * PI) * swim_arc
+			grounded = false
+			velocity = Vector2(signf(intro_target_x - intro_start_x) * 240.0 * (1.0 - s_prog), 0.0)
+			intro_bubble_cd -= dt
+			if intro_bubble_cd <= 0.0:
+				intro_bubble_cd = 0.14
+				spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -40.0), data["colors"]["accent"], "")
+		else:
+			position.x = intro_target_x
+			position.y = FLOOR_Y
+			grounded = true
+			velocity = Vector2.ZERO
+			if not intro_landed:
+				intro_landed = true
+				squash = Vector2(1.22, 0.80)
+				state = State.TAUNT
+				spawn_vfx.emit("land_puff", position, data["colors"]["accent"], "")
+	else:
+		position.x = intro_target_x
+		position.y = FLOOR_Y
+		grounded = true
+		velocity = Vector2.ZERO
+		state = State.IDLE
+	_update_cached_posture()
+	arm_system.update_arms(
+		dt,
+		facing,
+		Vector2(0.0, _cached_bob_y),
+		velocity,
+		grounded,
+		maxf(0.0, FLOOR_Y - position.y),
+		false,
+		false,
+		false,
+		false,
+		{},
+		Vector2.ZERO,
+		0,
+		float(data["arm_reach"]),
+		float(data["body_scale"]),
+		float(data.get("hover_height", 0.0)) > 0.0,
+		state == State.TAUNT,
+		str(data["style"]),
+		position,
+		_cached_tilt,
+		squash,
+		false,
+		facing,
+		0,
+		false,
+		0
+	)
+	_update_body_shader_uniforms()
+	_queue_all_redraws()
+
+
+func finish_round_intro() -> void:
+	intro_timer = 0.0
+	intro_duration = 0.0
+	position = Vector2(intro_target_x, FLOOR_Y)
+	velocity = Vector2.ZERO
+	grounded = true
+	state = State.IDLE
+
+
+func trigger_element_reaction(style: String, dur: float = 0.36) -> void:
+	elem_react_kind = style
+	elem_react_dur = maxf(0.12, dur)
+	elem_react_timer = elem_react_dur
 
 
 func step_cutscene_visual(dt: float) -> void:
@@ -3266,6 +3384,7 @@ func receive_hit(
 				velocity.x = kb_dir_x * 90.0
 				flash_timer = 0.16
 				flash_color = Color("#00f5d4")
+				squash = Vector2(1.18, 0.90)
 				SfxPlayer.play("parry", 0.03, -4.0)
 				spawn_vfx.emit("super_ring", position + Vector2(float(facing) * 30.0, -56.0), Color("#00f5d4"), "")
 				spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#00f5d4"), GameState.t("parry"))
@@ -3316,6 +3435,7 @@ func receive_hit(
 			state = State.BLOCKSTUN
 			state_timer = blockstun_dur
 			velocity.x = kb_dir_x * kb_vec.x * (0.28 if is_anchored() else 0.45) / float(data["weight"])
+			squash = Vector2(0.88, 1.12)
 			flash_timer = 0.08
 			flash_color = Color("#7ef7ff")
 			SfxPlayer.play("block", 0.08, -6.0)
@@ -3422,8 +3542,9 @@ func receive_hit(
 	round_armor_hits = 0
 
 	if hp <= 0.0:
+		squash = Vector2(1.28, 0.76)
 		_enter_ko(kb_applied)
-		return {"result": "ko", "damage": final_dmg}
+		return {"result": "ko", "damage": final_dmg, "counter": is_counter}
 
 	if causes_knockdown:
 		state = State.KNOCKDOWN
@@ -3431,7 +3552,7 @@ func receive_hit(
 	else:
 		state = State.HITSTUN
 		state_timer = hitstun_dur
-	return {"result": "hit", "damage": final_dmg}
+	return {"result": "hit", "damage": final_dmg, "counter": is_counter}
 
 
 func _enter_ko(kb: Vector2) -> void:
@@ -3650,10 +3771,49 @@ func _draw_overlay_layer(canvas: CanvasItem) -> void:
 	var is_all_free_air: bool = (not grounded and arm_system.count_move == 0 and state in [State.AIRBORNE, State.ATTACK_STARTUP, State.ATTACK_ACTIVE])
 
 	# Active attack slash smears & Anchor/Guard/Air-bonus rings outside CanvasGroup outline
-	arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, is_anchored(), is_all_free_air, clampf(guard_hp / 100.0, 0.0, 1.0))
+	var is_heavy_or_sup: bool = active_atk and (bool(current_move.get("heavy", false)) or bool(current_move.get("is_super", false)))
+	arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, is_anchored(), is_all_free_air, clampf(guard_hp / 100.0, 0.0, 1.0), str(data.get("style", "")), is_heavy_or_sup)
 
 	var bob_y: float = _cached_bob_y
 	var mantle_pos := Vector2(0.0, -58.0 * s + bob_y)
+
+	# Transient elemental hit reaction overlay on struck defender
+	if elem_react_timer > 0.0:
+		var er_t: float = clampf(elem_react_timer / maxf(elem_react_dur, 0.01), 0.0, 1.0)
+		match elem_react_kind:
+			"fire":
+				for fi in range(3):
+					var f_ang: float = anim_time * 12.0 + float(fi) * 2.1
+					var f_pos: Vector2 = mantle_pos + Vector2(sin(f_ang) * 24.0 * s, (12.0 - fmod(anim_time * 4.5 + float(fi) * 0.3, 1.0) * 52.0) * s)
+					canvas.draw_circle(f_pos, 7.5 * s * er_t, Color(0.98, 0.45, 0.09, er_t * 0.78))
+					canvas.draw_circle(f_pos, 3.6 * s * er_t, Color(1.0, 0.90, 0.32, er_t * 0.92))
+			"blue_ring":
+				for bi in range(2):
+					var zp0: Vector2 = mantle_pos + Vector2(-28.0 + float(bi) * 22.0, -18.0 + float(bi) * 16.0) * s
+					var zp1: Vector2 = zp0 + Vector2(18.0, -12.0 + sin(anim_time * 44.0 + float(bi)) * 10.0) * s
+					var zp2: Vector2 = zp1 + Vector2(14.0, 14.0) * s
+					canvas.draw_line(zp0, zp1, Color(0.22, 0.88, 1.0, er_t * 0.92), 2.8 * s, aa)
+					canvas.draw_line(zp1, zp2, Color(1.0, 0.88, 0.24, er_t * 0.92), 2.4 * s, aa)
+			"water":
+				canvas.draw_arc(mantle_pos, (38.0 + (1.0 - er_t) * 22.0) * s, -PI * 0.85, -PI * 0.15, 10, Color(0.73, 0.92, 1.0, er_t * 0.85), 3.4 * s, aa)
+				for wi in range(3):
+					var wp: Vector2 = mantle_pos + Vector2((-22.0 + float(wi) * 22.0) * s, (-24.0 + (1.0 - er_t) * 32.0) * s)
+					canvas.draw_circle(wp, 4.2 * s * er_t, Color(0.22, 0.78, 0.98, er_t * 0.80))
+			"earth":
+				canvas.draw_arc(mantle_pos, 40.0 * s, 0.0, TAU, 10, Color(0.96, 0.62, 0.06, er_t * 0.72), 3.2 * s, aa)
+				for ei in range(3):
+					var ep: Vector2 = mantle_pos + Vector2(cos(float(ei) * 2.1 + 0.5) * 34.0, sin(float(ei) * 2.1 + 0.5) * 26.0) * s
+					canvas.draw_circle(ep, 4.5 * s * er_t, Color(0.84, 0.66, 0.36, er_t * 0.82))
+			"air":
+				for ai_i in range(2):
+					var ang_a: float = anim_time * 10.0 + float(ai_i) * PI
+					canvas.draw_arc(mantle_pos, 42.0 * s, ang_a, ang_a + PI * 0.65, 10, Color(0.65, 0.96, 0.82, er_t * 0.85), 2.8 * s, aa)
+			"heavy":
+				canvas.draw_arc(mantle_pos, (34.0 + (1.0 - er_t) * 18.0) * s, 0.0, TAU, 12, Color(1.0, 0.82, 0.24, er_t * 0.80), 3.2 * s, aa)
+			_:
+				for vi in range(3):
+					var vp_e: Vector2 = mantle_pos + Vector2(cos(anim_time * 9.0 + float(vi) * 2.1) * 30.0, sin(anim_time * 9.0 + float(vi) * 2.1) * 20.0) * s
+					canvas.draw_circle(vp_e, 5.2 * s * er_t, Color(0.66, 0.33, 0.97, er_t * 0.78))
 
 	# Venom Stacks / Venom Bubbles / Ink / Giant Bubble Trap overlays (Super Armor is rendered seamlessly in shader!)
 	if venom_timer > 0.0:
@@ -3989,20 +4149,20 @@ func _draw_mantle(canvas: CanvasItem, colors: Dictionary, style: String, s: floa
 		var w_base: Vector2 = dome_off + Vector2(0.0, -ry * 0.78)
 		var wave_sway: float = sin(anim_time * 5.5) * 3.5 * s
 		var outer_wave := PackedVector2Array([
-			w_base + Vector2(-24.0 * s, 8.0 * s),
-			w_base + Vector2(-20.0 * s, -12.0 * s),
-			w_base + Vector2(-4.0 * s, -22.0 * s + wave_sway),
+			w_base + Vector2(-24.0 * f * s, 8.0 * s),
+			w_base + Vector2(-20.0 * f * s, -12.0 * s),
+			w_base + Vector2(-4.0 * f * s, -22.0 * s + wave_sway),
 			w_base + Vector2(18.0 * f * s, -24.0 * s + wave_sway),
 			w_base + Vector2(28.0 * f * s, -12.0 * s + wave_sway),
 			w_base + Vector2(22.0 * f * s, -4.0 * s),
 			w_base + Vector2(14.0 * f * s, -11.0 * s),
-			w_base + Vector2(-2.0 * s, -8.0 * s),
-			w_base + Vector2(-10.0 * s, 8.0 * s),
+			w_base + Vector2(-2.0 * f * s, -8.0 * s),
+			w_base + Vector2(-10.0 * f * s, 8.0 * s),
 		])
 		canvas.draw_colored_polygon(_expand_poly(outer_wave, w_base + Vector2(0.0, -10.0 * s), 1.4 * s), inner_line_col)
 		canvas.draw_colored_polygon(outer_wave, Color(0.14, 0.64, 0.96, 0.94 * alpha_mult))
 		canvas.draw_polyline(PackedVector2Array([
-			w_base + Vector2(-16.0 * s, -8.0 * s),
+			w_base + Vector2(-16.0 * f * s, -8.0 * s),
 			w_base + Vector2(0.0, -19.0 * s + wave_sway),
 			w_base + Vector2(19.0 * f * s, -21.0 * s + wave_sway),
 			w_base + Vector2(27.0 * f * s, -11.0 * s + wave_sway),

@@ -250,6 +250,40 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			crescents.append({"pos": pos, "r": 42.0, "ang": randf() * TAU, "spin": 6.5, "col": Color("#bae6fd"), "life": 0.22, "age": 0.0})
 			rings.append({"pos": pos, "r": 12.0, "max_r": 88.0, "col": Color("#38bdf8"), "life": 0.25, "age": 0.0, "w": 5.0})
 			rings.append({"pos": pos, "r": 8.0, "max_r": 58.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 3.0})
+		"hit_electric":
+			_spawn_streaks(pos, Color("#38bdf8"), 12, 460.0)
+			_spawn_streaks(pos, Color("#fde047"), 7, 360.0)
+			starbursts.append({"pos": pos, "r": 54.0, "col": Color("#38bdf8"), "life": 0.17, "age": 0.0, "rot": randf() * TAU, "pts": 8})
+			rings.append({"pos": pos, "r": 10.0, "max_r": 86.0, "col": Color("#fde047"), "life": 0.20, "age": 0.0, "w": 4.8})
+			rings.append({"pos": pos, "r": 8.0, "max_r": 54.0, "col": Color.WHITE, "life": 0.15, "age": 0.0, "w": 3.0})
+		"hit_ink":
+			for ik_i in range(10):
+				var ia: float = randf() * TAU
+				particles.append({
+					"pos": pos + Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0)),
+					"vel": Vector2(cos(ia), sin(ia)) * randf_range(95.0, 260.0),
+					"r": randf_range(7.0, 15.0),
+					"col": Color("#1b1336") if ik_i % 2 == 0 else col,
+					"life": randf_range(0.28, 0.48),
+					"age": 0.0,
+					"mode": "ink",
+				})
+			rings.append({"pos": pos, "r": 12.0, "max_r": 82.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.0})
+		"hit_void":
+			for vd_i in range(8):
+				var va: float = randf() * TAU
+				particles.append({
+					"pos": pos + Vector2(randf_range(-12.0, 12.0), randf_range(-12.0, 12.0)),
+					"vel": Vector2(cos(va), sin(va)) * randf_range(130.0, 340.0),
+					"r": randf_range(6.0, 12.0),
+					"col": Color("#a855f7") if vd_i % 2 == 0 else Color("#f43f5e"),
+					"life": randf_range(0.28, 0.46),
+					"age": 0.0,
+					"mode": "shard",
+					"rot": randf() * TAU,
+				})
+			starbursts.append({"pos": pos, "r": 58.0, "col": Color("#c084fc"), "life": 0.19, "age": 0.0, "rot": randf() * TAU, "pts": 9})
+			rings.append({"pos": pos, "r": 14.0, "max_r": 96.0, "col": Color("#ffd166"), "life": 0.25, "age": 0.0, "w": 6.0})
 		"gold_coins":
 			for i in range(12):
 				var a: float = randf_range(-PI * 0.92, -PI * 0.08)
@@ -404,9 +438,21 @@ func _draw() -> void:
 			var tcol: Color = transition_tunnel.get("col", Color("#38bdf8"))
 			for k in range(10):
 				var py: float = 95.0 + float(k) * 58.0
-				var px_t: float = fmod(tprog * 2200.0 * (-tdir) + float(k) * 310.0 + 4800.0, 1680.0) - 200.0
-				draw_line(Vector2(px_t - 95.0, py), Vector2(px_t + 95.0, py), Color(1.0, 1.0, 1.0, 0.52 * tfade), 3.8, aa)
-				draw_circle(Vector2(px_t, py), 6.0, Color(tcol.r, tcol.g, tcol.b, 0.55 * tfade))
+				var px_t: float = fmod(tprog * 2450.0 * (-tdir) + float(k) * 310.0 + 4800.0, 1680.0) - 200.0
+				draw_line(Vector2(px_t - 105.0, py), Vector2(px_t + 105.0, py), Color(1.0, 1.0, 1.0, 0.56 * tfade), 4.0, aa)
+				draw_arc(Vector2(px_t, py), 24.0 + float(k % 3) * 10.0, -0.7 if tdir > 0.0 else PI - 0.7, 0.7 if tdir > 0.0 else PI + 0.7, 8, Color(tcol.r, tcol.g, tcol.b, 0.48 * tfade), 3.0, aa)
+				if GameState.tex_bubble != null:
+					var br_f: float = 8.0 + float(k % 3) * 3.5
+					draw_texture_rect(GameState.tex_bubble, Rect2(px_t - br_f, py - br_f, br_f * 2.0, br_f * 2.0), false, Color(0.92, 0.99, 1.0, 0.85 * tfade))
+				else:
+					draw_circle(Vector2(px_t, py), 7.0, Color(tcol.r, tcol.g, tcol.b, 0.60 * tfade))
+			# Top and bottom radial speed-lines framing the rush
+			for e_i in range(6):
+				var ey_top: float = 18.0 + float(e_i) * 14.0
+				var ey_bot: float = 702.0 - float(e_i) * 14.0
+				var ex_top: float = fmod(tprog * 2800.0 * (-tdir) + float(e_i) * 260.0 + 4800.0, 1760.0) - 240.0
+				draw_line(Vector2(ex_top - 140.0, ey_top), Vector2(ex_top + 140.0, ey_top), Color(1.0, 1.0, 1.0, 0.40 * tfade), 3.2, aa)
+				draw_line(Vector2(ex_top - 140.0, ey_bot), Vector2(ex_top + 140.0, ey_bot), Color(tcol.r, tcol.g, tcol.b, 0.45 * tfade), 3.2, aa)
 
 	# 1. Spiky Anime Impact Starbursts!
 	for sb in starbursts:
