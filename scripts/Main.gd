@@ -16,12 +16,15 @@ func _swap_screen(next_screen: Node) -> void:
 
 
 func _show_main_menu() -> void:
+	GameState.replay_playback_active = false
 	var menu := MainMenu.new()
 	menu.start_character_select.connect(_show_char_select)
+	menu.start_replay.connect(_show_replay)
 	_swap_screen(menu)
 
 
 func _show_char_select() -> void:
+	GameState.replay_playback_active = false
 	var cs := CharacterSelect.new()
 	cs.back_to_menu.connect(_show_main_menu)
 	cs.start_battle.connect(func():
@@ -48,3 +51,12 @@ func _show_battle() -> void:
 	arena.request_main_menu.connect(_show_main_menu)
 	arena.request_arcade_map.connect(_show_arcade_map)
 	_swap_screen(arena)
+
+
+func _show_replay() -> void:
+	var rep: Dictionary = ReplaySystem.load_replay()
+	if rep.is_empty():
+		return
+	GameState.pending_replay_data = rep
+	GameState.replay_playback_active = true
+	_show_battle()

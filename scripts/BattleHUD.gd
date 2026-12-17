@@ -13,6 +13,7 @@ signal cycle_dummy_requested
 signal reset_pos_requested
 signal next_stage_requested
 signal cycle_trial_requested
+signal watch_replay_requested
 
 var p1: Fighter
 var p2: Fighter
@@ -77,8 +78,10 @@ var pause_chars_btn: Button
 var pause_menu_btn: Button
 var match_rematch_btn: Button
 var match_next_btn: Button
+var match_replay_btn: Button
 var match_chars_btn: Button
 var match_menu_btn: Button
+var is_replay_mode: bool = false
 var confirm_overlay: ColorRect
 var _confirm_panel: PanelContainer = null
 var _confirm_stay_btn: Button
@@ -316,7 +319,12 @@ func _apply_pause_mode_buttons() -> void:
 		return
 	var mode: int = GameState.game_mode
 	pause_resume_btn.visible = true
-	if mode == GameState.GameMode.ARCADE:
+	if is_replay_mode:
+		pause_rematch_btn.visible = false
+		pause_chars_btn.visible = false
+		pause_menu_btn.visible = true
+		pause_menu_btn.text = GameState.t("replay_exit")
+	elif mode == GameState.GameMode.ARCADE:
 		pause_rematch_btn.visible = false
 		pause_chars_btn.visible = false
 		pause_menu_btn.visible = true
@@ -358,7 +366,8 @@ func show_match_over(
 	allow_rematch: bool = true,
 	allow_char_select: bool = true,
 	allow_main_menu: bool = true,
-	confirm_exit_arcade: bool = false
+	confirm_exit_arcade: bool = false,
+	allow_replay: bool = false
 ) -> void:
 	GameState.apply_font(match_winner_label, 34, true)
 	GameState.apply_font(match_extra_label, 21, true)
@@ -374,10 +383,13 @@ func show_match_over(
 	match_rematch_btn.text = rematch_btn_text if rematch_btn_text != "" else GameState.t("rematch")
 	match_next_btn.visible = show_next_stage
 	match_rematch_btn.visible = (not show_next_stage) and allow_rematch
+	if match_replay_btn != null:
+		match_replay_btn.visible = allow_replay
+		match_replay_btn.text = GameState.t("watch_replay")
 	match_chars_btn.visible = allow_char_select
 	match_menu_btn.visible = allow_main_menu
 	_match_confirm_exit = confirm_exit_arcade
-	match_menu_btn.text = GameState.t("quit_arcade_btn") if confirm_exit_arcade else GameState.t("main_menu")
+	match_menu_btn.text = GameState.t("replay_exit") if is_replay_mode else (GameState.t("quit_arcade_btn") if confirm_exit_arcade else GameState.t("main_menu"))
 	if confirm_overlay != null:
 		confirm_overlay.visible = false
 	match_over_overlay.visible = true
@@ -388,6 +400,8 @@ func show_match_over(
 		match_next_btn.grab_focus()
 	elif match_rematch_btn != null and match_rematch_btn.visible:
 		match_rematch_btn.grab_focus()
+	elif match_replay_btn != null and match_replay_btn.visible:
+		match_replay_btn.grab_focus()
 	elif match_chars_btn != null and match_chars_btn.visible:
 		match_chars_btn.grab_focus()
 	_suppress_focus_sfx = false
@@ -575,7 +589,7 @@ func _build_pause_overlay() -> void:
 
 	pause_menu_btn = _make_action_btn(GameState.t("main_menu"), Color("#475569"), false)
 	pause_menu_btn.pressed.connect(func():
-		if GameState.game_mode == GameState.GameMode.ARCADE:
+		if GameState.game_mode == GameState.GameMode.ARCADE and not is_replay_mode:
 			_open_quit_confirm(func(): main_menu_requested.emit())
 		else:
 			main_menu_requested.emit()
@@ -661,6 +675,11 @@ func _build_match_over_overlay() -> void:
 	match_rematch_btn = _make_action_btn(GameState.t("rematch"), Color("#059669"), true)
 	match_rematch_btn.pressed.connect(func(): rematch_requested.emit())
 	btn_row.add_child(match_rematch_btn)
+
+	match_replay_btn = _make_action_btn(GameState.t("watch_replay"), Color("#7c3aed"), false)
+	match_replay_btn.pressed.connect(func(): watch_replay_requested.emit())
+	match_replay_btn.visible = false
+	btn_row.add_child(match_replay_btn)
 
 	match_chars_btn = _make_action_btn(GameState.t("char_select"), Color("#0284c7"), false)
 	match_chars_btn.pressed.connect(func(): char_select_requested.emit())
@@ -871,7 +890,13 @@ class _HudDrawCanvas extends Control:
 		var t_str: String = "∞" if GameState.game_mode == GameState.GameMode.TRAINING else ("%02d" % t_int)
 		GameState.draw_ui_text(self, f_bold, Vector2(580.0, 61.0), t_str, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 40, t_col, TextServer.DIRECTION_LTR)
 
-		if GameState.game_mode == GameState.GameMode.ARCADE:
+		if hud.is_replay_mode:
+			var pill := Rect2(572.0, 82.0, 136.0, 24.0)
+			GameState.draw_ocean_card(self, pill, Color(0.04, 0.06, 0.14, 0.88), Color("#ef4444"), 10, 2, 4)
+			var pulse_dot: float = 0.5 + 0.5 * sin(hud_t * 6.5)
+			draw_circle(Vector2(588.0, 94.0), 5.0, Color(0.95, 0.22, 0.28, 0.45 + 0.55 * pulse_dot))
+			GameState.draw_ui_text(self, f_bold, Vector2(596.0, 98.5), GameState.t("replay_badge"), HORIZONTAL_ALIGNMENT_CENTER, 102.0, 12, Color("#fecaca"))
+		elif GameState.game_mode == GameState.GameMode.ARCADE:
 			var arc_txt: String = GameState.t("boss_intro") if GameState.arcade_stage >= ArcadeData.TOTAL_STAGES - 1 else ("%s %d/%d" % [GameState.t("arcade_banner"), GameState.arcade_stage + 1, ArcadeData.TOTAL_STAGES])
 			GameState.draw_ui_text(self, f_bold, Vector2(540.0, 96.0), arc_txt, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 13, Color("#ffd166"))
 

@@ -1,0 +1,1150 @@
+class_name FighterRenderer
+extends RefCounted
+
+## Handles fighter render layers, unified/web shader parameters, posture calculation, procedural mantle/eye drawing, and status overlays.
+
+const MANTLE_SHADER_PATH: String = "res://shaders/mantle_tint.gdshader"
+
+const MANTLE_LAYOUT: Dictionary = {
+	"spark":  {"scale": 0.40, "offset": Vector2(-2.0, -8.0)},
+	"mirage": {"scale": 0.45, "offset": Vector2(-5.0, -14.0)},
+	"cloud":  {"scale": 0.47, "offset": Vector2(-2.0, -13.0)},
+	"zephyr": {"scale": 0.46, "offset": Vector2(-4.0, -14.0)},
+	"terra":  {"scale": 0.46, "offset": Vector2(-2.0, -16.0)},
+	"blaze":  {"scale": 0.45, "offset": Vector2(-5.0, -15.0)},
+	"aqua":   {"scale": 0.45, "offset": Vector2(-4.0, -15.0)},
+	"titan":  {"scale": 0.46, "offset": Vector2(-4.0, -16.0)},
+	"kraken": {"scale": 0.49, "offset": Vector2(-4.0, -22.0)},
+}
+
+const PALETTE1_SHADER_PARAMS: Dictionary = {
+	"spark":  {"hue": -0.14, "sat": 1.15, "val": 1.15, "tint": Color("#22d3ee"), "mix": 0.25},
+	"mirage": {"hue":  0.35, "sat": 0.72, "val": 0.78, "tint": Color("#c084fc"), "mix": 0.32},
+	"cloud":  {"hue":  0.22, "sat": 1.25, "val": 0.96, "tint": Color("#fb7185"), "mix": 0.24},
+	"zephyr": {"hue": -0.14, "sat": 1.35, "val": 0.95, "tint": Color("#34d399"), "mix": 0.28},
+	"terra":  {"hue": -0.18, "sat": 0.45, "val": 0.78, "tint": Color("#f472b6"), "mix": 0.34},
+	"blaze":  {"hue":  0.56, "sat": 1.12, "val": 1.04, "tint": Color("#38bdf8"), "mix": 0.22},
+	"aqua":   {"hue": -0.07, "sat": 1.08, "val": 0.98, "tint": Color("#2dd4bf"), "mix": 0.22},
+}
+
+static var _mantle_unit_cache: Dictionary = {}
+static var _mantle_tex_cache: Dictionary = {}
+static var _unit_ellipse_poly: PackedVector2Array = PackedVector2Array()
+
+var _work_mantle_poly: PackedVector2Array = PackedVector2Array()
+var _work_ellipse_poly: PackedVector2Array = PackedVector2Array()
+
+
+func ensure_render_layers(f: Fighter) -> void:
+	if f._body_group != null:
+		return
+	f._use_web_fast_render = OS.has_feature("web")
+	if f._use_web_fast_render:
+		# Direct Node2D drawing on single-threaded WebGL skips expensive CanvasGroup FBO copies & 12-tap screen shader.
+		f._body_group = Node2D.new()
+		f._body_group.name = "BodyGroup"
+		f._body_group.z_index = 0
+		f._body_mat = null
+	else:
+		var cg := CanvasGroup.new()
+		cg.name = "BodyGroup"
+		cg.fit_margin = 48.0
+		cg.clear_margin = 48.0
+		cg.use_mipmaps = false
+		cg.z_index = 0
+		f._body_mat = ShaderMaterial.new()
+		var sh: Shader = load(Fighter.UNIFIED_SHADER_PATH) as Shader
+		if sh != null:
+			f._body_mat.shader = sh
+		cg.material = f._body_mat
+		f._body_group = cg
+	f.add_child(f._body_group)
+
+	var body_c := Fighter._FighterBodyCanvas.new()
+	body_c.name = "BodyCanvas"
+	body_c.owner_fighter = f
+	body_c.z_index = 0
+	f._body_group.add_child(body_c)
+	f._body_canvas = body_c
+
+	var m_spr := Sprite2D.new()
+	m_spr.name = "MantleSprite"
+	m_spr.z_index = 1
+	m_spr.centered = true
+	m_spr.visible = false
+	var m_mat := ShaderMaterial.new()
+	var m_sh: Shader = load(MANTLE_SHADER_PATH) as Shader
+	if m_sh != null:
+		m_mat.shader = m_sh
+	m_spr.material = m_mat
+	f._body_group.add_child(m_spr)
+	f._mantle_sprite = m_spr
+	f._mantle_mat = m_mat
+
+	var front_c := Fighter._FighterFrontArmsCanvas.new()
+	front_c.name = "FrontArmsCanvas"
+	front_c.owner_fighter = f
+	front_c.z_index = 2
+	f._body_group.add_child(front_c)
+	f._front_arms_canvas = front_c
+
+	var over_c := Fighter._FighterOverlayCanvas.new()
+	over_c.name = "OverlayCanvas"
+	over_c.owner_fighter = f
+	over_c.z_index = 1
+	f.add_child(over_c)
+	f._overlay_canvas = over_c
+
+
+func configure_mantle_sprite(f: Fighter) -> void:
+	ensure_render_layers(f)
+	var codename: String = str(f.data.get("codename", ""))
+	var tex_path: String = "res://assets/fighters/mantle_%s.png" % codename
+	var tex: Texture2D = null
+	if _mantle_tex_cache.has(tex_path):
+		tex = _mantle_tex_cache[tex_path]
+	elif ResourceLoader.exists(tex_path):
+		tex = load(tex_path) as Texture2D
+		if tex != null:
+			_mantle_tex_cache[tex_path] = tex
+
+	f._has_painted_mantle = (tex != null)
+	if f._mantle_sprite == null:
+		return
+	f._mantle_sprite.texture = tex
+	f._mantle_sprite.visible = f._has_painted_mantle
+	if f._mantle_mat != null:
+		var pal_mode: int = clampi(f.fighter_palette, 0, 2)
+		f._mantle_mat.set_shader_parameter("palette_mode", pal_mode)
+		if pal_mode == 1 and PALETTE1_SHADER_PARAMS.has(codename):
+			var sp: Dictionary = PALETTE1_SHADER_PARAMS[codename]
+			f._mantle_mat.set_shader_parameter("hue_shift", float(sp["hue"]))
+			f._mantle_mat.set_shader_parameter("sat_mult", float(sp["sat"]))
+			f._mantle_mat.set_shader_parameter("val_mult", float(sp["val"]))
+			f._mantle_mat.set_shader_parameter("alt_tint_color", sp["tint"])
+			f._mantle_mat.set_shader_parameter("alt_tint_mix", float(sp["mix"]))
+		else:
+			f._mantle_mat.set_shader_parameter("hue_shift", 0.0)
+			f._mantle_mat.set_shader_parameter("sat_mult", 1.0)
+			f._mantle_mat.set_shader_parameter("val_mult", 1.0)
+			f._mantle_mat.set_shader_parameter("alt_tint_mix", 0.0)
+	update_body_shader_uniforms(f)
+	queue_all_redraws(f)
+
+
+func queue_all_redraws(f: Fighter) -> void:
+	f.queue_redraw()
+	if f._body_canvas != null:
+		f._body_canvas.queue_redraw()
+	if f._front_arms_canvas != null:
+		f._front_arms_canvas.queue_redraw()
+	if f._overlay_canvas != null:
+		f._overlay_canvas.queue_redraw()
+
+
+static func get_stage_rim_color(stage_id: int) -> Color:
+	match stage_id:
+		GameState.StageId.SUNKEN_TEMPLE:
+			return Color(0.42, 0.94, 0.78, 1.0)
+		GameState.StageId.ABYSSAL_TRENCH:
+			return Color(0.45, 0.74, 1.0, 1.0)
+		GameState.StageId.KRAKEN_THRONE:
+			return Color(0.76, 0.48, 1.0, 1.0)
+	return Color(0.55, 0.96, 1.0, 1.0)
+
+
+func update_body_shader_uniforms(f: Fighter) -> void:
+	if f.data.is_empty():
+		return
+	var s: float = float(f.data.get("body_scale", 1.0))
+	var flash_amt: float = clampf(f.flash_timer / 0.14, 0.0, 1.0) * 0.78 if f.flash_timer > 0.0 else 0.0
+	var rage_amt: float = (0.65 + 0.35 * sin(f.anim_time * 12.0)) if (f.rage_active and f.state != Fighter.State.KO) else 0.0
+	var has_armor: bool = (f.round_armor_hits > 0 and f.state != Fighter.State.KO) or (f.super_armor_hits > 0 and f.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE, Fighter.State.JET_DASH])
+	var armor_amt: float = (0.78 + 0.22 * sin(f.anim_time * 18.0)) if has_armor else 0.0
+
+	if f._mantle_sprite != null and f._has_painted_mantle:
+		f._mantle_sprite.visible = true
+		var codename: String = str(f.data.get("codename", ""))
+		var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "offset": Vector2(-4.0, -17.0)})
+		var l_scale: float = float(lay["scale"])
+		var l_off: Vector2 = lay["offset"]
+		var dir_f: float = 1.0 if f.facing >= 0 else -1.0
+		var mantle_pos := Vector2(l_off.x * dir_f * s, (-58.0 + l_off.y) * s + f._cached_bob_y)
+		f._mantle_sprite.position = mantle_pos
+		f._mantle_sprite.rotation = f._cached_tilt
+		f._mantle_sprite.scale = Vector2(l_scale * s * f.squash.x, l_scale * s * f.squash.y)
+		f._mantle_sprite.flip_h = (f.facing < 0)
+		if f._mantle_mat != null:
+			if f._use_web_fast_render:
+				f._mantle_mat.set_shader_parameter("flash_color", f.flash_color)
+				f._mantle_mat.set_shader_parameter("flash_amount", flash_amt)
+				f._mantle_mat.set_shader_parameter("armor_amount", armor_amt)
+				f._mantle_mat.set_shader_parameter("rage_amount", rage_amt)
+				f._mantle_mat.set_shader_parameter("body_alpha", f.camo_alpha)
+			else:
+				f._mantle_mat.set_shader_parameter("flash_amount", 0.0)
+				f._mantle_mat.set_shader_parameter("armor_amount", 0.0)
+				f._mantle_mat.set_shader_parameter("rage_amount", 0.0)
+				f._mantle_mat.set_shader_parameter("body_alpha", 1.0)
+	elif f._mantle_sprite != null:
+		f._mantle_sprite.visible = false
+
+	if f._use_web_fast_render:
+		if f._body_group != null:
+			var mod_c := Color(1.0, 1.0, 1.0, f.camo_alpha)
+			if armor_amt > 0.01:
+				mod_c = mod_c.lerp(Color(1.0, 0.88, 0.36, f.camo_alpha), armor_amt * 0.45)
+			elif rage_amt > 0.01:
+				mod_c = mod_c.lerp(Color(1.0, 0.58, 0.42, f.camo_alpha), rage_amt * 0.35)
+			if flash_amt > 0.01:
+				var fc := Color(f.flash_color.r, f.flash_color.g, f.flash_color.b, f.camo_alpha)
+				mod_c = mod_c.lerp(fc, clampf(flash_amt * 0.85, 0.0, 0.85))
+			if f._has_painted_mantle:
+				# On Web, mantle shader applies flash/armor/rage/alpha directly; modulate arm canvases only to prevent double tinting.
+				f._body_group.modulate = Color.WHITE
+				if f._body_canvas != null:
+					f._body_canvas.modulate = mod_c
+				if f._front_arms_canvas != null:
+					f._front_arms_canvas.modulate = mod_c
+			else:
+				f._body_group.modulate = mod_c
+				if f._body_canvas != null:
+					f._body_canvas.modulate = Color.WHITE
+				if f._front_arms_canvas != null:
+					f._front_arms_canvas.modulate = Color.WHITE
+		return
+	if f._body_mat == null:
+		return
+	var colors: Dictionary = f.data["colors"]
+	var sh_col: Color = colors["shadow"]
+	var acc_col: Color = colors["accent"]
+	var outline_col: Color = sh_col.darkened(0.56)
+	var rim_col: Color = get_stage_rim_color(f.active_stage_id).lerp(acc_col.lightened(0.35), 0.28)
+	f._body_mat.set_shader_parameter("outline_color", outline_col)
+	f._body_mat.set_shader_parameter("outline_px", 2.8 * clampf(s, 0.92, 1.25))
+	f._body_mat.set_shader_parameter("rim_color", rim_col)
+	f._body_mat.set_shader_parameter("rim_strength", 0.42)
+	f._body_mat.set_shader_parameter("flash_color", f.flash_color)
+	f._body_mat.set_shader_parameter("flash_amount", flash_amt)
+	f._body_mat.set_shader_parameter("rage_amount", rage_amt)
+	f._body_mat.set_shader_parameter("armor_amount", armor_amt)
+	f._body_mat.set_shader_parameter("body_alpha", f.camo_alpha)
+
+
+func get_body_posture(f: Fighter) -> Dictionary:
+	var st: String = str(f.data.get("style", ""))
+	var dir_f: float = float(f.facing)
+	var hover_off_y: float = 0.0
+	if f.state != Fighter.State.KO and float(f.data.get("hover_height", 0.0)) > 0.0:
+		var hover_freq: float = 4.6 if st == "air" else 3.8
+		hover_off_y = -float(f.data.get("hover_height", 0.0)) + sin(f.anim_time * hover_freq) * 5.5
+
+	var bob_y: float = hover_off_y
+	var base_tilt: float = 0.0
+	if f.grounded and f.state == Fighter.State.IDLE:
+		match st:
+			"fire":
+				bob_y += -absf(sin(f.anim_time * 7.6)) * 6.8
+				base_tilt = dir_f * 0.075
+			"air":
+				bob_y += sin(f.anim_time * 4.8) * 4.0
+				base_tilt = dir_f * 0.04 + sin(f.anim_time * 2.4) * 0.035
+			"earth":
+				bob_y += sin(f.anim_time * 2.5) * 2.0
+			"water":
+				bob_y += sin(f.anim_time * 3.8) * 3.8
+				base_tilt = sin(f.anim_time * 3.8) * 0.05
+			"blue_ringed":
+				bob_y += sin(f.anim_time * 6.0) * 2.2
+				base_tilt = dir_f * 0.11
+			"titan":
+				bob_y += sin(f.anim_time * 3.0) * 2.6
+				base_tilt = dir_f * 0.03
+			"mimic":
+				bob_y += sin(f.anim_time * 3.2) * 1.8
+				base_tilt = -dir_f * 0.03
+			_:
+				bob_y += sin(f.anim_time * 4.2) * 3.0
+	elif f.state == Fighter.State.WALK:
+		if st == "fire":
+			bob_y += -absf(sin(f.anim_time * 12.0)) * 5.0
+			base_tilt = dir_f * 0.10
+		elif st == "blue_ringed":
+			base_tilt = clampf(f.velocity.x * 0.00055, -0.26, 0.26)
+		elif st == "air":
+			base_tilt = clampf(f.velocity.x * 0.00080, -0.30, 0.30)
+		elif st == "water":
+			bob_y += sin(f.anim_time * 6.0) * 3.2
+			base_tilt = clampf(f.velocity.x * 0.00050, -0.22, 0.22)
+
+	if f.state == Fighter.State.CROUCH_ANCHOR:
+		bob_y = 14.0 + hover_off_y * 0.4
+		base_tilt = 0.0
+	elif f.state == Fighter.State.ATTACK_STARTUP:
+		base_tilt = -dir_f * 0.12
+	elif f.state == Fighter.State.ATTACK_ACTIVE:
+		base_tilt = dir_f * 0.14
+	elif f.state == Fighter.State.KNOCKDOWN or f.state == Fighter.State.KO:
+		bob_y = 26.0
+
+	var vel_tilt: float = clampf(f.velocity.x * (0.00075 if st == "air" else 0.00045), -0.26, 0.26)
+	var tilt: float = base_tilt + vel_tilt * 0.65
+	if f.state == Fighter.State.WALL_CLING:
+		tilt = float(f.wall_cling_side) * 0.18
+	elif f.state == Fighter.State.HITSTUN:
+		tilt = -dir_f * 0.28
+	elif f.state == Fighter.State.KO or f.state == Fighter.State.KNOCKDOWN:
+		tilt = -dir_f * 0.72
+	return {"bob_y": bob_y, "tilt": tilt}
+
+
+func draw_base_aura(f: Fighter) -> void:
+	if f.data.is_empty():
+		return
+	var aa: bool = not f._use_web_fast_render
+	var colors: Dictionary = f.data["colors"]
+	var s: float = float(f.data["body_scale"])
+
+	# Spark's fading cyan-gold motion afterimages (behind body)
+	for af in f.afterimages:
+		var a: float = (1.0 - float(af["age"]) / 0.20) * 0.42
+		var rel: Vector2 = Vector2(af["pos"]) - f.position
+		var acc_c: Color = colors["accent"]
+		f.draw_circle(rel + Vector2(0.0, -54.0 * s), 28.0 * s, Color(acc_c.r, acc_c.g, acc_c.b, a))
+		f.draw_circle(rel + Vector2(0.0, -34.0 * s), 20.0 * s, Color(colors["body"].r, colors["body"].g, colors["body"].b, a * 0.7))
+
+	# Soft underwater seafloor shadow
+	var h_above: float = maxf(0.0, Fighter.FLOOR_Y - f.position.y)
+	var sh_scale: float = clampf(1.0 - h_above / 450.0, 0.35, 1.0)
+	f.draw_set_transform(Vector2(0.0, h_above), 0.0, Vector2(sh_scale * s, sh_scale * 0.28 * s))
+	f.draw_circle(Vector2.ZERO, 62.0, Color(0.0, 0.04, 0.10, 0.42 * sh_scale))
+	f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	var mantle_pos := Vector2(0.0, -58.0 * s + f._cached_bob_y)
+
+	# Abyssal Rage / Gatekeeper Void / Phase 2 Boss Aura
+	if f.is_sub_boss and f.state != Fighter.State.KO:
+		var sb_p: float = 0.65 + 0.35 * sin(f.anim_time * 8.0)
+		f.draw_circle(mantle_pos, 50.0 * s, Color(0.55, 0.22, 0.92, 0.16 * sb_p))
+		f.draw_arc(mantle_pos, (46.0 + sin(f.anim_time * 6.0) * 4.0) * s, 0.0, TAU, 22, Color(0.75, 0.38, 1.0, 0.38 * sb_p), 3.0, aa)
+	if f.is_boss and f.boss_phase >= 2 and f.state != Fighter.State.KO:
+		var bp: float = 0.68 + 0.32 * sin(f.anim_time * 13.0)
+		f.draw_circle(mantle_pos, (64.0 + sin(f.anim_time * 10.0) * 5.0) * s, Color(0.88, 0.16, 0.42, 0.20 * bp))
+		f.draw_arc(mantle_pos, 58.0 * s, f.anim_time * 2.2, f.anim_time * 2.2 + PI * 1.4, 24, Color(1.0, 0.78, 0.22, 0.46 * bp), 3.8, aa)
+	if f.rage_active and f.state != Fighter.State.KO:
+		var r_pulse: float = 0.55 + 0.35 * sin(f.anim_time * 14.0)
+		f.draw_circle(mantle_pos, (56.0 + sin(f.anim_time * 16.0) * 4.0) * s, Color(0.96, 0.22, 0.34, 0.16 * r_pulse))
+		f.draw_circle(mantle_pos, (46.0 + sin(f.anim_time * 12.0) * 3.0) * s, Color(1.0, 0.48, 0.22, 0.14 * r_pulse))
+
+	# Super Ready flickering anime battle aura behind fighter when Ink == 100%!
+	if f.ink >= Fighter.INK_MAX and f.state != Fighter.State.KO:
+		var acc: Color = colors["accent"]
+		for k in range(3):
+			var phase_a: float = fmod(f.anim_time * 3.2 + float(k) * 0.33, 1.0)
+			var aura_r: float = (44.0 + phase_a * 32.0) * s
+			var aura_a: float = (1.0 - phase_a) * 0.42
+			f.draw_arc(mantle_pos, aura_r, 0.0, TAU, 24, Color(acc.r, acc.g, acc.b, aura_a), 4.5, aa)
+		var pulse_gold: float = 0.3 + 0.25 * sin(f.anim_time * 12.0)
+		f.draw_circle(mantle_pos, 48.0 * s, Color(1.0, 0.85, 0.25, pulse_gold * 0.28))
+
+	# Wall-Break Momentum golden-cyan slipstream aura
+	if f.momentum_timer > 0.0 and f.state != Fighter.State.KO:
+		var m_p: float = 0.65 + 0.35 * sin(f.anim_time * 15.0)
+		var m_seg: int = 16 if f._use_web_fast_render else 22
+		f.draw_arc(mantle_pos, (50.0 + sin(f.anim_time * 11.0) * 3.0) * s, f.anim_time * 3.0, f.anim_time * 3.0 + PI * 1.35, m_seg, Color(1.0, 0.84, 0.32, 0.55 * m_p), 3.4, aa)
+		f.draw_arc(mantle_pos, (43.0 - sin(f.anim_time * 11.0) * 2.5) * s, -f.anim_time * 2.6, -f.anim_time * 2.6 + PI * 1.25, m_seg, Color(0.22, 0.82, 0.98, 0.48 * m_p), 2.8, aa)
+
+	# Ink Veil subtle swirling stealth contour arcs
+	if f.in_ink_veil and f.state != Fighter.State.KO:
+		var v_seg: int = 14 if f._use_web_fast_render else 20
+		var v_p: float = 0.55 + 0.35 * sin(f.anim_time * 8.5)
+		f.draw_arc(mantle_pos, 46.0 * s, f.anim_time * 1.8, f.anim_time * 1.8 + PI * 0.85, v_seg, Color(0.22, 0.74, 0.97, 0.48 * v_p), 2.4, aa)
+		f.draw_arc(mantle_pos, 52.0 * s, f.anim_time * 1.8 + PI, f.anim_time * 1.8 + PI * 1.85, v_seg, Color(0.75, 0.38, 1.0, 0.42 * v_p), 2.2, aa)
+
+
+func draw_body_inside_group(f: Fighter, canvas: CanvasItem) -> void:
+	if f.data.is_empty():
+		return
+	var colors: Dictionary = f.data["colors"]
+	var style: String = str(f.data["style"])
+	var s: float = float(f.data["body_scale"])
+	var arm_thick: float = float(f.data.get("arm_thickness", 1.0))
+	var active_atk: bool = (f.state == Fighter.State.ATTACK_ACTIVE)
+
+	# 1. Back 4 arms (indices 0..3) behind the mantle
+	f.arm_system.draw_arm_layer(canvas, 0, colors, style, s, active_atk, arm_thick, 1.0)
+	# 2. Passive front arms (LOCOMOTION/IDLE) tucked cleanly beneath the sculpted mantle rim
+	f.arm_system.draw_arm_layer(canvas, 1, colors, style, s, active_atk, arm_thick, 1.0)
+
+	# When using the painted Sprite2D (rendered at z_index = 1), active front arms render at z_index = 2 in draw_front_arms_layer().
+	if not f._has_painted_mantle:
+		# 3. Procedural octopus mantle/head (Titan / Abyssos fallback)
+		var mantle_pos := Vector2(0.0, -58.0 * s + f._cached_bob_y)
+		canvas.draw_set_transform(mantle_pos, f._cached_tilt, f.squash)
+		draw_mantle(f, canvas, colors, style, s, 1.0)
+		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# 4. Active combat front arms
+		f.arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, arm_thick, 1.0)
+
+
+func draw_front_arms_layer(f: Fighter, canvas: CanvasItem) -> void:
+	if f.data.is_empty() or not f._has_painted_mantle:
+		return
+	var colors: Dictionary = f.data["colors"]
+	var style: String = str(f.data["style"])
+	var s: float = float(f.data["body_scale"])
+	var arm_thick: float = float(f.data.get("arm_thickness", 1.0))
+	var active_atk: bool = (f.state == Fighter.State.ATTACK_ACTIVE)
+
+	# 4. Active combat front arms crossing cleanly in front of the painted mantle Sprite2D
+	f.arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, arm_thick, 1.0)
+
+	# Subtle state reaction overlays for painted sprites (KO dizzy halo / victory gleam)
+	var aa: bool = not f._use_web_fast_render
+	var mantle_pos := Vector2(0.0, -64.0 * s + f._cached_bob_y)
+	if f.state == Fighter.State.KO:
+		var halo_c: Color = Color(1.0, 0.90, 0.35, 0.92)
+		for si in range(3):
+			var ang: float = f.anim_time * 4.8 + float(si) * (TAU / 3.0)
+			var sp: Vector2 = mantle_pos + Vector2(cos(ang) * 28.0 * s, -36.0 * s + sin(ang) * 7.0 * s)
+			canvas.draw_circle(sp, 3.8 * s, halo_c)
+			canvas.draw_arc(sp, 4.2 * s, 0.0, TAU, 8, Color(0.12, 0.08, 0.02, 0.8), 1.4, aa)
+	elif f.state == Fighter.State.TAUNT or f.state == Fighter.State.VICTORY:
+		var acc_c: Color = colors["accent"]
+		for vi in range(2):
+			var vp: Vector2 = mantle_pos + Vector2((28.0 if vi == 0 else -24.0) * s, (-32.0 + sin(f.anim_time * 6.0 + float(vi) * 2.0) * 5.0) * s)
+			canvas.draw_line(vp + Vector2(-5.0 * s, 0.0), vp + Vector2(5.0 * s, 0.0), Color.WHITE, 2.2 * s, aa)
+			canvas.draw_line(vp + Vector2(0.0, -5.0 * s), vp + Vector2(0.0, 5.0 * s), acc_c, 2.2 * s, aa)
+
+
+func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
+	if f.data.is_empty():
+		return
+	var aa: bool = not f._use_web_fast_render
+	var colors: Dictionary = f.data["colors"]
+	var s: float = float(f.data["body_scale"])
+	var active_atk: bool = (f.state == Fighter.State.ATTACK_ACTIVE)
+	var is_all_free_air: bool = (not f.grounded and f.arm_system.count_move == 0 and f.state in [Fighter.State.AIRBORNE, Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE])
+
+	# Active attack slash smears & Anchor/Guard/Air-bonus rings outside CanvasGroup outline
+	var is_heavy_or_sup: bool = active_atk and (bool(f.current_move.get("heavy", false)) or bool(f.current_move.get("is_super", false)))
+	f.arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, f.is_anchored(), is_all_free_air, clampf(f.guard_hp / 100.0, 0.0, 1.0), str(f.data.get("style", "")), is_heavy_or_sup)
+
+	var bob_y: float = f._cached_bob_y
+	var mantle_pos := Vector2(0.0, -58.0 * s + bob_y)
+
+	# Transient elemental hit reaction overlay on struck defender
+	if f.elem_react_timer > 0.0:
+		var er_t: float = clampf(f.elem_react_timer / maxf(f.elem_react_dur, 0.01), 0.0, 1.0)
+		match f.elem_react_kind:
+			"fire":
+				for fi in range(3):
+					var f_ang: float = f.anim_time * 12.0 + float(fi) * 2.1
+					var f_pos: Vector2 = mantle_pos + Vector2(sin(f_ang) * 24.0 * s, (12.0 - fmod(f.anim_time * 4.5 + float(fi) * 0.3, 1.0) * 52.0) * s)
+					canvas.draw_circle(f_pos, 7.5 * s * er_t, Color(0.98, 0.45, 0.09, er_t * 0.78))
+					canvas.draw_circle(f_pos, 3.6 * s * er_t, Color(1.0, 0.90, 0.32, er_t * 0.92))
+			"blue_ringed":
+				for bi in range(2):
+					var zp0: Vector2 = mantle_pos + Vector2(-28.0 + float(bi) * 22.0, -18.0 + float(bi) * 16.0) * s
+					var zp1: Vector2 = zp0 + Vector2(18.0, -12.0 + sin(f.anim_time * 44.0 + float(bi)) * 10.0) * s
+					var zp2: Vector2 = zp1 + Vector2(14.0, 14.0) * s
+					canvas.draw_line(zp0, zp1, Color(0.22, 0.88, 1.0, er_t * 0.92), 2.8 * s, aa)
+					canvas.draw_line(zp1, zp2, Color(1.0, 0.88, 0.24, er_t * 0.92), 2.4 * s, aa)
+			"water":
+				canvas.draw_arc(mantle_pos, (38.0 + (1.0 - er_t) * 22.0) * s, -PI * 0.85, -PI * 0.15, 10, Color(0.73, 0.92, 1.0, er_t * 0.85), 3.4 * s, aa)
+				for wi in range(3):
+					var wp: Vector2 = mantle_pos + Vector2((-22.0 + float(wi) * 22.0) * s, (-24.0 + (1.0 - er_t) * 32.0) * s)
+					canvas.draw_circle(wp, 4.2 * s * er_t, Color(0.22, 0.78, 0.98, er_t * 0.80))
+			"earth":
+				canvas.draw_arc(mantle_pos, 40.0 * s, 0.0, TAU, 10, Color(0.96, 0.62, 0.06, er_t * 0.72), 3.2 * s, aa)
+				for ei in range(3):
+					var ep: Vector2 = mantle_pos + Vector2(cos(float(ei) * 2.1 + 0.5) * 34.0, sin(float(ei) * 2.1 + 0.5) * 26.0) * s
+					canvas.draw_circle(ep, 4.5 * s * er_t, Color(0.84, 0.66, 0.36, er_t * 0.82))
+			"air":
+				for ai_i in range(2):
+					var ang_a: float = f.anim_time * 10.0 + float(ai_i) * PI
+					canvas.draw_arc(mantle_pos, 42.0 * s, ang_a, ang_a + PI * 0.65, 10, Color(0.65, 0.96, 0.82, er_t * 0.85), 2.8 * s, aa)
+			"titan":
+				canvas.draw_arc(mantle_pos, (34.0 + (1.0 - er_t) * 18.0) * s, 0.0, TAU, 12, Color(1.0, 0.82, 0.24, er_t * 0.80), 3.2 * s, aa)
+			_:
+				for vi in range(3):
+					var vp_e: Vector2 = mantle_pos + Vector2(cos(f.anim_time * 9.0 + float(vi) * 2.1) * 30.0, sin(f.anim_time * 9.0 + float(vi) * 2.1) * 20.0) * s
+					canvas.draw_circle(vp_e, 5.2 * s * er_t, Color(0.66, 0.33, 0.97, er_t * 0.78))
+
+	# Venom Stacks / Venom Bubbles / Ink / Giant Bubble Trap overlays
+	if f.venom_timer > 0.0:
+		for vb_i in range(3):
+			var vb_t: float = fmod(f.anim_time * 1.6 + float(vb_i) * 0.33, 1.0)
+			var vb_x: float = ((-28.0 if vb_i == 0 else (28.0 if vb_i == 1 else 6.0)) + sin(f.anim_time * 7.0 + float(vb_i) * 2.1) * 6.0) * s
+			var vb_y: float = (12.0 - vb_t * 58.0) * s
+			var vb_p: Vector2 = mantle_pos + Vector2(vb_x, vb_y)
+			var vb_a: float = (1.0 - vb_t) * 0.78
+			canvas.draw_circle(vb_p, 4.2 * s, Color(0.0, 0.92, 1.0, vb_a * 0.45))
+			canvas.draw_arc(vb_p, 4.2 * s, 0.0, TAU, 10, Color(0.55, 0.98, 1.0, vb_a), 1.5, aa)
+	if f.venom_stacks > 0:
+		for vs in range(f.venom_stacks):
+			var va: float = f.anim_time * 5.0 + float(vs) * (TAU / float(f.venom_stacks))
+			var vp: Vector2 = mantle_pos + Vector2(cos(va) * 52.0 * s, sin(va) * 28.0 * s)
+			canvas.draw_circle(vp, 7.0, Color(0.0, 0.95, 1.0, 0.85))
+			canvas.draw_arc(vp, 7.0, 0.0, TAU, 12, Color.WHITE, 2.0, aa)
+	if f.ink_slow_timer > 0.0:
+		canvas.draw_circle(mantle_pos + Vector2(-18.0, -14.0), 14.0, Color(0.1, 0.05, 0.2, 0.55))
+		canvas.draw_circle(mantle_pos + Vector2(20.0, 8.0), 11.0, Color(0.1, 0.05, 0.2, 0.55))
+	if f.is_bubble_trapped:
+		var b_center := Vector2(0.0, -52.0 * s)
+		canvas.draw_circle(b_center, 66.0 * s, Color(0.34, 0.94, 1.0, 0.28))
+		canvas.draw_arc(b_center, 66.0 * s, 0.0, TAU, 28, Color(0.75, 0.98, 1.0, 0.92), 4.0, aa)
+		canvas.draw_circle(b_center + Vector2(-22.0 * s, -22.0 * s), 12.0 * s, Color(1.0, 1.0, 1.0, 0.72))
+
+	# Player tag badge above head (P1 / P2 / CPU)
+	var tag_y: float = (-138.0 if f._has_painted_mantle else -126.0) * s + bob_y
+	var badge_col: Color = Color("#38bdf8") if f.player_idx == 0 else (Color("#f43f5e") if not f.is_ai else Color("#fb923c"))
+	var tri_out := PackedVector2Array([
+		Vector2(0.0, tag_y + 12.0),
+		Vector2(-10.0, tag_y - 3.5),
+		Vector2(10.0, tag_y - 3.5),
+	])
+	canvas.draw_colored_polygon(tri_out, Color(0.04, 0.08, 0.16, 0.82))
+	var tri := PackedVector2Array([
+		Vector2(0.0, tag_y + 10.0),
+		Vector2(-8.0, tag_y - 2.0),
+		Vector2(8.0, tag_y - 2.0),
+	])
+	canvas.draw_colored_polygon(tri, badge_col)
+
+
+func draw_mantle(f_node: Fighter, canvas: CanvasItem, colors: Dictionary, style: String, s: float, alpha_mult: float = 1.0) -> void:
+	var aa: bool = not f_node._use_web_fast_render
+	var body_col: Color = colors["body"]
+	var hi_col: Color = colors["highlight"]
+	var sh_col: Color = colors["shadow"]
+	var outline_col: Color = sh_col.darkened(0.50)
+	var acc_col: Color = colors["accent"]
+	body_col.a *= alpha_mult
+	hi_col.a *= alpha_mult
+	sh_col.a *= alpha_mult
+	outline_col.a *= alpha_mult
+	acc_col.a *= alpha_mult
+
+	var f: float = float(f_node.facing)
+	var dims: Vector2 = _get_mantle_dims(style, s)
+	var rx: float = dims.x
+	var ry: float = dims.y
+	var dome_off := Vector2(-f * 4.0 * s, -9.0 * s)
+	var vel_lag: float = clampf(-f_node.velocity.x * 0.035, -14.0, 14.0) * s
+	var inner_line_col := Color(outline_col.r, outline_col.g, outline_col.b, 0.56 * alpha_mult)
+	var atime: float = f_node.anim_time
+
+	# --- A. BACK ACCESSORIES (layered behind the mantle inside unified silhouette) ---
+	if style == "titan":
+		for t_i in range(2):
+			var wave: float = sin(atime * 7.8 + float(t_i) * 1.5) * 9.0 * s
+			var p0 := Vector2(-f * 32.0 * s, -13.0 * s + float(t_i) * 5.0 * s)
+			var p1 := p0 + Vector2(-f * 20.0 * s + vel_lag * 0.4, -7.0 * s + wave * 0.45)
+			var p2 := p0 + Vector2(-f * 42.0 * s + vel_lag * 0.8, 3.0 * s + wave)
+			var p3 := p0 + Vector2(-f * 62.0 * s + vel_lag, 11.0 * s - wave * 0.5)
+			_draw_bezier_ribbon(canvas, p0, p1, p2, p3, 6.2 * s, 2.0 * s, Color("#f59e0b", alpha_mult), inner_line_col, 1.4 * s)
+	elif style == "mimic":
+		for t_i in range(2):
+			var wave: float = sin(atime * 7.2 + float(t_i) * 1.7) * 10.0 * s
+			var p0 := Vector2(-f * 20.0 * s, 14.0 * s + float(t_i) * 4.0 * s)
+			var p1 := p0 + Vector2(-f * 22.0 * s + vel_lag * 0.4, -4.0 * s + wave * 0.4)
+			var p2 := p0 + Vector2(-f * 46.0 * s + vel_lag * 0.8, 8.0 * s + wave)
+			var p3 := p0 + Vector2(-f * 68.0 * s + vel_lag, 16.0 * s - wave * 0.4)
+			_draw_bezier_ribbon(canvas, p0, p1, p2, p3, 7.0 * s, 2.2 * s, Color("#0f766e", alpha_mult).lerp(acc_col, float(t_i) * 0.35), inner_line_col, 1.4 * s)
+	elif style == "dumbo":
+		var flap: float = sin(atime * (13.0 if not f_node.grounded else 6.2)) * 12.0 * s
+		for side in [-1.0, 1.0]:
+			var ear_root := dome_off + Vector2(side * (rx * 0.72), -4.0 * s)
+			var ear_tip := ear_root + Vector2(side * 38.0 * s, (-18.0 + flap) * s)
+			var ear_top := ear_root + Vector2(side * 22.0 * s, (-26.0 + flap * 0.5) * s)
+			var ear_bot := ear_root + Vector2(side * 24.0 * s, (12.0 + flap * 0.6) * s)
+			canvas.draw_circle(ear_tip, 18.0 * s, Color(acc_col.r, acc_col.g, acc_col.b, 0.24 * alpha_mult))
+			var fin_pts := PackedVector2Array([
+				ear_root + Vector2(0.0, -9.0 * s),
+				ear_top,
+				ear_tip,
+				ear_tip + Vector2(-side * 4.0 * s, 11.0 * s),
+				ear_bot,
+				ear_root + Vector2(0.0, 11.0 * s),
+			])
+			var fin_out := _expand_poly(fin_pts, ear_root.lerp(ear_tip, 0.5), 1.6 * s)
+			canvas.draw_colored_polygon(fin_out, inner_line_col)
+			canvas.draw_colored_polygon(fin_pts, body_col.lightened(0.10))
+			var inner_rib: PackedVector2Array = GameState.sample_cubic_bezier(ear_root, ear_root.lerp(ear_top, 0.65), ear_tip + Vector2(-side * 10.0 * s, -4.0 * s), ear_tip - Vector2(side * 5.0 * s, 0.0), 8)
+			canvas.draw_polyline(inner_rib, Color(acc_col.r, acc_col.g, acc_col.b, 0.78 * alpha_mult), 3.4 * s, aa)
+			canvas.draw_circle(ear_tip - Vector2(side * 6.0 * s, 1.0 * s), 6.5 * s, Color(acc_col.r, acc_col.g, acc_col.b, 0.85 * alpha_mult))
+			canvas.draw_circle(ear_tip - Vector2(side * 7.5 * s, 2.5 * s), 2.5 * s, Color(1.0, 1.0, 1.0, alpha_mult))
+	elif style == "air":
+		for w_i in range(2):
+			var sw: float = sin(atime * 9.0 + float(w_i) * 1.8) * 11.0 * s
+			var p0 := dome_off + Vector2(-f * rx * 0.65, (-14.0 + float(w_i) * 14.0) * s)
+			var p1 := p0 + Vector2(-f * 26.0 * s + vel_lag * 0.5, -14.0 * s + sw * 0.5)
+			var p2 := p0 + Vector2(-f * 52.0 * s + vel_lag * 0.8, 4.0 * s - sw)
+			var p3 := p0 + Vector2(-f * 74.0 * s + vel_lag, -18.0 * s + sw * 0.6)
+			_draw_bezier_ribbon(canvas, p0, p1, p2, p3, 5.2 * s, 1.2 * s, Color(0.82, 0.99, 1.0, 0.68 * alpha_mult), Color(acc_col.r, acc_col.g, acc_col.b, 0.45 * alpha_mult), 1.3 * s)
+	elif style == "fire":
+		var glow_p: float = 0.78 + 0.22 * sin(atime * 11.0)
+		canvas.draw_circle(dome_off + Vector2(0.0, -ry * 0.65), 42.0 * s, Color(1.0, 0.36, 0.08, 0.22 * glow_p * alpha_mult))
+		canvas.draw_circle(dome_off + Vector2(0.0, -ry * 0.85), 25.0 * s, Color(1.0, 0.72, 0.18, 0.20 * glow_p * alpha_mult))
+		var plume_specs: Array = [
+			{"ox": -24.0, "oy": -0.58, "h": 30.0, "w": 11.0, "ang": -0.55, "ph": 0.0},
+			{"ox": 24.0, "oy": -0.58, "h": 28.0, "w": 10.5, "ang": 0.55, "ph": 2.1},
+			{"ox": -13.0, "oy": -0.82, "h": 38.0, "w": 12.5, "ang": -0.24, "ph": 1.1},
+			{"ox": 13.0, "oy": -0.82, "h": 36.0, "w": 12.0, "ang": 0.24, "ph": 3.4},
+			{"ox": 0.0, "oy": -0.92, "h": 46.0, "w": 14.5, "ang": -f * 0.08, "ph": 0.6},
+		]
+		for spec in plume_specs:
+			var ph: float = float(spec["ph"])
+			var fl_sway: float = (sin(atime * 13.5 + ph) * 8.0 + vel_lag * 0.85) * s
+			var p_base: Vector2 = dome_off + Vector2(float(spec["ox"]) * s, ry * float(spec["oy"]) + 6.0 * s)
+			var ang: float = float(spec["ang"])
+			var p_h: float = (float(spec["h"]) + sin(atime * 16.0 + ph * 1.4) * 5.5) * s
+			var p_tip: Vector2 = p_base + Vector2(sin(ang) * p_h + fl_sway, -cos(ang) * p_h)
+			GameState.draw_flame_plume(
+				canvas,
+				p_base,
+				p_tip,
+				float(spec["w"]) * s,
+				fl_sway,
+				Color(0.88, 0.16, 0.05, 0.94 * alpha_mult),
+				Color(1.0, 0.56, 0.10, 0.96 * alpha_mult),
+				Color(1.0, 0.95, 0.55, 0.95 * alpha_mult),
+				true
+			)
+
+	# --- B. SCULPTED PAINTERLY 3-TONE MANTLE SILHOUETTE ---
+	var out_pad: float = (2.6 if f_node._use_web_fast_render else 1.5) * s
+	var out_a: float = (0.90 if f_node._use_web_fast_render else 0.62) * alpha_mult
+	_draw_cached_mantle(canvas, dome_off, rx + out_pad, ry + out_pad, style, f, Color(outline_col.r, outline_col.g, outline_col.b, out_a))
+	_draw_cached_mantle(canvas, dome_off, rx, ry, style, f, body_col)
+
+	_draw_cached_mantle(canvas, dome_off + Vector2(-f * 3.0 * s, 5.0 * s), rx * 0.93, ry * 0.88, style, f, Color(sh_col.r, sh_col.g, sh_col.b, 0.42 * alpha_mult))
+	var bounce_col: Color = hi_col.lerp(acc_col, 0.24)
+	_draw_ellipse(canvas, dome_off + Vector2(f * 5.0 * s, ry * 0.46), rx * 0.54, ry * 0.22, Color(bounce_col.r, bounce_col.g, bounce_col.b, 0.18 * alpha_mult))
+	_draw_cached_mantle(canvas, dome_off + Vector2(f * 2.5 * s, -4.0 * s), rx * 0.84, ry * 0.78, style, f, body_col)
+
+	canvas.draw_arc(dome_off + Vector2(-f * 2.0 * s, -3.5 * s), minf(rx, ry) * 0.88, PI * 1.16, PI * 1.82, 18, Color(0.84, 0.99, 1.0, 0.46 * alpha_mult), 2.4 * s, aa)
+	_draw_ellipse(canvas, dome_off + Vector2(-f * 9.0 * s, -ry * 0.44), rx * 0.36, ry * 0.21, Color(hi_col.r, hi_col.g, hi_col.b, 0.56 * alpha_mult))
+	_draw_ellipse(canvas, dome_off + Vector2(-f * 13.5 * s, -ry * 0.55), rx * 0.12, ry * 0.08, Color(1.0, 1.0, 1.0, 0.82 * alpha_mult))
+
+	# --- C. INTEGRATED SKIN PATTERNS & ORGANIC HEADGEAR ---
+	if style == "blue_ringed":
+		var ring_pts: Array[Vector2] = [
+			Vector2(-15.0, -20.0), Vector2(12.0, -22.0), Vector2(-20.0, 2.0), Vector2(21.0, -4.0)
+		]
+		var pulse: float = 0.72 + 0.28 * sin(atime * 10.0)
+		for rp in ring_pts:
+			var p: Vector2 = dome_off + rp * s
+			canvas.draw_circle(p, 9.2 * s, Color(acc_col.r, acc_col.g, acc_col.b, pulse * 0.25))
+			canvas.draw_circle(p, 6.4 * s, Color(0.03, 0.10, 0.22, 0.78))
+			canvas.draw_arc(p, 5.0 * s, 0.0, TAU, 16, Color(acc_col.r, acc_col.g, acc_col.b, pulse), 2.3 * s, aa)
+		var z_a: float = atime * 6.5
+		var arc_pts := PackedVector2Array([
+			dome_off + Vector2(-18.0 * s, -ry * 0.82),
+			dome_off + Vector2(-4.0 * s + sin(z_a * 3.0) * 6.0 * s, -ry * 1.08),
+			dome_off + Vector2(10.0 * s + cos(z_a * 2.5) * 6.0 * s, -ry * 0.98),
+			dome_off + Vector2(22.0 * s, -ry * 0.72),
+		])
+		canvas.draw_polyline(arc_pts, Color(acc_col.r, acc_col.g, acc_col.b, 0.85 * alpha_mult), 3.2 * s, aa)
+		canvas.draw_polyline(arc_pts, Color(1.0, 1.0, 1.0, 0.92 * alpha_mult), 1.5 * s, aa)
+	elif style == "mimic":
+		for k in range(-2, 3):
+			var sy: float = dome_off.y + float(k) * 12.0 * s
+			var ratio: float = clampf((sy - dome_off.y) / ry, -0.92, 0.92)
+			var half_w: float = rx * sqrt(maxf(0.08, 1.0 - ratio * ratio)) * 0.86
+			var band: PackedVector2Array = GameState.sample_cubic_bezier(
+				Vector2(dome_off.x - half_w, sy + 2.0 * s),
+				Vector2(dome_off.x - half_w * 0.35, sy - 4.0 * s),
+				Vector2(dome_off.x + half_w * 0.35, sy - 6.0 * s),
+				Vector2(dome_off.x + half_w, sy - 2.0 * s),
+				8
+			)
+			canvas.draw_polyline(band, Color(sh_col.r, sh_col.g, sh_col.b, 0.82 * alpha_mult), 4.2 * s, aa)
+		var collar := PackedVector2Array([
+			Vector2(-26.0 * s, 15.0 * s),
+			Vector2(0.0, 21.0 * s),
+			Vector2(26.0 * s, 15.0 * s),
+			Vector2(22.0 * s, 26.0 * s),
+			Vector2(0.0, 29.0 * s),
+			Vector2(-22.0 * s, 26.0 * s),
+		])
+		canvas.draw_colored_polygon(_expand_poly(collar, Vector2(0.0, 22.0 * s), 1.5 * s), inner_line_col)
+		canvas.draw_colored_polygon(collar, Color(0.06, 0.46, 0.43, alpha_mult))
+		canvas.draw_polyline(PackedVector2Array([Vector2(-22.0 * s, 17.5 * s), Vector2(0.0, 22.5 * s), Vector2(22.0 * s, 17.5 * s)]), acc_col, 2.2 * s, aa)
+	elif style == "titan":
+		var hb_y: float = dome_off.y - 4.0 * s
+		var hb_top: PackedVector2Array = GameState.sample_cubic_bezier(
+			Vector2(dome_off.x - rx * 0.94, hb_y - 3.0 * s),
+			Vector2(dome_off.x - rx * 0.32, hb_y - 7.5 * s),
+			Vector2(dome_off.x + rx * 0.32, hb_y - 6.0 * s),
+			Vector2(dome_off.x + rx * 0.94, hb_y - 1.0 * s),
+			10
+		)
+		var hb_bot: PackedVector2Array = GameState.sample_cubic_bezier(
+			Vector2(dome_off.x + rx * 0.94, hb_y + 8.5 * s),
+			Vector2(dome_off.x + rx * 0.32, hb_y + 4.0 * s),
+			Vector2(dome_off.x - rx * 0.32, hb_y + 2.5 * s),
+			Vector2(dome_off.x - rx * 0.94, hb_y + 6.5 * s),
+			10
+		)
+		var hb_poly := PackedVector2Array()
+		hb_poly.append_array(hb_top)
+		hb_poly.append_array(hb_bot)
+		canvas.draw_colored_polygon(_expand_poly(hb_poly, Vector2(dome_off.x, hb_y), 1.5 * s), inner_line_col)
+		canvas.draw_colored_polygon(hb_poly, Color("#f59e0b", alpha_mult))
+		canvas.draw_polyline(hb_top, Color("#fef08a", 0.90 * alpha_mult), 2.2 * s, aa)
+		canvas.draw_line(dome_off + Vector2(-f * 14.0 * s, 12.0 * s), dome_off + Vector2(-f * 4.0 * s, 21.0 * s), inner_line_col, 2.0 * s, aa)
+	elif style == "dumbo":
+		_draw_ellipse(canvas, Vector2(-f * 2.0 * s, 14.0 * s), 7.5 * s, 4.2 * s, Color(acc_col.r, acc_col.g, acc_col.b, 0.40 * alpha_mult))
+		_draw_ellipse(canvas, Vector2(f * 30.0 * s, 14.0 * s), 6.5 * s, 3.8 * s, Color(acc_col.r, acc_col.g, acc_col.b, 0.40 * alpha_mult))
+		for b_i in range(3):
+			var ba: float = atime * 3.0 + float(b_i) * (TAU / 3.0)
+			var bp: Vector2 = dome_off + Vector2(cos(ba) * 35.0 * s, -ry * 0.68 + sin(ba * 2.0) * 6.0 * s)
+			canvas.draw_circle(bp, 4.8 * s, Color(acc_col.r, acc_col.g, acc_col.b, 0.45 * alpha_mult))
+			canvas.draw_arc(bp, 4.8 * s, 0.0, TAU, 12, Color(0.92, 0.99, 1.0, 0.8 * alpha_mult), 1.4 * s, aa)
+			canvas.draw_circle(bp + Vector2(-1.4 * s, -1.4 * s), 1.6 * s, Color(1.0, 1.0, 1.0, alpha_mult))
+	elif style == "air":
+		var crown_p: Vector2 = dome_off + Vector2(-f * 2.0 * s, -ry * 0.92)
+		canvas.draw_arc(crown_p, 13.0 * s, atime * 3.0, atime * 3.0 + PI * 1.65, 16, Color(0.92, 0.99, 1.0, 0.85 * alpha_mult), 3.0 * s, aa)
+		canvas.draw_arc(crown_p + Vector2(f * 8.0 * s, 4.0 * s), 7.5 * s, -atime * 4.0, -atime * 4.0 + PI * 1.5, 12, Color(acc_col.r, acc_col.g, acc_col.b, 0.9 * alpha_mult), 2.2 * s, aa)
+		var front_w := sin(atime * 7.5) * 6.0 * s
+		_draw_bezier_ribbon(
+			canvas,
+			dome_off + Vector2(f * rx * 0.65, -ry * 0.35),
+			dome_off + Vector2(f * 8.0 * s, -ry * 0.72 + front_w * 0.5),
+			dome_off + Vector2(-f * 26.0 * s, -ry * 0.52 - front_w),
+			dome_off + Vector2(-f * 58.0 * s + vel_lag, -ry * 0.75 + front_w),
+			4.6 * s, 1.2 * s, Color(0.94, 1.0, 1.0, 0.88 * alpha_mult), Color(acc_col.r, acc_col.g, acc_col.b, 0.55 * alpha_mult), 1.3 * s
+		)
+	elif style == "earth":
+		var cap_top: PackedVector2Array = GameState.sample_cubic_bezier(
+			dome_off + Vector2(-rx * 0.84, -7.0 * s),
+			dome_off + Vector2(-rx * 0.44, -ry * 0.90),
+			dome_off + Vector2(rx * 0.44, -ry * 0.90),
+			dome_off + Vector2(rx * 0.84, -7.0 * s),
+			12
+		)
+		var cap_bot: PackedVector2Array = GameState.sample_cubic_bezier(
+			dome_off + Vector2(rx * 0.78, -5.0 * s),
+			dome_off + Vector2(rx * 0.30, -10.5 * s),
+			dome_off + Vector2(-rx * 0.30, -10.5 * s),
+			dome_off + Vector2(-rx * 0.78, -5.0 * s),
+			10
+		)
+		var cap_poly := PackedVector2Array()
+		cap_poly.append_array(cap_top)
+		cap_poly.append_array(cap_bot)
+		canvas.draw_colored_polygon(cap_poly, body_col.darkened(0.20))
+		canvas.draw_polyline(cap_top, Color(hi_col.r, hi_col.g, hi_col.b, 0.34 * alpha_mult), 2.2 * s, aa)
+		canvas.draw_polyline(cap_bot, Color(outline_col.r, outline_col.g, outline_col.b, 0.48 * alpha_mult), 1.6 * s, aa)
+
+		var vein_glow := Color(acc_col.r, acc_col.g, acc_col.b, 0.34 * alpha_mult)
+		var vein_core := Color(acc_col.lightened(0.32).r, acc_col.lightened(0.32).g, acc_col.lightened(0.32).b, 0.88 * alpha_mult)
+		var vein_main: PackedVector2Array = GameState.sample_cubic_bezier(
+			dome_off + Vector2(-rx * 0.44, -18.0 * s),
+			dome_off + Vector2(-12.0 * s, -12.0 * s),
+			dome_off + Vector2(8.0 * s, -11.0 * s),
+			dome_off + Vector2(rx * 0.42, -16.5 * s),
+			10
+		)
+		var vein_branch := PackedVector2Array([
+			dome_off + Vector2(-2.0 * s, -12.0 * s),
+			dome_off + Vector2(f * 3.0 * s, -ry * 0.62),
+		])
+		canvas.draw_polyline(vein_main, vein_glow, 4.6 * s, aa)
+		canvas.draw_polyline(vein_main, vein_core, 1.9 * s, aa)
+		canvas.draw_polyline(vein_branch, vein_glow, 4.0 * s, aa)
+		canvas.draw_polyline(vein_branch, vein_core, 1.7 * s, aa)
+
+		var cy: float = dome_off.y - ry * 0.76
+		var c_specs: Array = [
+			{"b": Vector2(dome_off.x - 16.0 * s, cy + 5.0 * s), "t": Vector2(dome_off.x - 24.0 * s, cy - 17.0 * s), "w": 6.2 * s},
+			{"b": Vector2(dome_off.x + 16.0 * s, cy + 5.0 * s), "t": Vector2(dome_off.x + 24.0 * s, cy - 17.0 * s), "w": 6.2 * s},
+			{"b": Vector2(dome_off.x, cy + 4.0 * s), "t": Vector2(dome_off.x + f * 3.0 * s, cy - 26.0 * s), "w": 8.2 * s},
+		]
+		for cs in c_specs:
+			var cb: Vector2 = cs["b"]
+			var ct: Vector2 = cs["t"]
+			var cw: float = float(cs["w"])
+			canvas.draw_circle(cb, cw * 1.15, Color(acc_col.r, acc_col.g, acc_col.b, 0.22 * alpha_mult))
+			_draw_ellipse(canvas, cb + Vector2(0.0, 2.0 * s), cw * 0.95, cw * 0.45, body_col.darkened(0.36))
+			GameState.draw_beveled_crystal(canvas, cb, ct, cw, acc_col.lightened(0.28), acc_col.darkened(0.26), Color(outline_col.r, outline_col.g, outline_col.b, 0.62 * alpha_mult), 1.5, aa)
+	elif style == "fire":
+		var lava_col := Color(1.0, 0.78, 0.22, (0.78 + 0.22 * sin(atime * 12.0)) * alpha_mult)
+		canvas.draw_polyline(PackedVector2Array([
+			dome_off + Vector2(-rx * 0.56, -ry * 0.42),
+			dome_off + Vector2(-rx * 0.20, -ry * 0.22),
+			dome_off + Vector2(-rx * 0.04, -ry * 0.54),
+			dome_off + Vector2(rx * 0.26, -ry * 0.26),
+			dome_off + Vector2(rx * 0.54, -ry * 0.46),
+		]), lava_col, 2.4 * s, aa)
+		GameState.draw_flame_plume(
+			canvas,
+			dome_off + Vector2(0.0, -ry * 0.80),
+			dome_off + Vector2(vel_lag * 0.65, -ry * 1.18 + sin(atime * 15.0) * 3.0 * s),
+			15.0 * s,
+			vel_lag * 0.6,
+			Color(1.0, 0.48, 0.08, 0.90 * alpha_mult),
+			Color(1.0, 0.82, 0.25, 0.94 * alpha_mult),
+			Color(1.0, 0.98, 0.78, 0.96 * alpha_mult),
+			true
+		)
+		for e_i in range(4):
+			var ep_t: float = fmod(atime * 1.8 + float(e_i) * 0.25, 1.0)
+			var ex: float = dome_off.x + sin(atime * 6.0 + float(e_i) * 1.9) * 24.0 * s + vel_lag * ep_t
+			var ey: float = dome_off.y - ry * 0.75 - ep_t * 36.0 * s
+			canvas.draw_circle(Vector2(ex, ey), (3.4 - ep_t * 2.2) * s, Color(1.0, 0.88 - ep_t * 0.4, 0.2, (1.0 - ep_t) * alpha_mult))
+	elif style == "water":
+		var caust_a: float = (0.35 + 0.18 * sin(atime * 5.0)) * alpha_mult
+		canvas.draw_arc(dome_off + Vector2(-f * 6.0 * s, -6.0 * s), rx * 0.56, 0.2, 2.5, 12, Color(0.82, 0.99, 1.0, caust_a), 2.2 * s, aa)
+		var w_base: Vector2 = dome_off + Vector2(0.0, -ry * 0.78)
+		var wave_sway: float = sin(atime * 5.5) * 3.5 * s
+		var outer_wave := PackedVector2Array([
+			w_base + Vector2(-24.0 * f * s, 8.0 * s),
+			w_base + Vector2(-20.0 * f * s, -12.0 * s),
+			w_base + Vector2(-4.0 * f * s, -22.0 * s + wave_sway),
+			w_base + Vector2(18.0 * f * s, -24.0 * s + wave_sway),
+			w_base + Vector2(28.0 * f * s, -12.0 * s + wave_sway),
+			w_base + Vector2(22.0 * f * s, -4.0 * s),
+			w_base + Vector2(14.0 * f * s, -11.0 * s),
+			w_base + Vector2(-2.0 * f * s, -8.0 * s),
+			w_base + Vector2(-10.0 * f * s, 8.0 * s),
+		])
+		canvas.draw_colored_polygon(_expand_poly(outer_wave, w_base + Vector2(0.0, -10.0 * s), 1.4 * s), inner_line_col)
+		canvas.draw_colored_polygon(outer_wave, Color(0.14, 0.64, 0.96, 0.94 * alpha_mult))
+		canvas.draw_polyline(PackedVector2Array([
+			w_base + Vector2(-16.0 * f * s, -8.0 * s),
+			w_base + Vector2(0.0, -19.0 * s + wave_sway),
+			w_base + Vector2(19.0 * f * s, -21.0 * s + wave_sway),
+			w_base + Vector2(27.0 * f * s, -11.0 * s + wave_sway),
+		]), Color(0.92, 0.99, 1.0, 0.95 * alpha_mult), 3.4 * s, aa)
+		canvas.draw_circle(w_base + Vector2(26.0 * f * s, -12.0 * s + wave_sway), 4.0 * s, Color(1.0, 1.0, 1.0, 0.92 * alpha_mult))
+		for d_i in range(3):
+			var da: float = atime * 3.6 + float(d_i) * (TAU / 3.0)
+			var dp: Vector2 = dome_off + Vector2(cos(da) * 36.0 * s, sin(da) * 14.0 * s - 22.0 * s)
+			canvas.draw_circle(dp, 3.8 * s, Color(0.80, 0.99, 1.0, 0.78 * alpha_mult))
+			canvas.draw_circle(dp + Vector2(-1.0 * s, -1.0 * s), 1.4 * s, Color(1.0, 1.0, 1.0, alpha_mult))
+	elif style == "kraken":
+		var p2_glow: float = 0.78 + 0.22 * sin(atime * (12.0 if f_node.boss_phase >= 2 else 5.5))
+		var fin_col: Color = Color(0.72, 0.18, 0.56, 0.85 * alpha_mult) if f_node.boss_phase >= 2 else Color(0.32, 0.14, 0.62, 0.85 * alpha_mult)
+		for side in [-1.0, 1.0]:
+			var fin_root := dome_off + Vector2(side * rx * 0.84, -8.0 * s)
+			var fin_pts := PackedVector2Array([
+				fin_root + Vector2(0.0, -14.0 * s),
+				fin_root + Vector2(side * 24.0 * s, -28.0 * s),
+				fin_root + Vector2(side * 34.0 * s, -6.0 * s),
+				fin_root + Vector2(side * 20.0 * s, 14.0 * s),
+				fin_root + Vector2(0.0, 10.0 * s),
+			])
+			canvas.draw_colored_polygon(_expand_poly(fin_pts, fin_root, 1.5 * s), inner_line_col)
+			canvas.draw_colored_polygon(fin_pts, fin_col)
+			canvas.draw_polyline(PackedVector2Array([fin_root, fin_root + Vector2(side * 26.0 * s, -12.0 * s)]), Color(acc_col.r, acc_col.g, acc_col.b, 0.75 * p2_glow * alpha_mult), 2.4 * s, aa)
+		var rune_col := Color(1.0, 0.42, 0.48, 0.90 * p2_glow * alpha_mult) if f_node.boss_phase >= 2 else Color(0.82, 0.45, 1.0, 0.84 * p2_glow * alpha_mult)
+		for side in [-1.0, 1.0]:
+			canvas.draw_polyline(PackedVector2Array([
+				dome_off + Vector2(side * rx * 0.62, -16.0 * s),
+				dome_off + Vector2(side * rx * 0.34, -6.0 * s),
+				dome_off + Vector2(side * rx * 0.54, 8.0 * s),
+			]), rune_col, 2.5 * s, aa)
+
+	# Ancient Fossil Bone & Gold Crown for Abyssos Boss!
+	if f_node.is_boss:
+		var cr_y: float = dome_off.y - ry * 0.84
+		var bone_col := Color("#e7d8c5")
+		var gem_col: Color = Color("#fb7185") if f_node.boss_phase >= 2 else Color("#a855f7")
+		var bone_poly := PackedVector2Array([
+			Vector2(dome_off.x - 28.0 * s, cr_y + 8.0 * s),
+			Vector2(dome_off.x - 34.0 * s, cr_y - 22.0 * s),
+			Vector2(dome_off.x - 16.0 * s, cr_y - 4.0 * s),
+			Vector2(dome_off.x, cr_y - 34.0 * s),
+			Vector2(dome_off.x + 16.0 * s, cr_y - 4.0 * s),
+			Vector2(dome_off.x + 34.0 * s, cr_y - 22.0 * s),
+			Vector2(dome_off.x + 28.0 * s, cr_y + 8.0 * s),
+		])
+		canvas.draw_colored_polygon(bone_poly, bone_col)
+		canvas.draw_polyline(bone_poly, inner_line_col, 2.0 * s, aa)
+		var trim_poly := PackedVector2Array([
+			Vector2(dome_off.x - 24.0 * s, cr_y + 8.0 * s),
+			Vector2(dome_off.x - 12.0 * s, cr_y - 6.0 * s),
+			Vector2(dome_off.x, cr_y - 16.0 * s),
+			Vector2(dome_off.x + 12.0 * s, cr_y - 6.0 * s),
+			Vector2(dome_off.x + 24.0 * s, cr_y + 8.0 * s),
+		])
+		canvas.draw_colored_polygon(trim_poly, Color("#fbbf24"))
+		canvas.draw_polyline(trim_poly, inner_line_col, 1.5 * s, aa)
+		for gx in [-18.0, 0.0, 18.0]:
+			var gy: float = cr_y - (4.0 if absf(gx) < 1.0 else -1.0) * s
+			canvas.draw_circle(Vector2(dome_off.x + gx * s, gy), (5.0 if absf(gx) < 1.0 else 3.4) * s, gem_col)
+
+	# --- D. SCULPTED ANIME CEPHALOPOD EYES ---
+	draw_expressive_eyes(f_node, canvas, colors, style, s, f, alpha_mult)
+
+
+func draw_expressive_eyes(f_node: Fighter, canvas: CanvasItem, colors: Dictionary, style: String, s: float, f: float, alpha_mult: float) -> void:
+	var aa: bool = not f_node._use_web_fast_render
+	var sh_col: Color = colors["shadow"]
+	var outline_col: Color = sh_col.darkened(0.54)
+	outline_col.a *= alpha_mult
+	var acc_col: Color = colors["accent"]
+	var sclera_col: Color = colors["eye_sclera"]
+	sclera_col.a *= alpha_mult
+	var pupil_col: Color = colors["eye_pupil"]
+	pupil_col.a *= alpha_mult
+	var iris_outer: Color = acc_col.darkened(0.24)
+	var iris_inner: Color = acc_col.lightened(0.24)
+	iris_outer.a *= alpha_mult
+	iris_inner.a *= alpha_mult
+
+	var is_fierce: bool = style in ["titan", "earth", "fire", "kraken"]
+	var is_sleek: bool = style in ["blue_ringed", "mimic"]
+	var is_cute: bool = (style == "dumbo")
+	var combat_glare: bool = (f_node.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE, Fighter.State.GRAPPLE_HOLD]) or f_node.rage_active or (style == "kraken" and f_node.boss_phase >= 2)
+
+	var base_w: float = (11.2 if is_cute else (10.4 if is_sleek else 10.8)) * s
+	var base_h: float = (9.8 if is_cute else (6.6 if is_sleek else (7.6 if is_fierce else 8.4))) * s
+	if combat_glare and not is_cute:
+		base_h *= 0.86
+
+	var eye_specs: Array = [
+		{"pos": Vector2(f * 3.5 * s, 2.5 * s), "w": base_w * 0.90, "h": base_h * 0.96, "side": -1.0},
+		{"pos": Vector2(f * 23.5 * s, 2.0 * s), "w": base_w * 1.04, "h": base_h, "side": 1.0},
+	]
+
+	for es in eye_specs:
+		var e_pos: Vector2 = es["pos"]
+		var ew: float = float(es["w"])
+		var eh: float = float(es["h"])
+		var side: float = float(es["side"])
+
+		if f_node.state == Fighter.State.KO:
+			var dx: float = ew * 0.62
+			var dy: float = eh * 0.65
+			canvas.draw_line(e_pos + Vector2(-dx, -dy), e_pos + Vector2(dx, dy), outline_col, 3.2 * s, aa)
+			canvas.draw_line(e_pos + Vector2(dx, -dy), e_pos + Vector2(-dx, dy), outline_col, 3.2 * s, aa)
+			continue
+
+		if f_node.state == Fighter.State.HITSTUN or f_node.state == Fighter.State.KNOCKDOWN:
+			var sgn: float = -side * f
+			var w_pts := PackedVector2Array([
+				e_pos + Vector2(-sgn * ew * 0.55, -eh * 0.55),
+				e_pos + Vector2(sgn * ew * 0.45, 0.0),
+				e_pos + Vector2(-sgn * ew * 0.55, eh * 0.55),
+			])
+			canvas.draw_polyline(w_pts, outline_col, 3.0 * s, aa)
+			continue
+
+		if f_node.state == Fighter.State.TAUNT or f_node.state == Fighter.State.VICTORY:
+			var arc_h: PackedVector2Array = GameState.sample_cubic_bezier(
+				e_pos + Vector2(-ew * 0.72, eh * 0.25),
+				e_pos + Vector2(-ew * 0.24, -eh * 0.75),
+				e_pos + Vector2(ew * 0.24, -eh * 0.75),
+				e_pos + Vector2(ew * 0.72, eh * 0.25),
+				8
+			)
+			canvas.draw_polyline(arc_h, outline_col, 3.2 * s, aa)
+			continue
+
+		if f_node.blink_duration > 0.0:
+			var blink_pts: PackedVector2Array = GameState.sample_cubic_bezier(
+				e_pos + Vector2(-ew * 0.78, 0.5 * s),
+				e_pos + Vector2(-ew * 0.25, eh * 0.38),
+				e_pos + Vector2(ew * 0.25, eh * 0.38),
+				e_pos + Vector2(ew * 0.78, 0.5 * s),
+				8
+			)
+			canvas.draw_polyline(blink_pts, outline_col, 2.8 * s, aa)
+			continue
+
+		var tilt_in: float = (0.34 if (is_fierce or is_sleek or combat_glare) else 0.14) * eh
+		var left_y: float = -tilt_in * f * (-side)
+		var right_y: float = tilt_in * f * (-side)
+		var top_curve: PackedVector2Array = GameState.sample_cubic_bezier(
+			e_pos + Vector2(-ew, left_y),
+			e_pos + Vector2(-ew * 0.40, -eh * (1.16 if not is_fierce else 0.96)),
+			e_pos + Vector2(ew * 0.40, -eh * (1.16 if not is_fierce else 0.96)),
+			e_pos + Vector2(ew, right_y),
+			9
+		)
+		var bot_curve: PackedVector2Array = GameState.sample_cubic_bezier(
+			e_pos + Vector2(ew, right_y),
+			e_pos + Vector2(ew * 0.38, eh * 1.06),
+			e_pos + Vector2(-ew * 0.38, eh * 1.06),
+			e_pos + Vector2(-ew, left_y),
+			9
+		)
+		var eye_poly := PackedVector2Array()
+		eye_poly.append_array(top_curve)
+		eye_poly.append_array(bot_curve)
+
+		canvas.draw_colored_polygon(_expand_poly(eye_poly, e_pos, 1.3 * s), Color(outline_col.r, outline_col.g, outline_col.b, 0.72 * alpha_mult))
+		canvas.draw_colored_polygon(eye_poly, sclera_col)
+		var upper_sh := PackedVector2Array()
+		upper_sh.append_array(top_curve)
+		upper_sh.append(e_pos + Vector2(ew * 0.85, right_y + eh * 0.32))
+		upper_sh.append(e_pos + Vector2(0.0, -eh * 0.32))
+		upper_sh.append(e_pos + Vector2(-ew * 0.85, left_y + eh * 0.32))
+		canvas.draw_colored_polygon(upper_sh, Color(sh_col.r * 0.75, sh_col.g * 0.75, sh_col.b * 0.95, 0.24 * alpha_mult))
+
+		var look: Vector2 = Vector2(clampf(f_node.eye_look_target.x, -1.0, 1.0) * ew * 0.26, clampf(f_node.eye_look_target.y, -0.7, 0.7) * eh * 0.20)
+		var iris_pos: Vector2 = e_pos + look
+		var iris_rx: float = minf(ew, eh) * 0.68
+		var iris_ry: float = minf(ew, eh) * 0.74
+		_draw_ellipse(canvas, iris_pos, iris_rx, iris_ry, iris_outer)
+		_draw_ellipse(canvas, iris_pos + Vector2(0.0, iris_ry * 0.18), iris_rx * 0.74, iris_ry * 0.62, iris_inner)
+
+		if is_cute:
+			_draw_ellipse(canvas, iris_pos, iris_rx * 0.44, iris_ry * 0.56, pupil_col)
+		else:
+			_draw_ellipse(canvas, iris_pos, iris_rx * 0.62, iris_ry * 0.28, pupil_col)
+
+		canvas.draw_circle(iris_pos + Vector2(-iris_rx * 0.42, -iris_ry * 0.42), maxf(1.8 * s, iris_rx * 0.34), Color(1.0, 1.0, 1.0, 0.95 * alpha_mult))
+		canvas.draw_circle(iris_pos + Vector2(iris_rx * 0.36, iris_ry * 0.34), maxf(1.0 * s, iris_rx * 0.17), Color(1.0, 1.0, 1.0, 0.85 * alpha_mult))
+
+		canvas.draw_polyline(top_curve, outline_col, (2.4 if is_cute else 2.8) * s, aa)
+		if not is_cute:
+			var brow_lift: float = -eh * (0.55 if combat_glare else 0.78)
+			var brow_slope: float = (3.6 if combat_glare else (2.4 if is_fierce else 1.4)) * s
+			var inner_b: Vector2 = e_pos + Vector2(-side * f * ew * 0.88, brow_lift + brow_slope)
+			var outer_b: Vector2 = e_pos + Vector2(side * f * ew * 0.86, brow_lift - brow_slope * 0.6)
+			var mid_b: Vector2 = inner_b.lerp(outer_b, 0.5) + Vector2(0.0, -2.2 * s)
+			var brow_pts := GameState.sample_cubic_bezier(inner_b, inner_b.lerp(mid_b, 0.6), mid_b.lerp(outer_b, 0.6), outer_b, 7)
+			canvas.draw_polyline(brow_pts, outline_col, (3.1 if is_fierce else 2.4) * s, aa)
+
+	if style == "kraken" and f_node.state != Fighter.State.KO:
+		var third_pos := Vector2(f * 10.0 * s, -22.0 * s)
+		var ew3: float = 8.2 * s * (1.22 if f_node.boss_phase >= 2 else 1.0)
+		var eh3: float = 12.0 * s * (1.22 if f_node.boss_phase >= 2 else 1.0)
+		var diamond := PackedVector2Array([
+			third_pos + Vector2(0.0, -eh3),
+			third_pos + Vector2(ew3, 0.0),
+			third_pos + Vector2(0.0, eh3),
+			third_pos + Vector2(-ew3, 0.0),
+		])
+		var glow3 := Color(1.0, 0.32, 0.42, 0.42 * alpha_mult) if f_node.boss_phase >= 2 else Color(1.0, 0.78, 0.22, 0.32 * alpha_mult)
+		canvas.draw_circle(third_pos, eh3 * 1.15, glow3)
+		canvas.draw_colored_polygon(_expand_poly(diamond, third_pos, 1.8 * s), outline_col)
+		canvas.draw_colored_polygon(diamond, Color("#fef08a", alpha_mult))
+		_draw_ellipse(canvas, third_pos, ew3 * 0.34, eh3 * 0.56, Color("#dc2626", alpha_mult))
+		canvas.draw_circle(third_pos + Vector2(-1.6 * s, -3.0 * s), 2.2 * s, Color(1.0, 1.0, 1.0, alpha_mult))
+
+
+static func _get_mantle_dims(style: String, s: float) -> Vector2:
+	match style:
+		"titan": return Vector2(46.0 * s, 35.0 * s)
+		"mimic": return Vector2(29.0 * s, 46.0 * s)
+		"dumbo": return Vector2(39.0 * s, 36.0 * s)
+		"blue_ringed": return Vector2(36.0 * s, 34.0 * s)
+		"air": return Vector2(34.0 * s, 41.0 * s)
+		"earth": return Vector2(42.0 * s, 37.0 * s)
+		"fire": return Vector2(36.0 * s, 39.0 * s)
+		"water": return Vector2(36.0 * s, 40.0 * s)
+		"kraken": return Vector2(43.0 * s, 51.0 * s)
+	return Vector2(36.0 * s, 38.0 * s)
+
+
+static func _get_mantle_unit_poly(style: String, f: float) -> PackedVector2Array:
+	var dir_key: int = 1 if f >= 0.0 else -1
+	var key: String = "%s|%d" % [style, dir_key]
+	if _mantle_unit_cache.has(key):
+		return _mantle_unit_cache[key]
+	var pts := PackedVector2Array()
+	var segs: int = 36
+	pts.resize(segs)
+	for i in range(segs):
+		var a: float = float(i) * (TAU / float(segs))
+		var ca: float = cos(a)
+		var sa: float = sin(a)
+		var x_m: float = 1.0
+		var y_m: float = 1.0
+		var dx: float = 0.0
+		match style:
+			"titan":
+				x_m = 1.04 + 0.08 * maxf(0.0, sa)
+				y_m = 0.96 if sa < 0.0 else 1.02
+			"mimic":
+				x_m = 0.86 if sa < 0.0 else 1.04
+				y_m = 1.08 if sa < 0.0 else 0.96
+			"blue_ringed":
+				dx = -float(dir_key) * sa * 0.08
+				x_m = 0.95 + 0.07 * absf(ca)
+			"dumbo":
+				x_m = 1.05 + 0.06 * sa
+				y_m = 0.98
+			"air":
+				dx = -float(dir_key) * (-sa) * 0.14
+				x_m = 0.88 if sa < -0.3 else 1.0
+			"earth":
+				x_m = 1.08 - 0.10 * maxf(0.0, -sa)
+				y_m = 0.92 if sa < -0.4 else 1.02
+			"fire":
+				x_m = 0.88 if sa < -0.2 else 1.04
+				dx = -float(dir_key) * (-sa) * 0.06
+			"water":
+				x_m = 0.90 if sa < -0.2 else 1.05
+				y_m = 1.04 if sa < 0.0 else 0.96
+			"kraken":
+				x_m = (0.84 + 0.16 * maxf(0.0, -sa)) if sa < 0.0 else 1.06
+				y_m = 1.12 if sa < 0.0 else 0.96
+				dx = -float(dir_key) * (-sa) * 0.05
+		pts[i] = Vector2(ca * x_m + dx, sa * y_m)
+	_mantle_unit_cache[key] = pts
+	return pts
+
+
+func _draw_cached_mantle(canvas: CanvasItem, center: Vector2, rx: float, ry: float, style: String, f: float, col: Color) -> void:
+	var u: PackedVector2Array = _get_mantle_unit_poly(style, f)
+	var n: int = u.size()
+	if _work_mantle_poly.size() != n:
+		_work_mantle_poly.resize(n)
+	for i in range(n):
+		_work_mantle_poly[i] = Vector2(center.x + u[i].x * rx, center.y + u[i].y * ry)
+	canvas.draw_colored_polygon(_work_mantle_poly, col)
+
+
+static func _draw_bezier_ribbon(canvas: CanvasItem, p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, r0: float, r1: float, col: Color, outline_col: Color, outline_w: float) -> void:
+	var n: int = 10
+	var pts: PackedVector2Array = GameState.sample_cubic_bezier(p0, p1, p2, p3, n)
+	var poly := PackedVector2Array()
+	var out_poly := PackedVector2Array()
+	poly.resize(n * 2)
+	out_poly.resize(n * 2)
+	for j in range(n):
+		var tang: Vector2 = (pts[1] - pts[0]) if j == 0 else ((pts[n - 1] - pts[n - 2]) if j == n - 1 else (pts[j + 1] - pts[j - 1]))
+		if tang.length_squared() < 0.001:
+			tang = Vector2.RIGHT
+		else:
+			tang = tang.normalized()
+		var nm := Vector2(-tang.y, tang.x)
+		var r: float = lerpf(r0, r1, float(j) / float(n - 1))
+		poly[j] = pts[j] + nm * r
+		poly[n * 2 - 1 - j] = pts[j] - nm * r
+		out_poly[j] = pts[j] + nm * (r + outline_w)
+		out_poly[n * 2 - 1 - j] = pts[j] - nm * (r + outline_w)
+	canvas.draw_colored_polygon(out_poly, outline_col)
+	canvas.draw_colored_polygon(poly, col)
+
+
+static func _expand_poly(pts: PackedVector2Array, center: Vector2, pad: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(pts.size())
+	for i in range(pts.size()):
+		var d: Vector2 = pts[i] - center
+		var l: float = d.length()
+		out[i] = pts[i] + ((d / l) * pad if l > 0.001 else Vector2.ZERO)
+	return out
+
+
+func _draw_ellipse(canvas: CanvasItem, center: Vector2, rx: float, ry: float, col: Color) -> void:
+	if _unit_ellipse_poly.is_empty():
+		var segs: int = 20
+		_unit_ellipse_poly.resize(segs)
+		for i in range(segs):
+			var a: float = float(i) * (TAU / float(segs))
+			_unit_ellipse_poly[i] = Vector2(cos(a), sin(a))
+	var n: int = _unit_ellipse_poly.size()
+	if _work_ellipse_poly.size() != n:
+		_work_ellipse_poly.resize(n)
+	for i in range(n):
+		_work_ellipse_poly[i] = Vector2(center.x + _unit_ellipse_poly[i].x * rx, center.y + _unit_ellipse_poly[i].y * ry)
+	canvas.draw_colored_polygon(_work_ellipse_poly, col)
