@@ -926,12 +926,12 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		var elem_vfx: String = ""
 		match atk_style:
 			"air": elem_vfx = "hit_air"
-			"earth", "heavy": elem_vfx = "hit_earth"
+			"earth", "titan": elem_vfx = "hit_earth"
 			"fire": elem_vfx = "hit_fire"
 			"water": elem_vfx = "hit_water"
-			"blue_ring": elem_vfx = "hit_electric"
+			"blue_ringed": elem_vfx = "hit_electric"
 			"mimic", "dumbo": elem_vfx = "hit_ink"
-			"boss": elem_vfx = "hit_void"
+			"kraken": elem_vfx = "hit_void"
 		defender.trigger_element_reaction(atk_style, 0.42 if is_heavy else 0.28)
 		if elem_vfx != "":
 			vfx.spawn(elem_vfx, hit_pt, attacker.data["colors"]["accent"])
