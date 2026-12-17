@@ -382,6 +382,33 @@ func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
 		Input.start_joy_vibration(dev, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), clampf(dur, 0.05, 1.0))
 
 
+func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0) -> void:
+	var key: String = ""
+	var pitch_mul: float = 1.0
+	match style:
+		"blue_ring":
+			key = "elem_electric"
+		"fire":
+			key = "elem_fire"
+		"water":
+			key = "elem_water"
+		"earth":
+			key = "elem_earth"
+		"heavy":
+			key = "elem_earth"
+			pitch_mul = 0.85
+		"air":
+			key = "elem_air"
+		"mimic", "dumbo":
+			key = "elem_ink"
+		"boss":
+			key = "elem_void"
+		_:
+			return
+	var p_eff: float = clampf(combo_pitch * pitch_mul, 0.82, 1.30)
+	play(key, 0.04, -6.5 if is_heavy else -9.5, p_eff)
+
+
 func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0) -> void:
 	if _is_web and not _web_audio_unlocked:
 		return
@@ -429,6 +456,18 @@ func _generate_all_sfx() -> void:
 	_streams["rage"] = _make_tone(0.32, 180.0, 740.0, 0.52, true, 0.15)
 	_streams["taunt"] = _make_suction_pop(0.14)
 	_streams["trophy"] = _make_chord(0.36, [523.25, 659.25, 783.99, 1046.50, 1318.51], 0.50)
+	_streams["elem_electric"] = _make_electric_crackle(0.14)
+	_streams["elem_fire"] = _make_flame_whoosh(0.18)
+	_streams["elem_water"] = _make_water_splash(0.17)
+	_streams["elem_earth"] = _make_rock_crunch(0.20)
+	_streams["elem_air"] = _make_wind_slice(0.14)
+	_streams["elem_ink"] = _make_ink_splat_elem(0.16)
+	_streams["elem_void"] = _make_void_shimmer(0.22)
+	_streams["fight_gong"] = _make_fight_gong(0.38)
+	_streams["counter_hit"] = _make_chord(0.22, [1046.50, 1396.91, 1864.66], 0.50)
+	_streams["wall_break_boom"] = _make_wall_break_boom(0.52)
+	_streams["ko_finish"] = _make_ko_finish_boom(0.72)
+	_streams["pillar_shatter"] = _make_rock_crunch(0.34)
 
 
 func _build_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
@@ -566,4 +605,184 @@ func _make_ko_blast(dur: float) -> AudioStreamWAV:
 		var env: float = pow(1.0 - t, 1.4)
 		var rumble: float = sin(phase) * 0.7 + randf_range(-0.5, 0.5) * pow(1.0 - t, 2.2)
 		buf[i] = clampf(rumble * env * 0.85, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_electric_crackle(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var ph_c: float = 0.0
+	var ph_m: float = 0.0
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		ph_c += tau_sr * lerpf(1650.0, 520.0, pow(t, 0.65))
+		ph_m += tau_sr * 195.0
+		var zap: float = sin(ph_c + sin(ph_m) * 2.8)
+		var spike: float = randf_range(-1.0, 1.0) * (1.0 if (i % 7 < 2) else 0.25)
+		var env: float = minf(1.0, t * 40.0) * pow(1.0 - t, 1.7)
+		buf[i] = clampf((zap * 0.52 + spike * 0.48) * env * 0.62, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_flame_whoosh(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp: float = 0.0
+	var ph: float = 0.0
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		lp = lerpf(lp, randf_range(-1.0, 1.0), lerpf(0.22, 0.06, t))
+		ph += tau_sr * lerpf(260.0, 110.0, t)
+		var pop: float = randf_range(-1.0, 1.0) * 0.45 if (i % 29 == 0) else 0.0
+		var env: float = sin(PI * pow(t, 0.65)) * (1.0 - t * 0.35)
+		buf[i] = clampf((lp * 0.72 + sin(ph) * 0.35 + pop) * env * 0.75, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_water_splash(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp: float = 0.0
+	var ph1: float = 0.0
+	var ph2: float = 0.0
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		ph1 += tau_sr * (320.0 + 540.0 * pow(t, 1.4))
+		ph2 += tau_sr * (510.0 + sin(t * 28.0) * 180.0)
+		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.35)
+		var env: float = minf(1.0, t * 28.0) * pow(1.0 - t, 1.35)
+		buf[i] = clampf((sin(ph1) * 0.38 + sin(ph2) * 0.25 + lp * 0.55) * env * 0.68, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_rock_crunch(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var ph: float = 0.0
+	var lp: float = 0.0
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		ph += tau_sr * lerpf(135.0, 42.0, pow(t, 0.55))
+		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.42 if t < 0.35 else 0.16)
+		var grit: float = (1.0 if sin(ph * 3.1) > 0.2 else -0.6) * 0.28 * pow(1.0 - t, 2.0)
+		var env: float = pow(1.0 - t, 1.55)
+		buf[i] = clampf(tanh((sin(ph) * 0.65 + lp * 0.55 + grit) * env * 1.4), -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_wind_slice(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var prev: float = 0.0
+	var ph: float = 0.0
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		var nz: float = randf_range(-1.0, 1.0)
+		var hp: float = nz - prev * 0.72
+		prev = nz
+		ph += tau_sr * lerpf(1680.0, 620.0, pow(t, 0.8))
+		var env: float = sin(PI * pow(t, 0.55)) * pow(1.0 - t, 0.8)
+		buf[i] = clampf((hp * 0.52 + sin(ph) * 0.32) * env * 0.62, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_ink_splat_elem(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var ph: float = 0.0
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		ph += tau_sr * (140.0 + 460.0 * sin(PI * pow(t, 0.7)))
+		var splat: float = randf_range(-1.0, 1.0) * pow(1.0 - t, 2.4) * 0.42
+		var env: float = minf(1.0, t * 24.0) * pow(1.0 - t, 1.45)
+		buf[i] = clampf((sin(ph) * 0.68 + splat) * env * 0.72, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_void_shimmer(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var p1: float = 0.0
+	var p2: float = 0.0
+	var p_sub: float = 0.0
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		p1 += tau_sr * lerpf(580.0, 290.0, t)
+		p2 += tau_sr * lerpf(603.0, 311.0, t)
+		p_sub += tau_sr * lerpf(110.0, 52.0, pow(t, 0.7))
+		var env: float = minf(1.0, t * 20.0) * pow(1.0 - t, 1.35)
+		buf[i] = clampf((sin(p1) * 0.34 + sin(p2) * 0.34 + sin(p_sub) * 0.50) * env * 0.74, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_fight_gong(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		var tf: float = float(i)
+		var env: float = minf(1.0, t * 48.0) * pow(1.0 - t, 1.35)
+		var s: float = sin(tau_sr * 440.0 * tf) * 0.45 + sin(tau_sr * 659.25 * tf) * 0.32 + sin(tau_sr * 880.0 * tf) * 0.25 + sin(tau_sr * 1318.5 * tf) * 0.18 * pow(1.0 - t, 2.2)
+		buf[i] = clampf(s * env * 0.68, -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_wall_break_boom(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var ph: float = 0.0
+	var lp: float = 0.0
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		ph += tau_sr * lerpf(170.0, 34.0, pow(t, 0.55))
+		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.35 if t < 0.30 else 0.14)
+		var crack: float = randf_range(-1.0, 1.0) * 0.65 * pow(1.0 - minf(1.0, t * 3.5), 1.6)
+		var env: float = pow(1.0 - t, 1.25)
+		buf[i] = clampf(tanh((sin(ph) * 0.72 + lp * 0.50 + crack) * env * 1.45), -1.0, 1.0)
+	return _build_wav(buf)
+
+
+func _make_ko_finish_boom(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * SAMPLE_RATE)
+	var inv_n: float = 1.0 / float(n)
+	var tau_sr: float = TAU / float(SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var ph_sub: float = 0.0
+	var ph_hi: float = 0.0
+	for i in range(n):
+		var t: float = float(i) * inv_n
+		ph_sub += tau_sr * lerpf(210.0, 32.0, pow(t, 0.5))
+		ph_hi += tau_sr * lerpf(440.0, 880.0, pow(t, 0.65))
+		var snap: float = randf_range(-1.0, 1.0) * 0.65 * pow(1.0 - minf(1.0, t * 4.5), 1.8)
+		var shimmer: float = sin(ph_hi) * 0.32 * sin(PI * clampf((t - 0.08) / 0.92, 0.0, 1.0))
+		var env: float = pow(1.0 - t, 1.15)
+		buf[i] = clampf(tanh((sin(ph_sub) * 0.78 + snap + shimmer) * env * 1.45), -1.0, 1.0)
 	return _build_wav(buf)

@@ -32,6 +32,8 @@ var shake_mag: float = 0.0
 var slowmo_timer: float = 0.0
 var clash_cooldown: float = 0.0
 var dramatic_zoom: float = 0.0
+var ko_focus_timer: float = 0.0
+var ko_focus_pos: Vector2 = Vector2(640.0, 360.0)
 var frame_parity: int = 0
 var paused: bool = false
 var active_stage_id: int = GameState.StageId.CORAL_REEF
@@ -275,6 +277,8 @@ func _start_round(is_first: bool) -> void:
 	slowmo_timer = 0.0
 	clash_cooldown = 0.0
 	dramatic_zoom = 0.0
+	ko_focus_timer = 0.0
+	ko_focus_pos = Vector2(640.0, 360.0)
 	hud.round_num = round_num
 	hud.p1_wins = p1_wins
 	hud.p2_wins = p2_wins
@@ -286,6 +290,8 @@ func _start_round(is_first: bool) -> void:
 		phase_timer = 0.0
 		hud.show_banner(GameState.t("training_title"), "", Color("#a855f7"), 0.85, false)
 		return
+	p1.start_round_intro(360.0, -230.0 if is_first else -45.0, 0.72 if is_first else 0.36)
+	p2.start_round_intro(920.0, 230.0 if is_first else 45.0, 0.72 if is_first else 0.36)
 	phase = Phase.ROUND_INTRO
 	phase_timer = 1.45
 	var sub_vs: String = ""
@@ -369,6 +375,8 @@ func _process(raw_dt: float) -> void:
 		clash_cooldown = maxf(0.0, clash_cooldown - raw_dt)
 	if dramatic_zoom > 0.0:
 		dramatic_zoom = maxf(0.0, dramatic_zoom - raw_dt * 0.24)
+	if ko_focus_timer > 0.0:
+		ko_focus_timer = maxf(0.0, ko_focus_timer - raw_dt)
 	if slowmo_timer > 0.0:
 		slowmo_timer -= dt
 		dt *= 0.35
@@ -383,12 +391,15 @@ func _process(raw_dt: float) -> void:
 	match phase:
 		Phase.ROUND_INTRO:
 			phase_timer -= dt
-			p1.step_fighter(dt, {}, p2, false)
-			p2.step_fighter(dt, {}, p1, false)
+			p1.step_intro_visual(dt)
+			p2.step_intro_visual(dt)
 			if phase_timer <= 0.0:
+				p1.finish_round_intro()
+				p2.finish_round_intro()
 				phase = Phase.FIGHTING
 				hud.show_banner(GameState.t("fight"), "", Color("#ffd166"), 0.85)
-				SfxPlayer.play("ui_confirm", 0.03, -4.0)
+				SfxPlayer.play("fight_gong", 0.02, -3.5)
+				SfxPlayer.play("ui_confirm", 0.03, -6.0)
 
 		Phase.FIGHTING:
 			if is_training:
@@ -906,15 +917,22 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		var is_heavy: bool = bool(move_data.get("heavy", false))
 		var is_super: bool = bool(move_data.get("is_super", false))
 		var combo_pitch: float = 1.0 + minf(float(maxi(attacker.combo_hits - 1, 0)) * 0.06, 0.42)
-		SfxPlayer.play(str(move_data.get("sfx", "light_hit")), 0.04, -1.5 if is_heavy else -4.0, combo_pitch)
-		SfxPlayer.rumble(defender.player_idx, 0.7 if outcome == "ko" else (0.45 if is_heavy else 0.2), 0.9 if outcome == "ko" else (0.65 if is_heavy else 0.25), 0.28 if outcome == "ko" else (0.14 if is_heavy else 0.08))
 		var atk_style: String = str(attacker.data.get("style", ""))
+		SfxPlayer.play(str(move_data.get("sfx", "light_hit")), 0.04, -1.5 if is_heavy else -4.0, combo_pitch)
+		SfxPlayer.play_elemental_hit(atk_style, is_heavy, combo_pitch)
+		if bool(res.get("counter", false)):
+			SfxPlayer.play("counter_hit", 0.03, -4.5)
+		SfxPlayer.rumble(defender.player_idx, 0.7 if outcome == "ko" else (0.45 if is_heavy else 0.2), 0.9 if outcome == "ko" else (0.65 if is_heavy else 0.25), 0.28 if outcome == "ko" else (0.14 if is_heavy else 0.08))
 		var elem_vfx: String = ""
 		match atk_style:
 			"air": elem_vfx = "hit_air"
-			"earth": elem_vfx = "hit_earth"
+			"earth", "heavy": elem_vfx = "hit_earth"
 			"fire": elem_vfx = "hit_fire"
 			"water": elem_vfx = "hit_water"
+			"blue_ring": elem_vfx = "hit_electric"
+			"mimic", "dumbo": elem_vfx = "hit_ink"
+			"boss": elem_vfx = "hit_void"
+		defender.trigger_element_reaction(atk_style, 0.42 if is_heavy else 0.28)
 		if elem_vfx != "":
 			vfx.spawn(elem_vfx, hit_pt, attacker.data["colors"]["accent"])
 		if is_heavy or is_super or elem_vfx == "":
@@ -922,9 +940,15 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		hitstop_timer = 0.14 if outcome == "ko" else (0.08 if is_super else (0.06 if is_heavy else 0.032))
 		shake_mag = 18.0 if outcome == "ko" else (12.0 if is_heavy else 5.0)
 		if outcome == "ko":
-			SfxPlayer.duck_music(0.9)
-			slowmo_timer = 0.85
-			dramatic_zoom = 0.16
+			stage.trigger_ko_finish(hit_pt, attacker.data["colors"]["accent"])
+			ko_focus_timer = 0.78
+			ko_focus_pos = hit_pt
+			hitstop_timer = 0.18
+			SfxPlayer.duck_music(0.95)
+			SfxPlayer.play("ko_finish", 0.02, -1.5)
+			slowmo_timer = 0.95
+			dramatic_zoom = 0.24
+			shake_mag = 22.0
 	elif outcome == "blocked" or outcome == "armor":
 		if outcome == "blocked":
 			attacker.on_blaze_block_pressure()
@@ -1065,8 +1089,10 @@ func _step_projectiles(dt: float) -> void:
 						if proj.kind == "ink_clone":
 							vfx.spawn("callout", proj.position + Vector2(0.0, -68.0), Color("#2ec4b6"), GameState.t("decoy_boom"))
 						var pvfx: String = "hit_heavy"
-						if proj.kind in ["ink_cloud", "ink_clone", "ink_blade", "void_orb", "abyss_tentacle"]:
-							pvfx = "ink_burst"
+						if proj.kind in ["ink_cloud", "ink_clone", "ink_blade"]:
+							pvfx = "hit_ink"
+						elif proj.kind in ["void_orb", "abyss_tentacle"]:
+							pvfx = "hit_void"
 						elif proj.kind == "volt_mine":
 							pvfx = "proj_explode_electric"
 						elif proj.kind == "bubble":
@@ -1080,15 +1106,28 @@ func _step_projectiles(dt: float) -> void:
 						elif proj.kind in ["tidal_wave", "geyser", "super_wave"]:
 							pvfx = "hit_water"
 						vfx.spawn(pvfx, proj.position, proj.color_main)
-						if pvfx != "hit_heavy" and pvfx != "ink_burst" and pvfx != "proj_explode_electric":
+						if pvfx != "hit_heavy" and pvfx != "hit_ink" and pvfx != "hit_void" and pvfx != "proj_explode_electric":
 							vfx.spawn("hit_heavy", proj.position, proj.color_main)
 						SfxPlayer.play("ink_splat" if proj.kind in ["ink_cloud", "ink_clone", "void_orb", "abyss_tentacle"] else "heavy_hit", 0.08, -2.5)
+						if owner_f != null:
+							var p_style: String = str(owner_f.data.get("style", ""))
+							SfxPlayer.play_elemental_hit(p_style, true, 1.0)
+							target.trigger_element_reaction(p_style, 0.34)
+						if bool(res.get("counter", false)):
+							SfxPlayer.play("counter_hit", 0.03, -4.5)
 						SfxPlayer.rumble(target.player_idx, 0.4, 0.6, 0.14)
 						shake_mag = 10.0 if is_sup else 6.0
 						if p_out == "ko":
-							SfxPlayer.duck_music(0.9)
-							slowmo_timer = 0.85
-							dramatic_zoom = 0.16
+							var k_acc: Color = owner_f.data["colors"]["accent"] if owner_f != null else proj.color_main
+							stage.trigger_ko_finish(proj.position, k_acc)
+							ko_focus_timer = 0.78
+							ko_focus_pos = proj.position
+							hitstop_timer = 0.18
+							SfxPlayer.duck_music(0.95)
+							SfxPlayer.play("ko_finish", 0.02, -1.5)
+							slowmo_timer = 0.95
+							dramatic_zoom = 0.24
+							shake_mag = 22.0
 		i -= 1
 	if p1 != null:
 		p1.free_proj_active = p1_free_proj
@@ -1131,6 +1170,9 @@ func _update_camera(dt: float) -> void:
 		return
 	var target_x: float = (p1.position.x + p2.position.x) * 0.5
 	var mid_x: float = clampf(target_x, 560.0, 720.0)
+	if ko_focus_timer > 0.0:
+		var focus_w: float = clampf(ko_focus_timer / 0.78, 0.0, 1.0) * 0.48
+		mid_x = lerpf(mid_x, clampf(ko_focus_pos.x, 520.0, 760.0), focus_w)
 	var dist: float = absf(p1.position.x - p2.position.x)
 	var is_touch: bool = GameState.is_touch_active()
 	var base_zoom: float = clampf(1.22 - dist * 0.00024, 1.00, 1.18) if is_touch else clampf(1.12 - dist * 0.00018, 0.98, 1.10)
@@ -1356,7 +1398,9 @@ func _damage_temple_pillar(idx: int, dmg_hits: int, attacker: Fighter, victim: F
 	SfxPlayer.play("wall_bounce", 0.06, -3.0, 1.05 if int(pil["hp"]) > 0 else 0.78)
 	shake_mag = maxf(shake_mag, 8.0 if int(pil["hp"]) > 0 else 15.0)
 	if int(pil["hp"]) == 0:
+		stage.trigger_pillar_shatter_fx(px_i)
 		stage.add_floor_decal(px_i, "crack", Color("#2dd4bf"))
+		SfxPlayer.play("pillar_shatter", 0.04, -2.5)
 		vfx.spawn("super_ring", Vector2(px_i, Fighter.FLOOR_Y - 72.0), Color("#fbbf24"))
 		vfx.spawn("callout", Vector2(px_i, Fighter.FLOOR_Y - 158.0), Color("#fbbf24"), GameState.t("pillar_break_call"))
 		if victim != null and victim.state != Fighter.State.KO and absf(victim.position.x - px_i) <= 135.0:
@@ -1398,6 +1442,7 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 		stage.set_wall_cracks(2 - wall_integrity[0], 2 - wall_integrity[1])
 		stage.trigger_wall_hit_fx(wall_idx, false, impact_y)
 		SfxPlayer.play("wall_bounce", 0.04, -2.0, 0.85)
+		SfxPlayer.play("counter_hit", 0.03, -5.0)
 		vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 60.0), Color("#ffd166"))
 		vfx.spawn("callout", Vector2(wall_x + (90.0 if wall_idx == 0 else -90.0), 290.0), Color("#ffd166"), GameState.t("wall_crack_call"))
 		return
@@ -1413,7 +1458,7 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 	slowmo_timer = 0.0
 	shake_mag = 22.0
 	dramatic_zoom = 0.24
-	SfxPlayer.play("wall_bounce", 0.03, -1.0, 0.68)
+	SfxPlayer.play("wall_break_boom", 0.02, -1.5)
 	SfxPlayer.play("clash", 0.03, -2.0, 0.82)
 	SfxPlayer.rumble(0, 0.8, 1.0, 0.30)
 	SfxPlayer.rumble(1, 0.8, 1.0, 0.30)

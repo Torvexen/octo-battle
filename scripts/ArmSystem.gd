@@ -1435,11 +1435,14 @@ func draw_arm_vfx_overlay(
 	is_active_attack: bool,
 	is_anchored: bool,
 	is_all_free_air: bool = false,
-	guard_ratio: float = 1.0
+	guard_ratio: float = 1.0,
+	style: String = "",
+	is_heavy_or_super: bool = false
 ) -> void:
 	## Draws glowing attack slash smears & stance rings OUTSIDE CanvasGroup silhouette outline.
 	var accent_col: Color = colors["accent"]
 	var aa: bool = not _is_web
+	var w_mult: float = 1.32 if is_heavy_or_super else 1.0
 	for i in range(ARM_COUNT):
 		var pts: PackedVector2Array = points[i]
 		var role: int = roles[i]
@@ -1448,7 +1451,7 @@ func draw_arm_vfx_overlay(
 		if role == Role.ATTACK and is_active_attack and hist.size() >= 2:
 			if m_hist.size() >= hist.size():
 				for k in range(hist.size() - 1):
-					var q_a: float = (1.0 - float(k) / float(hist.size())) * 0.34
+					var q_a: float = (1.0 - float(k) / float(hist.size())) * (0.40 if is_heavy_or_super else 0.34)
 					var q_col := Color(accent_col.r, accent_col.g, accent_col.b, q_a)
 					var a: Vector2 = hist[k]
 					var b: Vector2 = hist[k + 1]
@@ -1463,12 +1466,77 @@ func draw_arm_vfx_overlay(
 			for hp in hist:
 				trail_pts.append(hp)
 			for k in range(trail_pts.size() - 1):
-				var alpha: float = (1.0 - float(k) / float(trail_pts.size())) * 0.75
-				var w: float = lerpf(20.0, 4.0, float(k) / float(trail_pts.size())) * body_scale
+				var alpha: float = (1.0 - float(k) / float(trail_pts.size())) * 0.78
+				var w: float = lerpf(20.0, 4.0, float(k) / float(trail_pts.size())) * body_scale * w_mult
 				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(accent_col.r, accent_col.g, accent_col.b, alpha * 0.68), w + 6.0, aa)
 				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(1.0, 1.0, 1.0, alpha * 0.92), w * 0.45, aa)
-			canvas.draw_circle(pts[POINTS_PER_ARM - 1], 11.0 * body_scale, Color(accent_col.r, accent_col.g, accent_col.b, 0.55))
-			canvas.draw_circle(pts[POINTS_PER_ARM - 1], 6.0 * body_scale, Color(1.0, 1.0, 1.0, 0.85))
+
+			# Signature elemental smear crest overlays along active strike arc
+			var tip_now: Vector2 = pts[POINTS_PER_ARM - 1]
+			match style:
+				"blue_ring":
+					for k in range(mini(trail_pts.size() - 1, 5)):
+						var a_e: float = (1.0 - float(k) / 5.0) * 0.90
+						var p0: Vector2 = trail_pts[k]
+						var p1: Vector2 = trail_pts[k + 1]
+						var mid_e: Vector2 = (p0 + p1) * 0.5
+						var d_e: Vector2 = p1 - p0
+						var perp_e: Vector2 = Vector2(-d_e.y, d_e.x).normalized() * (11.0 * body_scale * (1.0 if k % 2 == 0 else -1.0))
+						canvas.draw_line(p0, mid_e + perp_e, Color(0.99, 0.88, 0.28, a_e), 2.8 * body_scale, aa)
+						canvas.draw_line(mid_e + perp_e, p1, Color(0.22, 0.88, 1.0, a_e), 2.4 * body_scale, aa)
+					canvas.draw_circle(tip_now + Vector2(6.0, -5.0) * body_scale, 3.8 * body_scale, Color("#fde047"))
+				"fire":
+					for k in range(mini(trail_pts.size() - 1, 5)):
+						var a_f: float = (1.0 - float(k) / 5.0) * 0.82
+						var d_f: Vector2 = (trail_pts[k + 1] - trail_pts[k]).normalized()
+						var n_f := Vector2(-d_f.y, d_f.x) * (7.5 * body_scale)
+						canvas.draw_line(trail_pts[k] + n_f, trail_pts[k + 1] + n_f * 0.6, Color(0.98, 0.36, 0.08, a_f), 6.5 * body_scale, aa)
+						if k % 2 == 0:
+							canvas.draw_circle(trail_pts[k] - n_f * 1.15, (4.2 - float(k) * 0.5) * body_scale, Color(1.0, 0.85, 0.24, a_f))
+				"water":
+					for k in range(mini(trail_pts.size() - 1, 5)):
+						var a_w: float = (1.0 - float(k) / 5.0) * 0.85
+						var d_w: Vector2 = (trail_pts[k + 1] - trail_pts[k]).normalized()
+						var n_w := Vector2(-d_w.y, d_w.x) * (6.5 * body_scale)
+						canvas.draw_line(trail_pts[k] + n_w, trail_pts[k + 1] + n_w, Color(0.73, 0.92, 1.0, a_w), 4.2 * body_scale, aa)
+						if k < 3:
+							canvas.draw_circle(trail_pts[k + 1] + n_w * 1.6, 3.4 * body_scale, Color(0.88, 0.98, 1.0, a_w))
+				"earth":
+					for k in range(mini(trail_pts.size() - 1, 4)):
+						var a_ea: float = (1.0 - float(k) / 4.0) * 0.85
+						canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(0.96, 0.62, 0.06, a_ea * 0.72), 14.0 * body_scale * w_mult, aa)
+						if k == 1 or k == 2:
+							var flk: Vector2 = trail_pts[k] + Vector2(-8.0 if k == 1 else 9.0, -11.0 if k == 1 else 10.0) * body_scale
+							var flk_sz: float = 5.2 * body_scale
+							canvas.draw_colored_polygon(PackedVector2Array([
+								flk + Vector2(0.0, -flk_sz),
+								flk + Vector2(flk_sz, 0.0),
+								flk + Vector2(0.0, flk_sz),
+								flk + Vector2(-flk_sz, 0.0),
+							]), Color("#22c55e" if k == 1 else "#fbbf24"))
+				"air":
+					for k in range(mini(trail_pts.size() - 1, 5)):
+						var a_air: float = (1.0 - float(k) / 5.0) * 0.86
+						var d_a: Vector2 = (trail_pts[k + 1] - trail_pts[k]).normalized()
+						var n_a := Vector2(-d_a.y, d_a.x) * (7.0 * body_scale)
+						canvas.draw_line(trail_pts[k] + n_a, trail_pts[k + 1] + n_a, Color(0.65, 0.96, 0.82, a_air), 2.6 * body_scale, aa)
+						canvas.draw_line(trail_pts[k] - n_a, trail_pts[k + 1] - n_a, Color(1.0, 1.0, 1.0, a_air * 0.90), 2.2 * body_scale, aa)
+				"heavy":
+					for k in range(mini(trail_pts.size() - 1, 4)):
+						var a_h: float = (1.0 - float(k) / 4.0) * 0.80
+						canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(0.96, 0.25, 0.37, a_h * 0.60), 16.0 * body_scale * w_mult, aa)
+					canvas.draw_arc(tip_now, 14.0 * body_scale * w_mult, 0.0, TAU, 10 if _is_web else 14, Color(1.0, 0.82, 0.24, 0.82), 2.6 * body_scale, aa)
+				"mimic", "dumbo", "boss":
+					for k in range(mini(trail_pts.size() - 1, 5)):
+						var a_v: float = (1.0 - float(k) / 5.0) * 0.82
+						var d_v: Vector2 = (trail_pts[k + 1] - trail_pts[k]).normalized()
+						var n_v := Vector2(-d_v.y, d_v.x) * (6.2 * body_scale)
+						canvas.draw_line(trail_pts[k] + n_v, trail_pts[k + 1] + n_v, Color(0.66, 0.33, 0.97, a_v), 3.4 * body_scale, aa)
+						if k % 2 == 1:
+							canvas.draw_circle(trail_pts[k] - n_v * 1.2, 3.6 * body_scale, Color(0.11, 0.07, 0.22, a_v))
+
+			canvas.draw_circle(tip_now, (13.0 if is_heavy_or_super else 11.0) * body_scale, Color(accent_col.r, accent_col.g, accent_col.b, 0.58))
+			canvas.draw_circle(tip_now, (7.0 if is_heavy_or_super else 6.0) * body_scale, Color(1.0, 1.0, 1.0, 0.88))
 
 		if is_anchored and role == Role.LOCOMOTION:
 			var tip_pt: Vector2 = pts[POINTS_PER_ARM - 1]
