@@ -2,6 +2,7 @@ class_name BattleHUD
 extends CanvasLayer
 ## High-polish anime arcade HUD: skewed metallic health bars, painted fighter portraits,
 ## GLSL liquid-ink Super meters, live 8-arm allocation capsules, dramatic Super Cut-in slash,
+## Training toolbar/trials/input history, Pause/Match-Over modals, Replay badge, and TouchControls host.
 ## pre-fight VS banner, combo counters, pause/move-list modal, and rematch menu.
 
 signal resume_requested
@@ -153,6 +154,7 @@ func _ready() -> void:
 	_sync_viewport_layout()
 
 
+## Recomputes centered 1280x720 canvas scale, safe-area inset margins, and edge-pinned backdrop rects.
 func _sync_viewport_layout() -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if vp.x < 100.0:
@@ -173,6 +175,7 @@ func _sync_viewport_layout() -> void:
 			ctr.size = safe_r.size / s
 
 
+## Repositions top toolbar/training panels when virtual TouchControls are active to avoid overlap on phones.
 func _layout_for_touch(touch_on: bool) -> void:
 	_last_touch_layout = touch_on
 	if touch_on:
@@ -272,6 +275,7 @@ func _build_ink_shader_bars() -> void:
 	hud_root.add_child(ink_bar_p2)
 
 
+## Binds both fighters to HUD meters, portraits, and TouchControls, resetting round-win pips.
 func bind_fighters(f1: Fighter, f2: Fighter) -> void:
 	p1 = f1
 	p2 = f2
@@ -296,6 +300,7 @@ func bind_fighters(f1: Fighter, f2: Fighter) -> void:
 	_refresh_move_lists()
 
 
+## Displays an animated center battle banner (Round X, FIGHT!, KO, or pre-fight VS banner).
 func show_banner(main_txt: String, sub_txt: String = "", col: Color = Color("#ffd166"), dur: float = 1.3, is_vs: bool = false) -> void:
 	banner_text = main_txt
 	banner_subtext = sub_txt
@@ -305,6 +310,7 @@ func show_banner(main_txt: String, sub_txt: String = "", col: Color = Color("#ff
 	show_vs_splash = is_vs
 
 
+## Triggers the full-width anime portrait slash Cut-in when a fighter unleashes an 8-Arm Super.
 func trigger_super_cutin(attacker: Fighter) -> void:
 	cutin_timer = cutin_duration
 	cutin_from_left = (attacker.player_idx == 0)
@@ -341,6 +347,7 @@ func _apply_pause_mode_buttons() -> void:
 		pause_menu_btn.text = GameState.t("main_menu")
 
 
+## Toggles the Pause modal overlay, refreshes localized controls copy, and hides virtual touch input while paused.
 func set_paused_ui(is_paused: bool) -> void:
 	if not is_paused and confirm_overlay != null:
 		confirm_overlay.visible = false
@@ -356,6 +363,7 @@ func set_paused_ui(is_paused: bool) -> void:
 			_suppress_focus_sfx = false
 
 
+## Populates and reveals the Match-Over modal with stats, Arcade progression actions, and optional Replay playback button.
 func show_match_over(
 	winner_name: String,
 	stats_text: String = "",
@@ -407,6 +415,7 @@ func show_match_over(
 	_suppress_focus_sfx = false
 
 
+## Hides the Match-Over overlay and restores touch-overlay readiness.
 func hide_match_over() -> void:
 	if confirm_overlay != null:
 		confirm_overlay.visible = false
@@ -789,10 +798,12 @@ func _open_quit_confirm(on_confirm: Callable) -> void:
 		_suppress_focus_sfx = false
 
 
+## Returns true if the destructive quit confirmation modal is currently visible.
 func is_confirm_open() -> bool:
 	return confirm_overlay != null and confirm_overlay.visible
 
 
+## Dismisses the quit confirmation modal and restores background modal button focus.
 func close_confirm() -> void:
 	if confirm_overlay != null:
 		confirm_overlay.visible = false

@@ -1,7 +1,8 @@
 class_name AIController
 extends RefCounted
-## Balanced species-aware fighting game AI with distinct Easy, Medium, and Hard presets.
-## Includes natural human-like pauses after attacking so players always get fair turns to counter.
+## Balanced species-aware fighting game AI with Easy, Medium, and Hard/Boss presets.
+## Adapts in real time to opponent habits (jump spam, projectile zoning, button mashing) scaled by
+## difficulty, while preserving fair human counterplay windows via post-attack breathers.
 
 var difficulty: int = GameState.AIDifficulty.MEDIUM
 var is_boss: bool = false
@@ -23,11 +24,13 @@ var _seen_proj_ids: Dictionary = {}
 var _proj_sense_cd: float = 0.0
 
 
+## Creates an AI controller tuned for the given AIDifficulty and boss flag.
 func _init(diff: int = GameState.AIDifficulty.MEDIUM, boss: bool = false) -> void:
 	difficulty = diff
 	is_boss = boss
 
 
+## Clears per-round decision timers while decaying adaptive habit reads partially across rounds.
 func reset_for_round() -> void:
 	think_timer = 0.0
 	breather_timer = 0.0
@@ -47,6 +50,7 @@ func reset_for_round() -> void:
 	_proj_sense_cd = 0.0
 
 
+## Evaluates spacing, projectile/stage hazards, habit reads, and species doctrine to produce one tick of AI input.
 func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, stage_props: Dictionary = {}) -> Dictionary:
 	var inp: Dictionary = {
 		"move_x": 0.0,

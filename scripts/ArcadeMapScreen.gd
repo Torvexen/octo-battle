@@ -73,6 +73,7 @@ func _ready() -> void:
 	_sync_viewport_layout()
 
 
+## Returns true once the player has cleared at least Stage 1 or drafted a blessing (triggers quit confirmation).
 func _is_run_in_progress() -> bool:
 	return GameState.arcade_stage > 0 or not GameState.arcade_relics.is_empty()
 
@@ -177,6 +178,7 @@ func _close_quit_confirm() -> void:
 			_btn_primary.grab_focus()
 
 
+## Switches the Arcade hub between MAP, DIALOGUE, RELIC, and ENDING modes and rebuilds buttons/BGM.
 func _switch_mode(new_mode: int) -> void:
 	mode = new_mode
 	_hovered_active = false
@@ -394,6 +396,7 @@ func _get_fighter_info(fid: int) -> Dictionary:
 	return FighterRoster.get_by_id(fid)
 
 
+## Scales and centers the 1280x720 hub within viewport safe-area insets and aligns the quit modal.
 func _sync_viewport_layout() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0:
@@ -456,6 +459,7 @@ func _node_center(depth: int, is_he: bool) -> Vector2:
 	return Vector2(cx, cy)
 
 
+## Draws the serpentine 8-stage Arcade campaign map with rival badges, trial tags, and active stage highlight.
 func _draw_map_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 	# Header pill
 	GameState.draw_ocean_card(self, Rect2(220.0, 14.0, 840.0, 46.0), Color(0.02, 0.075, 0.165, 0.88), Color(0.22, 0.74, 0.97, 0.6), 16, 2, 10)
@@ -673,6 +677,7 @@ func _draw_dialogue_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 	GameState.draw_ui_text(self, f_bold, Vector2(box.position.x + 28.0, box.end.y - 16.0), step_ind, HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 56.0, 14, Color(0.75, 0.88, 0.98, 0.72))
 
 
+## Draws the 3-card Abyssal Blessing draft screen at milestone stages (after Stages 2, 4, and 6).
 func _draw_relic_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 	GameState.draw_ocean_card(self, Rect2(200.0, 32.0, 880.0, 90.0), Color(0.02, 0.075, 0.165, 0.90), Color("#ffd166"), 18, 2, 12)
 	GameState.draw_ui_text(self, f_bold, Vector2(220.0, 74.0), GameState.t("relic_title"), HORIZONTAL_ALIGNMENT_CENTER, 840.0, 28, Color("#ffd166"))
@@ -714,6 +719,7 @@ func _draw_relic_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 		GameState.draw_ui_multiline(self, f_reg, Vector2(r.position.x + 22.0, r.position.y + 296.0), ds, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 44.0, 16, 4, Color("#e0f2fe"))
 
 
+## Draws the champion epilogue card, run stats summary, and calibrated S/A/B/C rank stamp.
 func _draw_ending_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 	var card := Rect2(95.0, 42.0, 1090.0, 584.0)
 	GameState.draw_ocean_card(self, card, Color(0.025, 0.08, 0.18, 0.94), Color("#ffd166"), 24, 3, 22)

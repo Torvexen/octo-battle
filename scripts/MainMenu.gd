@@ -78,6 +78,7 @@ func _ready() -> void:
 	SfxPlayer.play_bgm("menu_title")
 
 
+## Scales and centers MainMenu inside safe insets and aligns modal backdrop overlays across wide/4:3 screens.
 func _sync_viewport_layout() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0:
@@ -101,6 +102,7 @@ func _sync_viewport_layout() -> void:
 			ctr.size = safe_r.size / s
 
 
+## Rebuilds top bar, mode buttons, and Settings/Records/Guide modals cleanly (used on init and language switches).
 func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> void:
 	_initializing = true
 	_focus_map.clear()
@@ -234,6 +236,7 @@ func _open_modal(which: String) -> void:
 	_set_modal_visible(which)
 
 
+## Disables background menu focus traversal while a modal overlay is open so keyboard/gamepad focus stays trapped.
 func _set_bg_focus_enabled(enabled: bool) -> void:
 	var fm: Control.FocusMode = Control.FOCUS_ALL if enabled else Control.FOCUS_NONE
 	for b in [_btn_lang, _btn_records, _btn_guide, _btn_settings, _btn_arcade, _btn_ai, _btn_2p, _btn_train]:
@@ -241,6 +244,7 @@ func _set_bg_focus_enabled(enabled: bool) -> void:
 			b.focus_mode = fm
 
 
+## Shows the named modal ("settings", "records", "guide"), traps focus, and moves focus onto its close button.
 func _set_modal_visible(which: String) -> void:
 	_active_modal = which
 	_set_bg_focus_enabled(which == "")
@@ -269,6 +273,7 @@ func _set_modal_visible(which: String) -> void:
 		_btn_guide_close.grab_focus()
 
 
+## Closes the active modal overlay and restores focus to the triggering top-bar button.
 func _close_modal() -> void:
 	var prev: String = _active_modal
 	SfxPlayer.play("ui_move", 0.04, -6.0)
@@ -287,6 +292,7 @@ func _bind_backdrop_close(ov: ColorRect, panel: PanelContainer) -> void:
 	)
 
 
+## Builds the Settings modal (audio toggles, AI difficulty, touch mode, match pace, rounds to win, fullscreen).
 func _build_settings_modal() -> void:
 	_settings_overlay = ColorRect.new()
 	_settings_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -492,6 +498,7 @@ func _build_settings_modal() -> void:
 	vbox.add_child(_settings_close_btn)
 
 
+## Builds the Visual Records modal (combo/streak/score stats, per-fighter Arcade medals, and Watch Last Match replay).
 func _build_records_modal() -> void:
 	_records_overlay = ColorRect.new()
 	_records_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -554,6 +561,7 @@ func _build_records_modal() -> void:
 	rec_btn_row.add_child(_records_close_btn)
 
 
+## Builds the tabbed Guide modal covering Controls (Desktop/Gamepad/Touch) and 8-Arm / OCTO-FLOW combat mechanics.
 func _build_guide_modal() -> void:
 	_guide_overlay = ColorRect.new()
 	_guide_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)

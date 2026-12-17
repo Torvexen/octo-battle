@@ -1,7 +1,8 @@
 class_name Fighter
 extends Node2D
-## Core fighting-game octopus fighter with 8-arm state allocation, balanced moveset,
-## combo scaling, Anchor Armor, Suction Grapple, Venom/Ink debuffs, and expressive procedural rendering.
+## Core fighting-game octopus fighter state machine with 8-arm allocation, OCTO-FLOW moveset,
+## combo scaling, Anchor Armor, Suction Grapple, Wall Cling/Bounce, and Venom/Ink/Burn debuffs.
+## Rendering and signature trait state updates are delegated to FighterRenderer and FighterTraits.
 
 signal attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_world: Rect2)
 signal spawn_projectile(proj: Projectile)
@@ -244,6 +245,7 @@ func _update_body_shader_uniforms() -> void:
 	_get_renderer().update_body_shader_uniforms(self)
 
 
+## Initializes fighter identity, palette, base stats, and render layers, then resets for round 1.
 func setup(p_idx: int, fighter_id: int, p_is_ai: bool, start_x: float, start_facing: int, palette_idx: int = 0, boss_mode: bool = false) -> void:
 	_ensure_render_layers()
 	player_idx = p_idx
@@ -282,6 +284,7 @@ func setup(p_idx: int, fighter_id: int, p_is_ai: bool, start_x: float, start_fac
 	reset_for_round(start_x, start_facing, true)
 
 
+## Applies Arcade Blessings, stage hazard modifiers, and difficulty HP/damage tuning before combat begins.
 func apply_arcade_modifiers(
 	relic_bonuses: Dictionary,
 	stage_mod: String,
@@ -329,6 +332,7 @@ func apply_arcade_modifiers(
 			dmg_deal_mult *= 1.15
 
 
+## Resets HP, timers, debuffs, arm allocations, and position for the start of a round.
 func reset_for_round(start_x: float, start_facing: int, first_round: bool = false) -> void:
 	hp = max_hp
 	if first_round:
@@ -449,6 +453,7 @@ func on_projectile_hit_connected(proj_kind: String) -> void:
 	FighterTraits.on_projectile_hit_connected(self, proj_kind)
 
 
+## Temporarily restricts up to 2 opponent arms via Tentacle Clash entanglement, trimming reach cleanly.
 func apply_entangle(duration: float, arms: int = 2) -> void:
 	if state == State.KO:
 		return
@@ -459,16 +464,19 @@ func apply_entangle(duration: float, arms: int = 2) -> void:
 	spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#c084fc"), GameState.t("entangled_call"))
 
 
+## Grants Wall-Break Momentum speed/ink bonus to the attacker upon shattering an arena boundary.
 func grant_wall_break_momentum(duration: float = 8.0) -> void:
 	momentum_timer = maxf(momentum_timer, duration)
 	ink = minf(INK_MAX, ink + 30.0)
 	spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#ffd166"), "")
 
 
+## Returns true if the fighter is actively guarding or locked in blockstun.
 func is_guarding() -> bool:
 	return state == State.BLOCKSTUN or (block_held and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR])
 
 
+## Returns true when holding a low/crouching guard that stops lows but loses to overheads.
 func is_crouch_guarding() -> bool:
 	return is_guarding() and (state == State.CROUCH_ANCHOR or crouch_block_held)
 
@@ -477,6 +485,7 @@ func is_anchored() -> bool:
 	return grounded and state == State.CROUCH_ANCHOR
 
 
+## Computes the fighter's world-space hurtbox Rect2 (lowered when crouching or Aqua sliding).
 func get_hurtbox_world() -> Rect2:
 	var s: float = float(data["body_scale"])
 	var is_sliding: bool = (state in [State.ATTACK_ACTIVE, State.ATTACK_STARTUP] and str(current_move.get("tag", "")) == "water_slide")
@@ -489,6 +498,7 @@ func get_strike_visual_point() -> Vector2:
 	return position + arm_system.get_active_strike_tip_local()
 
 
+## Returns the active world-space hitbox Rect2 during ATTACK_ACTIVE, or an empty Rect2 otherwise.
 func get_active_hitbox_world() -> Rect2:
 	if state != State.ATTACK_ACTIVE or current_move.is_empty():
 		return Rect2()
@@ -505,6 +515,7 @@ func get_active_hitbox_world() -> Rect2:
 	return Rect2(x_start, position.y + y_off - box_h * 0.5, reach, box_h)
 
 
+## Advances one deterministic physics/state-machine tick: timers, inputs, moves, IK arms, and shader uniforms.
 func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bool) -> void:
 	anim_time += dt
 	squash = squash.lerp(Vector2.ONE, clampf(dt * 12.0, 0.0, 1.0))
@@ -967,6 +978,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	_queue_all_redraws()
 
 
+## Enters the round-intro swim-in animation toward target_x.
 func start_round_intro(target_x: float, from_offset_x: float, dur: float) -> void:
 	intro_target_x = target_x
 	intro_start_x = target_x + from_offset_x
@@ -981,6 +993,7 @@ func start_round_intro(target_x: float, from_offset_x: float, dur: float) -> voi
 	squash = Vector2(1.16, 0.86)
 
 
+## Advances the non-combat round-intro swim-in animation and eye/arm motion.
 func step_intro_visual(dt: float) -> void:
 	if data.is_empty():
 		return
@@ -1051,6 +1064,7 @@ func step_intro_visual(dt: float) -> void:
 	_queue_all_redraws()
 
 
+## Snaps to the round start stance cleanly once the intro sequence finishes.
 func finish_round_intro() -> void:
 	intro_timer = 0.0
 	intro_duration = 0.0
@@ -1060,12 +1074,14 @@ func finish_round_intro() -> void:
 	state = State.IDLE
 
 
+## Flashes an elemental status tint reaction on hit (electric, fire, ink, void, etc.).
 func trigger_element_reaction(style: String, dur: float = 0.36) -> void:
 	elem_react_kind = style
 	elem_react_dur = maxf(0.12, dur)
 	elem_react_timer = elem_react_dur
 
 
+## Animates procedural posture and arm trailing during Wall-Break cutscene transitions.
 func step_cutscene_visual(dt: float) -> void:
 	if data.is_empty():
 		return
@@ -2917,6 +2933,7 @@ func _update_attack_movement(dt: float) -> void:
 	_apply_physics(dt)
 
 
+## Emits attack_hit_attempt during active strike frames when multi_hits_left > 0.
 func emit_active_hit_if_ready(dt: float) -> void:
 	if state != State.ATTACK_ACTIVE or current_move.is_empty():
 		return
@@ -2932,6 +2949,7 @@ func emit_active_hit_if_ready(dt: float) -> void:
 		attack_hit_attempt.emit(self, current_move, hb)
 
 
+## Updates attacker combo state, cancel eligibility, and grapple hold transition when a strike connects.
 func notify_hit_connected(was_grapple: bool, target: Fighter) -> void:
 	multi_hits_left -= 1
 	multi_hit_timer = float(current_move.get("hit_interval", 0.14))
@@ -2954,6 +2972,7 @@ func notify_hit_connected(was_grapple: bool, target: Fighter) -> void:
 		target.enter_grappled(codename == "cloud")
 
 
+## Places the defender into GRAPPLED state when caught by a throw or bubble trap.
 func enter_grappled(bubble_trap: bool = false) -> void:
 	state = State.GRAPPLED
 	is_bubble_trapped = bubble_trap
@@ -3060,6 +3079,7 @@ func apply_direct_throw_damage(raw_damage: float, kb: Vector2, attacker: Fighter
 		state_timer = 0.45
 
 
+## Resolves incoming strike/projectile damage, guard/parry checks, super armor, debuffs, knockback, and KO.
 func receive_hit(
 	raw_damage: float,
 	kb_dir_x: float,

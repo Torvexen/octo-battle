@@ -1,7 +1,7 @@
 class_name StageRenderer
 extends Node2D
-## Renders high-res painted anime underwater arenas layered with a live GLSL
-## Underwater Caustics shader, rising volumetric bubbles, floor light shimmer, and Super speed-lines.
+## Renders high-res painted underwater arenas layered with a live GLSL Underwater Caustics shader,
+## cracked/destructible boundary walls, interactive stage props, rising bubbles, floor decals, and Wall-Break tunnels.
 
 var stage_id: int = GameState.StageId.CORAL_REEF
 var bg_tex: Texture2D = null
@@ -48,6 +48,7 @@ var ko_flash_pos: Vector2 = Vector2(640.0, 360.0)
 var ko_flash_color: Color = Color("#ffd166")
 
 
+## Sets the current crack stage (0=intact, 1=cracked, 2=broken) for left and right arena walls.
 func set_wall_cracks(left_dmg: int, right_dmg: int) -> void:
 	wall_cracks_left = left_dmg
 	wall_cracks_right = right_dmg
@@ -65,6 +66,7 @@ func set_wall_cracks(left_dmg: int, right_dmg: int) -> void:
 		wall_shock_rings.clear()
 
 
+## Triggers wall impact shake, flash, shock rings, silt, and flying masonry chunks on crack or shatter.
 func trigger_wall_hit_fx(side_idx: int, shattered: bool, impact_y: float = 380.0) -> void:
 	var si: int = clampi(side_idx, 0, 1)
 	var imp_y: float = clampf(impact_y, 175.0, Fighter.FLOOR_Y - 35.0)
@@ -159,12 +161,14 @@ func trigger_wall_hit_fx(side_idx: int, shattered: bool, impact_y: float = 380.0
 					})
 
 
+## Triggers KO slow-mo radial impact ring and flash accent around the finishing strike point.
 func trigger_ko_finish(world_pos: Vector2, accent: Color) -> void:
 	ko_flash_timer = ko_flash_dur
 	ko_flash_pos = world_pos
 	ko_flash_color = accent
 
 
+## Spawns crumbling stone chunks and shockwave rings when a Sunken Temple pillar breaks.
 func trigger_pillar_shatter_fx(px_i: float) -> void:
 	var c_col := Color("#bae6fd")
 	var s_col := Color("#94c5cc")
@@ -234,11 +238,13 @@ func trigger_pillar_shatter_fx(px_i: float) -> void:
 				})
 
 
+## Pushes normalized proximity warning strengths (0..1) so cracked walls pulse when fighters approach.
 func set_wall_proximity_warn(left_w: float, right_w: float) -> void:
 	wall_near_warn[0] = clampf(left_w, 0.0, 1.0)
 	wall_near_warn[1] = clampf(right_w, 0.0, 1.0)
 
 
+## Updates Wall-Break cutscene tunnel animation parameters for the stage backdrop layer.
 func set_transition_visual(st: Dictionary) -> void:
 	transition_state = st
 	queue_redraw()
@@ -268,11 +274,13 @@ func _get_stage_silt_color() -> Color:
 		_: return Color("#3b5578")
 
 
+## Syncs stage hazard state (vents, pillars, currents, crystals) and active Ink Veils from BattleArena.
 func set_interactive_state(st: Dictionary, veils: Array[Dictionary]) -> void:
 	interactive_state = st
 	ink_veils = veils
 
 
+## Enables or disables Abyssos Phase 2 crimson/void atmospheric embers and tinting.
 func set_boss_phase2(active: bool) -> void:
 	boss_phase2_active = active
 	if caustics_rect != null and caustics_rect.material is ShaderMaterial:
@@ -291,12 +299,14 @@ func set_camera_x(x: float) -> void:
 	cam_x = x
 
 
+## Records persistent floor scorch, crack, or ink puddle decals on the arena ground plane.
 func add_floor_decal(x_pos: float, kind: String, col: Color) -> void:
 	decals.append({"x": clampf(x_pos, 95.0, 1185.0), "kind": kind, "col": col, "life": 6.0, "age": 0.0, "seed": randf() * 10.0})
 	if decals.size() > 10:
 		decals.remove_at(0)
 
 
+## Initializes stage textures, painted wall/prop sprites, background flora/critters, and the caustics shader overlay.
 func setup(p_stage_id: int) -> void:
 	_is_web = OS.has_feature("web")
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED

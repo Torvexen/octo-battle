@@ -1,5 +1,7 @@
 extends Node
 ## Studio-grade procedural SFX + adaptive stereo multi-layer soundtrack engine.
+## Supports Web Audio gesture unlocking, LRU BGM stream eviction on WebGL, dual-deck crossfades
+## (Desktop) or single-track climax switching (Web), voice announcer playback with BGM ducking, and rumble.
 
 const SAMPLE_RATE: int = 44100
 const BASE_BGM_DB: float = -9.5
@@ -59,6 +61,7 @@ var _is_web: bool = false
 var _cached_joypads: Array[int] = []
 
 
+## Detects the first pointer/key/gamepad press on Web to unlock browser audio before playing BGM/SFX.
 func _input(event: InputEvent) -> void:
 	if _web_audio_unlocked or not _is_web:
 		return
@@ -249,6 +252,7 @@ func _process(dt: float) -> void:
 			_fade_intense_player.volume_db = BASE_BGM_DB + muffle_db + linear_to_db(oi_gain)
 
 
+## Loads a BGM stream with an LRU eviction cap (WEB_BGM_CACHE_MAX) on Web builds to conserve Safari RAM.
 func _load_bgm_stream(res_path: String) -> AudioStream:
 	if res_path == "":
 		return null
@@ -280,6 +284,7 @@ func _load_bgm_stream(res_path: String) -> AudioStream:
 	return st
 
 
+## Starts or crossfades to a named soundtrack cue from BGM_TRACKS, honoring Web unlock and mute state.
 func play_bgm(track_name: String) -> void:
 	var canonical: String = "menu_title" if track_name == "menu" else track_name
 	if _current_bgm == canonical and bgm_player != null and bgm_player.playing:
@@ -366,6 +371,7 @@ func play_bgm(track_name: String) -> void:
 		bgm_intense_player.stream = null
 
 
+## Stops all active and fading BGM decks and resets intensity/climax tracking.
 func stop_bgm() -> void:
 	_current_bgm = ""
 	_climax_active = false
@@ -379,6 +385,7 @@ func stop_bgm() -> void:
 			p.stop()
 
 
+## Applies GameState.music_enabled toggles immediately, resuming or halting BGM playback cleanly.
 func refresh_bgm_mute() -> void:
 	if bgm_player == null:
 		return
@@ -403,22 +410,27 @@ func refresh_bgm_mute() -> void:
 				p.stop()
 
 
+## Sets normalized combat heat (0.0..1.0) driving intense layer volume on Desktop and climax swapping on Web.
 func set_combat_intensity(target: float) -> void:
 	_intensity_target = clampf(target, 0.0, 1.0)
 
 
+## Enables final-climax acceleration and intense-layer priority during decisive match moments.
 func set_music_climax(active: bool) -> void:
 	_climax_active = active
 
 
+## Mutes/muffles BGM subtly (via low-pass filter on Desktop or -6.5 dB attenuation on Web) while paused.
 func set_music_muffled(muffled: bool) -> void:
 	_muffled_target = muffled
 
 
+## Temporarily dips BGM volume for dur seconds so announcer or KO cues stay crisp in the mix.
 func duck_music(dur: float = 0.55) -> void:
 	_duck_timer = maxf(_duck_timer, dur)
 
 
+## Plays a voice announcer clip from ANNOUNCER_CLIPS on the dedicated announcer channel and ducks active BGM.
 func play_announcer(key: String) -> void:
 	if not GameState.sound_enabled or _announcer_player == null:
 		return
@@ -447,6 +459,7 @@ func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
 	_cached_joypads = Input.get_connected_joypads()
 
 
+## Triggers controller vibration on player_idx's connected gamepad when available.
 func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
 	if _cached_joypads.is_empty():
 		return
@@ -459,6 +472,7 @@ func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
 		Input.start_joy_vibration(dev, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), clampf(dur, 0.05, 1.0))
 
 
+## Maps a fighter species style string to its matching procedural elemental impact SFX key.
 func get_elemental_hit_key(style: String) -> String:
 	match style:
 		"blue_ringed":
@@ -479,6 +493,7 @@ func get_elemental_hit_key(style: String) -> String:
 			return ""
 
 
+## Plays the character-specific elemental impact layer alongside physical strike SFX.
 func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0) -> void:
 	var key: String = get_elemental_hit_key(style)
 	if key == "":
@@ -488,6 +503,7 @@ func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0)
 	play(key, 0.04, -6.5 if is_heavy else -9.5, p_eff)
 
 
+## Plays a synthesized procedural SFX from a 16-voice pool with optional pitch jitter and volume override.
 func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0) -> void:
 	if _is_web and not _web_audio_unlocked:
 		return
@@ -514,6 +530,7 @@ func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pi
 	p.play(0.0)
 
 
+## Pre-synthesizes all procedural combat, UI, and elemental sound effects into memory at startup.
 func _generate_all_sfx() -> void:
 	_streams["ui_move"] = _make_tone(0.06, 520.0, 680.0, 0.35, false, 0.0)
 	_streams["ui_confirm"] = _make_chord(0.16, [440.0, 554.0, 659.0], 0.4)
