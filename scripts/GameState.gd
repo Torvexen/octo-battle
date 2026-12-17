@@ -26,6 +26,8 @@ var sound_enabled: bool = true
 var music_enabled: bool = true
 var match_length: int = MatchLength.STANDARD
 var rounds_to_win: int = 2
+var replay_playback_active: bool = false
+var pending_replay_data: Dictionary = {}
 
 # Full 8-Stage Single-Path Arcade Campaign State
 var arcade_stage: int = 0 # 0..7 depths
@@ -290,6 +292,11 @@ const STRINGS: Dictionary = {
 		"t_ink_surge": "זינוק",
 		"t_ink_super": "סופר",
 		"t_ink_burst": "חילוץ",
+		"watch_replay": "צפה בהילוך חוזר",
+		"watch_last_replay": "צפה בקרב האחרון",
+		"replay_badge": "שידור חוזר",
+		"replay_exit": "צא משידור חוזר",
+		"replay_no_data": "אין שידור שמור עדיין",
 		"close": "הבנתי, בואו נשחק!"
 	},
 	"en": {
@@ -506,6 +513,11 @@ const STRINGS: Dictionary = {
 		"t_ink_surge": "SURGE",
 		"t_ink_super": "SUPER",
 		"t_ink_burst": "BURST",
+		"watch_replay": "Watch Replay",
+		"watch_last_replay": "Watch Last Match",
+		"replay_badge": "REPLAY",
+		"replay_exit": "Exit Replay",
+		"replay_no_data": "No Saved Replay Yet",
 		"close": "Got it!"
 	}
 }

@@ -14,6 +14,13 @@ var _cancel_rolled: bool = false
 var _post_hit_guard_timer: float = 0.0
 var _prev_state: int = Fighter.State.IDLE
 var _wall_cling_wait: float = 0.0
+var _opp_jump_pressure: float = 0.0
+var _opp_proj_pressure: float = 0.0
+var _opp_mash_pressure: float = 0.0
+var _prev_opp_grounded: bool = true
+var _prev_opp_state: int = Fighter.State.IDLE
+var _seen_proj_ids: Dictionary = {}
+var _proj_sense_cd: float = 0.0
 
 
 func _init(diff: int = GameState.AIDifficulty.MEDIUM, boss: bool = false) -> void:
@@ -31,6 +38,13 @@ func reset_for_round() -> void:
 	_post_hit_guard_timer = 0.0
 	_prev_state = Fighter.State.IDLE
 	_wall_cling_wait = 0.0
+	_opp_jump_pressure *= 0.55
+	_opp_proj_pressure *= 0.55
+	_opp_mash_pressure *= 0.55
+	_prev_opp_grounded = true
+	_prev_opp_state = Fighter.State.IDLE
+	_seen_proj_ids.clear()
+	_proj_sense_cd = 0.0
 
 
 func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, stage_props: Dictionary = {}) -> Dictionary:
@@ -101,6 +115,29 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	var dist: float = absf(dx)
 	var dir_to_opp: float = 1.0 if dx >= 0.0 else -1.0
 	var codename: String = str(me.data.get("codename", "titan"))
+	var adapt_w: float = 1.0 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.35 if difficulty == GameState.AIDifficulty.MEDIUM else 0.0)
+
+	if adapt_w > 0.0:
+		_proj_sense_cd = maxf(0.0, _proj_sense_cd - dt)
+		_opp_jump_pressure = maxf(0.0, _opp_jump_pressure - 0.16 * dt)
+		_opp_proj_pressure = maxf(0.0, _opp_proj_pressure - 0.14 * dt)
+		_opp_mash_pressure = maxf(0.0, _opp_mash_pressure - 0.22 * dt)
+		if _prev_opp_grounded and not opp.grounded and opp.velocity.y < -80.0:
+			_opp_jump_pressure = minf(1.0, _opp_jump_pressure + 0.28)
+		if opp.state == Fighter.State.ATTACK_STARTUP and _prev_opp_state != Fighter.State.ATTACK_STARTUP and dist < 175.0:
+			_opp_mash_pressure = minf(1.0, _opp_mash_pressure + 0.15)
+		for pr in incoming_projs:
+			if is_instance_valid(pr) and pr.alive and pr.owner_idx != me.player_idx:
+				var pid: int = pr.get_instance_id()
+				if not _seen_proj_ids.has(pid):
+					_seen_proj_ids[pid] = true
+					if _proj_sense_cd <= 0.0:
+						_opp_proj_pressure = minf(1.0, _opp_proj_pressure + 0.20)
+						_proj_sense_cd = 0.55
+		if _seen_proj_ids.size() > 36:
+			_seen_proj_ids.clear()
+	_prev_opp_grounded = opp.grounded
+	_prev_opp_state = opp.state
 
 	# Well-calibrated arcade difficulty presets:
 	# EASY: Kid-friendly! Generous pauses, low blocking, rarely grapples/supers.
@@ -143,6 +180,14 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		aggro_prob = minf(0.76, aggro_prob + 0.08)
 		special_prob = minf(0.72, special_prob + 0.08)
 		super_prob = minf(0.76, super_prob + 0.10)
+
+	if adapt_w > 0.0:
+		anti_air_prob = minf(0.78, anti_air_prob + _opp_jump_pressure * 0.18 * adapt_w)
+		if adapt_w >= 0.9:
+			block_prob = minf(0.78, block_prob + _opp_mash_pressure * 0.16)
+			grapple_prob = minf(0.68, grapple_prob + _opp_mash_pressure * 0.14)
+		if _opp_proj_pressure > 0.45 and dist > 180.0:
+			special_prob = minf(0.82, special_prob + 0.14 * adapt_w)
 
 	inp["move_x"] = move_hold
 
@@ -239,7 +284,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			var is_ground_hazard: bool = p.kind in ["earth_spire", "geyser", "shockwave", "abyss_tentacle"]
 			var threatening: bool = (p_dist < 115.0) if is_stationary else (signf(p.velocity.x) == signf(me.position.x - p.position.x) and p_dist < 230.0)
 			if threatening:
-				if codename == "aqua" and not is_ground_hazard and me.grounded and me.special_cooldown <= 0.0 and randf() < special_prob:
+				if codename == "aqua" and not is_ground_hazard and me.grounded and me.special_cooldown <= 0.0 and randf() < minf(0.90, special_prob + _opp_proj_pressure * 0.22 * adapt_w):
 					inp["special_just"] = true
 					inp["down"] = true
 					move_hold = 0.0
@@ -259,7 +304,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 
 	# 2. Height-aware guard reaction -> Block High/Mid/Low accurately by difficulty!
 	var opp_attacking: bool = opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]
-	var eff_block_prob: float = minf(0.80, block_prob + 0.16) if codename == "terra" else block_prob
+	var eff_block_prob: float = minf(0.80, block_prob + 0.08) if codename == "terra" else block_prob
 	if opp_attacking and dist < 195.0:
 		if randf() < eff_block_prob:
 			block_timer = randf_range(0.24, 0.36)
@@ -321,11 +366,19 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		ideal_min = 210.0
 		ideal_max = 350.0
 	elif codename in ["mirage", "aqua"]:
-		ideal_min = 125.0
+		ideal_min = 140.0 if (codename == "mirage" and me.trait_value < 75.0) else 125.0
 		ideal_max = 225.0
+		if codename == "mirage" and _opp_mash_pressure > 0.50 and adapt_w >= 0.9 and dist < 140.0 and me.special_cooldown <= 0.0 and randf() < 0.30:
+			inp["special_just"] = true
+			inp["down"] = true
+			move_hold = 0.0
+			breather_timer = post_atk_breather
+			return inp
 	elif codename in ["spark", "zephyr"]:
 		ideal_min = 72.0
 		ideal_max = 138.0
+		if codename == "zephyr" and me.trait_value >= 1.0 and dist < 200.0 and me.grounded and breather_timer <= 0.0 and randf() < 0.12:
+			inp["up_just"] = true
 	elif codename == "blaze":
 		ideal_min = 105.0
 		ideal_max = 195.0
@@ -353,11 +406,25 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	# 6. Close-range combat choices + High/Low Mix-ups (6H Overhead, 2H Low) & 6S
 	var close_grab_dist: float = 148.0 if codename == "titan" else 118.0
 	if dist < close_grab_dist:
+		if codename == "cloud" and breather_timer <= 0.0 and me.grounded:
+			if (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and randf() < 0.24:
+				inp["special_just"] = true
+				inp["move_x"] = dir_to_opp
+				move_hold = -dir_to_opp
+				breather_timer = post_atk_breather
+				return inp
+			elif randf() < 0.22:
+				inp["up_just"] = true
+				move_hold = -dir_to_opp
+				inp["move_x"] = move_hold
+				breather_timer = post_atk_breather * 0.8
+				return inp
 		var opp_guarded: bool = opp.is_guarding() or opp.is_anchored()
-		var titan_grab_bias: float = 0.32 if codename == "titan" else 0.0
+		var titan_grab_bias: float = 0.22 if codename == "titan" else 0.0
 		if opp_guarded:
 			var mix_roll: float = randf()
-			if mix_roll < minf(0.55, grapple_prob + titan_grab_bias):
+			var spark_mix_bias: float = 0.14 if codename == "spark" else 0.0
+			if mix_roll < minf(0.55, grapple_prob + titan_grab_bias + spark_mix_bias * 0.5):
 				inp["grapple_just"] = true
 				inp["move_x"] = -dir_to_opp if (me.position.x < 260.0 or me.position.x > 1020.0) else 0.0
 				move_hold = 0.0
@@ -480,7 +547,9 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			breather_timer = post_atk_breather
 			return inp
 		move_hold = dir_to_opp
-		if dist > 300.0 and difficulty == GameState.AIDifficulty.HARD and randf() < 0.30:
+		if dist > 300.0 and adapt_w >= 0.9 and _opp_proj_pressure > 0.45 and me.grounded and randf() < 0.34:
+			inp["dash_just"] = true
+		elif dist > 300.0 and difficulty == GameState.AIDifficulty.HARD and randf() < 0.30:
 			inp["dash_just"] = true
 		elif randf() < 0.12 and me.grounded:
 			inp["up_just"] = true

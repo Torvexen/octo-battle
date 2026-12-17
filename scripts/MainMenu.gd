@@ -4,6 +4,7 @@ extends Control
 ## spacious icon-driven mode buttons, and organized Settings, Visual Records, and Tabbed Guide modals.
 
 signal start_character_select
+signal start_replay
 
 var anim_t: float = 0.0
 var _intro_t: float = 0.0
@@ -31,6 +32,7 @@ var _records_panel: PanelContainer
 var _guide_panel: PanelContainer
 var _settings_close_btn: Button
 var _records_close_btn: Button
+var _records_replay_btn: Button
 var _btn_guide_close: Button
 var _guide_tab_ctrl: Button
 var _guide_tab_mech: Button
@@ -257,8 +259,12 @@ func _set_modal_visible(which: String) -> void:
 		_update_pad_label()
 		if _settings_close_btn != null:
 			_settings_close_btn.grab_focus()
-	elif which == "records" and _records_close_btn != null:
-		_records_close_btn.grab_focus()
+	elif which == "records":
+		if _records_replay_btn != null:
+			_records_replay_btn.visible = ReplaySystem.has_replay()
+			_records_replay_btn.text = GameState.t("watch_last_replay")
+		if _records_close_btn != null:
+			_records_close_btn.grab_focus()
 	elif which == "guide" and _btn_guide_close != null:
 		_btn_guide_close.grab_focus()
 
@@ -525,11 +531,27 @@ func _build_records_modal() -> void:
 	_records_canvas.set_meta("menu", self)
 	vbox.add_child(_records_canvas)
 
+	var rec_btn_row := HBoxContainer.new()
+	rec_btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	rec_btn_row.add_theme_constant_override("separation", 14)
+	GameState.apply_row_dir(rec_btn_row)
+	vbox.add_child(rec_btn_row)
+
+	_records_replay_btn = _make_menu_btn(GameState.t("watch_last_replay"), Color("#7c3aed"), 48.0, false, 16)
+	_records_replay_btn.custom_minimum_size = Vector2(220.0, 48.0)
+	_records_replay_btn.visible = ReplaySystem.has_replay()
+	_records_replay_btn.pressed.connect(func():
+		SfxPlayer.play("ui_confirm", 0.04, -5.0)
+		_close_modal()
+		start_replay.emit()
+	)
+	rec_btn_row.add_child(_records_replay_btn)
+
 	_records_close_btn = _make_menu_btn(GameState.t("close"), Color("#059669"), 48.0, true, 18)
-	_records_close_btn.custom_minimum_size = Vector2(240.0, 48.0)
+	_records_close_btn.custom_minimum_size = Vector2(220.0, 48.0)
 	_records_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_records_close_btn.pressed.connect(_close_modal)
-	vbox.add_child(_records_close_btn)
+	rec_btn_row.add_child(_records_close_btn)
 
 
 func _build_guide_modal() -> void:

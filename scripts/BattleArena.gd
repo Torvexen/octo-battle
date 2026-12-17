@@ -9,6 +9,8 @@ signal request_arcade_map(mode: int)
 
 enum Phase { ROUND_INTRO, FIGHTING, STAGE_TRANSITION, ROUND_OVER, MATCH_OVER }
 
+const FIXED_DT: float = 1.0 / 60.0
+
 var stage: StageRenderer
 var vfx: VfxManager
 var hud: BattleHUD
@@ -74,6 +76,18 @@ var is_arcade: bool = false
 var is_boss_fight: bool = false
 var _had_gold_before_match: bool = false
 
+# Deterministic Input Replay state
+var _sim_accum: float = 0.0
+var is_replay_mode: bool = false
+var _replay_seed: int = 0
+var _rec_p1: PackedInt32Array = PackedInt32Array()
+var _rec_p2: PackedInt32Array = PackedInt32Array()
+var _replay_cursor: int = 0
+var _replay_data: Dictionary = {}
+var _replay_f1: PackedInt32Array = PackedInt32Array()
+var _replay_f2: PackedInt32Array = PackedInt32Array()
+var _rec_meta: Dictionary = {}
+
 
 func _ready() -> void:
 	stage = StageRenderer.new()
@@ -99,8 +113,15 @@ func _ready() -> void:
 	add_child(hud)
 	hud.resume_requested.connect(_on_resume)
 	hud.rematch_requested.connect(_on_rematch)
-	hud.char_select_requested.connect(func(): request_char_select.emit())
-	hud.main_menu_requested.connect(func(): request_main_menu.emit())
+	hud.watch_replay_requested.connect(_on_watch_replay)
+	hud.char_select_requested.connect(func():
+		GameState.replay_playback_active = false
+		request_char_select.emit()
+	)
+	hud.main_menu_requested.connect(func():
+		GameState.replay_playback_active = false
+		request_main_menu.emit()
+	)
 	hud.pause_toggle_requested.connect(_toggle_pause)
 	hud.cycle_dummy_requested.connect(_cycle_dummy_mode)
 	hud.reset_pos_requested.connect(_reset_training_positions)
@@ -125,12 +146,71 @@ func _ready() -> void:
 
 func _start_new_match() -> void:
 	paused = false
+	_sim_accum = 0.0
+	_replay_cursor = 0
 	hud.set_paused_ui(false)
 	hud.hide_match_over()
 	round_num = 1
 	p1_wins = 0
 	p2_wins = 0
 	_had_gold_before_match = GameState.golden_unlocked
+
+	is_replay_mode = GameState.replay_playback_active and not GameState.pending_replay_data.is_empty()
+	if is_replay_mode:
+		_replay_data = GameState.pending_replay_data
+		_replay_f1 = _replay_data.get("frames_p1", PackedInt32Array())
+		_replay_f2 = _replay_data.get("frames_p2", PackedInt32Array())
+		_replay_seed = int(_replay_data.get("seed", 1337))
+		seed(_replay_seed)
+		is_training = false
+		is_arcade = false
+		is_boss_fight = bool(_replay_data.get("is_boss", false))
+		var r_stage: int = int(_replay_data.get("stage_id", GameState.StageId.CORAL_REEF))
+		active_stage_id = r_stage
+		rounds_to_win = int(_replay_data.get("rounds_to_win", 2))
+		hud.is_replay_mode = true
+		hud.rounds_to_win = rounds_to_win
+		stage.setup(r_stage)
+		stage.paused = false
+		vfx.paused = false
+		hud.paused = false
+		SfxPlayer.set_music_muffled(false)
+		SfxPlayer.set_combat_intensity(0.0)
+		var rep_bgm: String = "boss" if r_stage == GameState.StageId.KRAKEN_THRONE else ("stage_%d" % clampi(r_stage, 0, 2))
+		SfxPlayer.play_bgm(rep_bgm)
+		var rp1_id: int = int(_replay_data.get("p1_id", 0))
+		var rp2_id: int = int(_replay_data.get("p2_id", 1))
+		var rp1_pal: int = int(_replay_data.get("p1_pal", 0))
+		var rp2_pal: int = int(_replay_data.get("p2_pal", 0))
+		var rp2_ai: bool = bool(_replay_data.get("p2_is_ai", true))
+		ai_ctrl = null
+		p1.setup(0, rp1_id, false, 360.0, 1, rp1_pal, false)
+		p2.setup(1, rp2_id, rp2_ai, 920.0, -1, rp2_pal, is_boss_fight)
+		if _replay_data.has("p1_max_hp"):
+			p1.max_hp = float(_replay_data["p1_max_hp"])
+			p1.hp = p1.max_hp
+		if _replay_data.has("p2_max_hp"):
+			p2.max_hp = float(_replay_data["p2_max_hp"])
+			p2.hp = p2.max_hp
+		p1.dmg_deal_mult = float(_replay_data.get("p1_dmg_mult", p1.dmg_deal_mult))
+		p2.dmg_deal_mult = float(_replay_data.get("p2_dmg_mult", p2.dmg_deal_mult))
+		p1.training_dummy_immortal = false
+		p2.training_dummy_immortal = false
+		p1.active_stage_id = r_stage
+		p2.active_stage_id = r_stage
+		p1._update_body_shader_uniforms()
+		p2._update_body_shader_uniforms()
+		hud.bind_fighters(p1, p2)
+		_start_round(true)
+		return
+
+	hud.is_replay_mode = false
+	_replay_seed = int(Time.get_ticks_usec() & 0x7FFFFFFF)
+	if _replay_seed == 0:
+		_replay_seed = 1337
+	seed(_replay_seed)
+	_rec_p1.clear()
+	_rec_p2.clear()
 
 	is_training = (GameState.game_mode == GameState.GameMode.TRAINING)
 	is_arcade = (GameState.game_mode == GameState.GameMode.ARCADE)
@@ -186,11 +266,27 @@ func _start_new_match() -> void:
 		var rel_bonus: Dictionary = ArcadeData.summarize_relic_bonuses(GameState.arcade_relics)
 		p1.apply_arcade_modifiers(rel_bonus, stage_mod, 1.0, 1.0, float(arc_tune["p1_bonus_hp"]), float(arc_tune["tentacle_telegraph"]), false, 0.0)
 		p2.apply_arcade_modifiers({}, stage_mod, float(arc_tune["hp_mult"]), float(arc_tune["dmg_mult"]), 0.0, float(arc_tune["tentacle_telegraph"]), is_sub_boss, float(arc_tune["boss_hp"]))
+	p1.training_dummy_immortal = false
 	p2.training_dummy_immortal = is_training
 	p1.active_stage_id = active_stage
 	p2.active_stage_id = active_stage
 	p1._update_body_shader_uniforms()
 	p2._update_body_shader_uniforms()
+	_rec_meta = {
+		"seed": _replay_seed,
+		"stage_id": active_stage,
+		"p1_id": GameState.p1_fighter_id,
+		"p2_id": p2_fid,
+		"p1_pal": GameState.p1_palette,
+		"p2_pal": p2_pal,
+		"p2_is_ai": p2_is_ai,
+		"is_boss": is_boss_fight,
+		"rounds_to_win": rounds_to_win,
+		"p1_max_hp": p1.max_hp,
+		"p2_max_hp": p2.max_hp,
+		"p1_dmg_mult": p1.dmg_deal_mult,
+		"p2_dmg_mult": p2.dmg_deal_mult,
+	}
 
 	if is_training:
 		p1.ink = Fighter.INK_MAX
@@ -306,6 +402,8 @@ func _start_round(is_first: bool) -> void:
 	hud.show_banner(main_banner, sub_vs, b_col, 1.35, is_first)
 	SfxPlayer.play("round_bell", 0.02, -5.0)
 	SfxPlayer.duck_music(0.6)
+	var ann_r: String = "final_round" if (p1_wins == rounds_to_win - 1 and p2_wins == rounds_to_win - 1) else ("round_2" if round_num == 2 else "round_1")
+	SfxPlayer.play_announcer(ann_r)
 
 
 func _clear_projectiles() -> void:
@@ -344,7 +442,18 @@ func _on_resume() -> void:
 	hud.set_paused_ui(false)
 
 
+func _on_watch_replay() -> void:
+	SfxPlayer.play("ui_confirm", 0.04, -5.0)
+	var rep: Dictionary = ReplaySystem.load_replay()
+	if rep.is_empty():
+		return
+	GameState.pending_replay_data = rep
+	GameState.replay_playback_active = true
+	_start_new_match()
+
+
 func _on_rematch() -> void:
+	GameState.replay_playback_active = false
 	SfxPlayer.play("ui_confirm", 0.04, -6.0)
 	if is_arcade and phase == Phase.MATCH_OVER and p2_wins >= rounds_to_win:
 		if GameState.arcade_continues > 0:
@@ -400,6 +509,7 @@ func _process(raw_dt: float) -> void:
 				hud.show_banner(GameState.t("fight"), "", Color("#ffd166"), 0.85)
 				SfxPlayer.play("fight_gong", 0.02, -3.5)
 				SfxPlayer.play("ui_confirm", 0.03, -6.0)
+				SfxPlayer.play_announcer("fight")
 
 		Phase.FIGHTING:
 			if is_training:
@@ -409,53 +519,45 @@ func _process(raw_dt: float) -> void:
 					_reset_training_positions()
 				if Input.is_action_just_pressed("train_trial"):
 					_cycle_trial()
-			else:
-				round_clock = maxf(0.0, round_clock - dt)
-			hud.round_timer = round_clock
 
-			var music_intensity: float = 0.0
-			if not is_training and (p1.rage_active or p2.rage_active or (p1_wins == rounds_to_win - 1 and p2_wins == rounds_to_win - 1) or round_clock <= 20.0):
-				music_intensity = 1.0
-			else:
-				if maxi(p1.combo_hits, p2.combo_hits) >= 3:
-					music_intensity += 0.38
-				if p1.ink >= Fighter.INK_MAX or p2.ink >= Fighter.INK_MAX:
-					music_intensity += 0.22
-				if not is_training and (p1.hp < p1.max_hp * 0.55 or p2.hp < p2.max_hp * 0.55):
-					music_intensity += 0.20
-				music_intensity = clampf(music_intensity, 0.0, 0.72)
-			SfxPlayer.set_combat_intensity(music_intensity)
-			var inp1: Dictionary = _sample_human_input(0)
-			if is_training:
-				_record_input_history(inp1)
-			inp1["proj_threat"] = _has_incoming_projectile(p1)
-			var inp2: Dictionary
-			if is_training:
-				inp2 = _sample_dummy_input(dt)
-			elif ai_ctrl != null:
-				inp2 = ai_ctrl.compute_input(dt, p2, p1, projectiles, stage_props)
-			else:
-				inp2 = _sample_human_input(1)
-			inp2["proj_threat"] = _has_incoming_projectile(p2)
-			_step_stage_mechanics(dt)
-			p1.step_fighter(dt, inp1, p2, true)
-			p2.step_fighter(dt, inp2, p1, true)
-			GameState.consume_touch_just_pressed()
-			_check_tentacle_clash()
-			if hitstop_timer <= 0.0:
-				frame_parity = 1 - frame_parity
-				if frame_parity == 0:
-					p1.emit_active_hit_if_ready(dt)
-					p2.emit_active_hit_if_ready(dt)
+			var base_inp1: Dictionary = {}
+			var base_inp2: Dictionary = {}
+			if not is_replay_mode:
+				base_inp1 = _sample_human_input(0)
+				if not is_training and ai_ctrl == null:
+					base_inp2 = _sample_human_input(1)
+
+			_sim_accum += dt
+			var substeps: int = 0
+			while _sim_accum >= FIXED_DT and substeps < 3 and phase == Phase.FIGHTING:
+				_sim_accum -= FIXED_DT
+				substeps += 1
+				var f_inp1: Dictionary
+				var f_inp2: Dictionary
+				if is_replay_mode:
+					if _replay_cursor < _replay_f1.size():
+						f_inp1 = ReplaySystem.unpack_input(_replay_f1[_replay_cursor])
+						f_inp2 = ReplaySystem.unpack_input(_replay_f2[_replay_cursor])
+					else:
+						f_inp1 = ReplaySystem.unpack_input(0)
+						f_inp2 = ReplaySystem.unpack_input(0)
+					_replay_cursor += 1
 				else:
-					p2.emit_active_hit_if_ready(dt)
-					p1.emit_active_hit_if_ready(dt)
-			_resolve_pushboxes()
-			_step_projectiles(dt)
-			if is_training:
-				_update_training_loop(dt)
-			else:
-				_check_round_end()
+					f_inp1 = base_inp1.duplicate() if substeps == 1 else _strip_just_inputs(base_inp1)
+					if is_training:
+						if substeps == 1:
+							_record_input_history(f_inp1)
+						f_inp2 = _sample_dummy_input(FIXED_DT)
+					elif ai_ctrl != null:
+						f_inp2 = ai_ctrl.compute_input(FIXED_DT, p2, p1, projectiles, stage_props)
+					else:
+						f_inp2 = base_inp2.duplicate() if substeps == 1 else _strip_just_inputs(base_inp2)
+					if not is_training and _rec_p1.size() < ReplaySystem.MAX_REPLAY_FRAMES:
+						_rec_p1.append(ReplaySystem.pack_input(f_inp1))
+						_rec_p2.append(ReplaySystem.pack_input(f_inp2))
+				_step_fighting_tick(FIXED_DT, f_inp1, f_inp2)
+			if not is_replay_mode:
+				GameState.consume_touch_just_pressed()
 
 		Phase.STAGE_TRANSITION:
 			_step_stage_transition(dt)
@@ -476,6 +578,62 @@ func _process(raw_dt: float) -> void:
 		Phase.MATCH_OVER:
 			p1.step_fighter(dt, {}, p2, false)
 			p2.step_fighter(dt, {}, p1, false)
+
+
+func _strip_just_inputs(src: Dictionary) -> Dictionary:
+	var out: Dictionary = src.duplicate()
+	out["up_just"] = false
+	out["light_just"] = false
+	out["heavy_just"] = false
+	out["grapple_just"] = false
+	out["special_just"] = false
+	out["super_just"] = false
+	out["dash_just"] = false
+	out["burst_just"] = false
+	out["ink_act_just"] = false
+	out["taunt_just"] = false
+	out["tap_dir"] = 0
+	return out
+
+
+func _step_fighting_tick(step_dt: float, inp1: Dictionary, inp2: Dictionary) -> void:
+	if not is_training:
+		round_clock = maxf(0.0, round_clock - step_dt)
+	hud.round_timer = round_clock
+
+	var music_intensity: float = 0.0
+	if not is_training and (p1.rage_active or p2.rage_active or (p1_wins == rounds_to_win - 1 and p2_wins == rounds_to_win - 1) or round_clock <= 20.0):
+		music_intensity = 1.0
+	else:
+		if maxi(p1.combo_hits, p2.combo_hits) >= 3:
+			music_intensity += 0.38
+		if p1.ink >= Fighter.INK_MAX or p2.ink >= Fighter.INK_MAX:
+			music_intensity += 0.22
+		if not is_training and (p1.hp < p1.max_hp * 0.55 or p2.hp < p2.max_hp * 0.55):
+			music_intensity += 0.20
+		music_intensity = clampf(music_intensity, 0.0, 0.72)
+	SfxPlayer.set_combat_intensity(music_intensity)
+
+	inp1["proj_threat"] = _has_incoming_projectile(p1)
+	inp2["proj_threat"] = _has_incoming_projectile(p2)
+	_step_stage_mechanics(step_dt)
+	p1.step_fighter(step_dt, inp1, p2, true)
+	p2.step_fighter(step_dt, inp2, p1, true)
+	_check_tentacle_clash()
+	if hitstop_timer <= 0.0:
+		frame_parity = 1 - frame_parity
+		if frame_parity == 0:
+			p1.emit_active_hit_if_ready(step_dt)
+			p2.emit_active_hit_if_ready(step_dt)
+		else:
+			p2.emit_active_hit_if_ready(step_dt)
+			p1.emit_active_hit_if_ready(step_dt)
+	_resolve_pushboxes()
+	_step_projectiles(step_dt)
+	if is_training:
+		_update_training_loop(step_dt)
+	else:
+		_check_round_end()
 
 
 func _cycle_dummy_mode() -> void:
@@ -604,9 +762,32 @@ func _check_training_trial() -> void:
 func _present_match_over() -> void:
 	SfxPlayer.set_combat_intensity(0.0)
 	SfxPlayer.play_bgm("victory")
+	SfxPlayer.play_announcer("victory")
 	var k_name: String = "name_he" if GameState.language == "he" else "name_en"
 	var p1_won: bool = (p1_wins >= rounds_to_win)
 	var champ: String = str(p1.data[k_name]) if p1_won else str(p2.data[k_name])
+
+	if is_replay_mode:
+		var rp1_lbl: String = GameState.t("p1_label")
+		var rp2_lbl: String = GameState.t("boss_name") if is_boss_fight else (GameState.t("cpu_short") if p2.is_ai else GameState.t("p2_label"))
+		var r_txt: String = "%s: %d %s | %s %d | %s %d\n%s: %d %s | %s %d | %s %d" % [
+			rp1_lbl, p1.stat_total_dmg, GameState.t("dmg"),
+			GameState.t("max_combo"), p1.stat_max_combo,
+			GameState.t("stat_parries"), p1.stat_parries,
+			rp2_lbl, p2.stat_total_dmg, GameState.t("dmg"),
+			GameState.t("max_combo"), p2.stat_max_combo,
+			GameState.t("stat_parries"), p2.stat_parries,
+		]
+		hud.show_match_over(champ, r_txt, false, GameState.t("replay_badge"), "", "", false, false, true, false, true)
+		return
+
+	if not is_training and _rec_p1.size() > 10 and not _rec_meta.is_empty():
+		var save_rep: Dictionary = _rec_meta.duplicate()
+		save_rep["winner_p1"] = p1_won
+		save_rep["frames_p1"] = _rec_p1
+		save_rep["frames_p2"] = _rec_p2
+		ReplaySystem.save_replay(save_rep)
+
 	GameState.record_combo(maxi(p1.stat_max_combo, p2.stat_max_combo if not is_arcade else 0))
 
 	var show_next: bool = false
@@ -675,7 +856,8 @@ func _present_match_over() -> void:
 		GameState.t("max_combo"), p2.stat_max_combo,
 		GameState.t("stat_parries"), p2.stat_parries,
 	]
-	hud.show_match_over(champ, st_txt, show_next, extra, next_lbl, rematch_lbl, allow_rematch, allow_chars, allow_menu, confirm_exit)
+	var can_watch_rep: bool = (not is_arcade) and (_rec_p1.size() > 10)
+	hud.show_match_over(champ, st_txt, show_next, extra, next_lbl, rematch_lbl, allow_rematch, allow_chars, allow_menu, confirm_exit, can_watch_rep)
 
 
 func _has_incoming_projectile(target: Fighter) -> bool:
@@ -946,6 +1128,7 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			hitstop_timer = 0.18
 			SfxPlayer.duck_music(0.95)
 			SfxPlayer.play("ko_finish", 0.02, -1.5)
+			SfxPlayer.play_announcer("ko")
 			slowmo_timer = 0.95
 			dramatic_zoom = 0.24
 			shake_mag = 22.0
@@ -972,6 +1155,7 @@ func _on_super_triggered(attacker: Fighter) -> void:
 	SfxPlayer.duck_music(0.95)
 	SfxPlayer.rumble(attacker.player_idx, 0.5, 0.8, 0.26)
 	stage.trigger_super_flash(attacker.data["colors"]["accent"])
+	SfxPlayer.play_announcer("super")
 	hud.trigger_super_cutin(attacker)
 
 
@@ -1125,6 +1309,7 @@ func _step_projectiles(dt: float) -> void:
 							hitstop_timer = 0.18
 							SfxPlayer.duck_music(0.95)
 							SfxPlayer.play("ko_finish", 0.02, -1.5)
+							SfxPlayer.play_announcer("ko")
 							slowmo_timer = 0.95
 							dramatic_zoom = 0.24
 							shake_mag = 22.0
@@ -1460,6 +1645,7 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 	dramatic_zoom = 0.24
 	SfxPlayer.play("wall_break_boom", 0.02, -1.5)
 	SfxPlayer.play("clash", 0.03, -2.0, 0.82)
+	SfxPlayer.play_announcer("wall_break")
 	SfxPlayer.rumble(0, 0.8, 1.0, 0.30)
 	SfxPlayer.rumble(1, 0.8, 1.0, 0.30)
 	vfx.spawn("super_ring", Vector2(wall_x, victim.position.y - 58.0), Color("#ffd166"))
