@@ -146,6 +146,7 @@ func _ensure_shader() -> void:
 		_aura_shader.code = AURA_SHADER_CODE
 
 
+## Configures projectile type, initial motion, hit limits, and elemental aura shader material.
 func setup(
 	p_owner: int,
 	p_kind: String,
@@ -289,6 +290,7 @@ func _setup_shader_aura() -> void:
 	_aura_mat.set_shader_parameter("fade", 1.0)
 
 
+## Advances projectile physics, wall/floor bounces, trail history, and micro-particles by dt seconds.
 func step(dt: float) -> void:
 	if not alive:
 		return
@@ -404,6 +406,7 @@ func _step_micro_particles(dt: float) -> void:
 		idx -= 1
 
 
+## Returns true when the projectile is active, past any telegraph window, and ready to score a hit.
 func can_hit() -> bool:
 	if kind == "ink_clone" and age < 0.28:
 		return false
@@ -416,6 +419,7 @@ func can_hit() -> bool:
 	return alive and hits_remaining > 0 and hit_cooldown <= 0.0
 
 
+## Decrements remaining hit count and triggers brief multi-hit cooldown or deactivation.
 func on_hit_registered() -> void:
 	hit_target = true
 	hits_remaining -= 1

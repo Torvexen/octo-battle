@@ -1,11 +1,24 @@
 class_name ReplaySystem
 extends RefCounted
 
-## Deterministic 60Hz input bitmask recorder/player for match replays stored locally at user://octo_replay.dat.
+## Deterministic 60Hz input bitmask recorder and player stored locally at user://octo_replay.dat.
+##
+## Replay binary payload dictionary schema:
+##   version   (int)              - Serialization format version (REPLAY_VERSION)
+##   seed      (int)              - Deterministic RNG seed shared across playback
+##   stage_id  (int)              - Initial GameState.StageId
+##   p1_id     (int), p2_id (int) - Fighter roster IDs
+##   p1_pal    (int), p2_pal (int)- Fighter palette indices
+##   is_boss   (bool)             - True if opponent is Boss Abyssos
+##   winner_p1 (bool)             - Recorded match winner flag for summary previews
+##   frames_p1 (PackedInt32Array) - Per-tick 17-bit packed input bitmasks for Player 1
+##   frames_p2 (PackedInt32Array) - Per-tick 17-bit packed input bitmasks for Player 2
 
 const REPLAY_PATH: String = "user://octo_replay.dat"
 const REPLAY_VERSION: int = 1
 const MAX_REPLAY_FRAMES: int = 60 * 60 * 6 # 6 minutes max cap per match
+
+# 17-bit packed input bitmask layout (bits 0..16 fit cleanly inside signed 32-bit ints)
 
 const BIT_LEFT: int       = 1 << 0
 const BIT_RIGHT: int      = 1 << 1
@@ -26,6 +39,7 @@ const BIT_TAP_LEFT: int   = 1 << 15
 const BIT_TAP_RIGHT: int  = 1 << 16
 
 
+## Encodes a single-tick fighter input dictionary into a compact 17-bit integer mask.
 static func pack_input(inp: Dictionary) -> int:
 	var bits: int = 0
 	var mx: float = float(inp.get("move_x", 0.0))
@@ -67,6 +81,7 @@ static func pack_input(inp: Dictionary) -> int:
 	return bits
 
 
+## Decodes a 17-bit integer mask back into the full fighter tick input dictionary.
 static func unpack_input(bits: int) -> Dictionary:
 	var mx: float = (-1.0 if (bits & BIT_LEFT) != 0 else 0.0) + (1.0 if (bits & BIT_RIGHT) != 0 else 0.0)
 	var tap: int = -1 if (bits & BIT_TAP_LEFT) != 0 else (1 if (bits & BIT_TAP_RIGHT) != 0 else 0)
@@ -89,6 +104,7 @@ static func unpack_input(bits: int) -> Dictionary:
 	}
 
 
+## Writes a stamped replay payload dictionary to local binary storage; returns true on success.
 static func save_replay(replay_data: Dictionary, path: String = REPLAY_PATH) -> bool:
 	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -100,6 +116,7 @@ static func save_replay(replay_data: Dictionary, path: String = REPLAY_PATH) -> 
 	return true
 
 
+## Reads and validates a stored replay payload from disk, returning an empty Dictionary if missing or incompatible.
 static func load_replay(path: String = REPLAY_PATH) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
@@ -118,6 +135,7 @@ static func load_replay(path: String = REPLAY_PATH) -> Dictionary:
 	return d
 
 
+## Returns true if a valid replay with more than 10 recorded ticks exists at path.
 static func has_replay(path: String = REPLAY_PATH) -> bool:
 	if not FileAccess.file_exists(path):
 		return false
@@ -128,6 +146,7 @@ static func has_replay(path: String = REPLAY_PATH) -> bool:
 	return f1.size() > 10
 
 
+## Extracts lightweight match metadata (fighter IDs, boss flag, winner, frame count) for UI summaries.
 static func get_replay_summary(path: String = REPLAY_PATH) -> Dictionary:
 	var d: Dictionary = load_replay(path)
 	if d.is_empty():

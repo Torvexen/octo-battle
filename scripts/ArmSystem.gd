@@ -124,6 +124,7 @@ const GROUND_SLOT_BY_ARM: Array[float] = [
 ]
 
 
+## Pre-populates the 8-arm point/history/IK arrays and detects WebGL mode.
 func _init() -> void:
 	_is_web = OS.has_feature("web")
 	roles.resize(ARM_COUNT)
@@ -153,6 +154,8 @@ func _init() -> void:
 		cached_roots[i] = ATTACH_OFFSETS[i]
 
 
+## Re-allocates the 8-arm pool across LOCOMOTION, IDLE, ATTACK, GUARD, GRAPPLE, ENTANGLED, and WALL_CLING
+## roles, then steps world-space foot IK, wave physics, and tip trails for slash smears.
 func update_arms(
 	dt: float,
 	facing: int,
@@ -1157,6 +1160,7 @@ func _curve_attack(
 			return _build_bezier(root, root.lerp(tip, 0.35), root.lerp(tip, 0.7), tip)
 
 
+## Returns the local-space coordinate of the leading active attack arm tip for hit VFX placement.
 func get_active_strike_tip_local() -> Vector2:
 	for i in [7, 3, 6, 2, 5, 1, 4, 0]:
 		if roles[i] == Role.ATTACK:
@@ -1274,6 +1278,8 @@ func _draw_shifted_accent_chain(
 		canvas.draw_polyline(line_pts, col, avg_w, not _is_web)
 
 
+## Renders either background (passive/locomotion) or foreground (attack/guard/grapple) arm ribbons,
+## outlines, suction cups, and optional seamless mantle webbing skirt.
 func draw_arm_layer(
 	canvas: CanvasItem,
 	pass_mode: int,
@@ -1428,6 +1434,7 @@ func draw_arm_layer(
 					canvas.draw_circle(cup_pos, cup_r, c_col)
 
 
+## Draws stylized elemental smear ribbons along active strike history curves without body-outline contamination.
 func draw_arm_vfx_overlay(
 	canvas: CanvasItem,
 	colors: Dictionary,

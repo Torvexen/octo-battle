@@ -2,7 +2,12 @@ class_name FighterTraits
 extends RefCounted
 
 ## Handles archetype signature trait resources, updates, passive triggers, and active trait payoffs.
+##
+## Trait archetypes fall into two HUD display models:
+##   - 3-pip counters (trait_max = 3.0): cloud, zephyr, terra, aqua
+##   - 100-point gauges (trait_max = 100.0): titan, spark, mirage, blaze, kraken
 
+## Initializes or resets a fighter's trait gauge, pip count, and readiness flag for a new round.
 static func reset_for_round(f: Fighter) -> void:
 	var c: String = str(f.data.get("codename", "titan"))
 	f.trait_timer = 0.0
@@ -23,6 +28,7 @@ static func reset_for_round(f: Fighter) -> void:
 		f.trait_active_flag = false
 
 
+## Builds a localized HUD snapshot dictionary (label, is_pips, value, max, ready, color) for the fighter's trait meter.
 static func get_hud_info(f: Fighter) -> Dictionary:
 	var c: String = str(f.data.get("codename", "titan"))
 	var colors: Dictionary = f.data.get("colors", {})
@@ -38,6 +44,7 @@ static func get_hud_info(f: Fighter) -> Dictionary:
 	}
 
 
+## Adds Magma Heat to Blaze when forcing an opponent to block an attack or projectile.
 static func on_blaze_block_pressure(f: Fighter) -> void:
 	if str(f.data.get("codename", "")) == "blaze":
 		f.trait_value = minf(100.0, f.trait_value + 12.0)
@@ -45,6 +52,7 @@ static func on_blaze_block_pressure(f: Fighter) -> void:
 		f.trait_active_flag = (f.trait_value >= 100.0)
 
 
+## Awards Aqua a Tidal Flow pip, ink, and minor heal upon evading an eligible high projectile during water slide.
 static func on_aqua_evade_projectile(f: Fighter) -> void:
 	if str(f.data.get("codename", "")) != "aqua" or f.trait_timer > 0.0:
 		return
@@ -59,6 +67,7 @@ static func on_aqua_evade_projectile(f: Fighter) -> void:
 	f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -124.0), acc, GameState.t("call_flow_evade"))
 
 
+## Updates Spark Overcharge, Zephyr Tailwind, or Blaze Magma Heat when a signature projectile hits.
 static func on_projectile_hit_connected(f: Fighter, proj_kind: String) -> void:
 	var codename: String = str(f.data.get("codename", ""))
 	if codename == "spark" and proj_kind == "volt_mine" and not f.trait_active_flag:
@@ -77,6 +86,7 @@ static func on_projectile_hit_connected(f: Fighter, proj_kind: String) -> void:
 		f.trait_active_flag = (f.trait_value >= 100.0)
 
 
+## Grants trait buildup on melee hit connection for Spark, Zephyr, and Blaze.
 static func on_melee_hit_connected(f: Fighter, codename: String) -> void:
 	if codename == "spark" and not f.trait_active_flag:
 		f.trait_value = minf(100.0, f.trait_value + 14.0)
@@ -95,6 +105,7 @@ static func on_melee_hit_connected(f: Fighter, codename: String) -> void:
 		f.trait_active_flag = (f.trait_value >= 100.0)
 
 
+## Consumes charged trait stacks and emits bonus effects/projectiles when the current move enters its active frames.
 static func on_active_move_triggers(f: Fighter, opponent: Fighter) -> void:
 	if str(f.current_move.get("consume_trait", "")) == "titan_crush":
 		f.trait_value = 0.0
@@ -140,6 +151,7 @@ static func on_active_move_triggers(f: Fighter, opponent: Fighter) -> void:
 		f.spawn_projectile.emit(ex_wave)
 
 
+## Grants a defensive trait pip (and small heal for Aqua) when executing a timely parry.
 static func on_parry(f: Fighter, codename: String) -> void:
 	if codename == "terra":
 		f.trait_value = minf(3.0, f.trait_value + 1.0)
@@ -150,6 +162,7 @@ static func on_parry(f: Fighter, codename: String) -> void:
 		f.hp = minf(f.max_hp, f.hp + 22.0)
 
 
+## Triggers Terra's Emerald Crystal reflection damage/ink gain when blocking heavy or super attacks.
 static func on_terra_heavy_block(f: Fighter, attacker: Fighter, is_heavy: bool, is_super: bool) -> void:
 	if str(f.data.get("codename", "")) != "terra":
 		return
@@ -165,6 +178,7 @@ static func on_terra_heavy_block(f: Fighter, attacker: Fighter, is_heavy: bool, 
 		f.trait_active_flag = (f.trait_value >= 3.0)
 
 
+## Rewards Titan or Terra with trait buildup whenever super armor absorbs an incoming strike.
 static func on_armor_absorb(f: Fighter, codename: String) -> void:
 	if codename == "titan":
 		f.trait_value = minf(100.0, f.trait_value + 35.0)
@@ -174,12 +188,14 @@ static func on_armor_absorb(f: Fighter, codename: String) -> void:
 		f.trait_active_flag = (f.trait_value >= 3.0)
 
 
+## Grants Aqua one Tidal Flow pip and restores HP upon landing a throw or grapple.
 static func on_aqua_throw(f: Fighter) -> void:
 	f.trait_value = minf(3.0, f.trait_value + 1.0)
 	f.trait_active_flag = (f.trait_value >= 3.0)
 	f.hp = minf(f.max_hp, f.hp + 22.0)
 
 
+## Advances per-tick passive regeneration, decay, and overdrive state updates for each fighter's trait.
 static func step_trait(f: Fighter, dt: float, codename: String) -> void:
 	match codename:
 		"titan":

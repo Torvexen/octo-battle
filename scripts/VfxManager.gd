@@ -22,6 +22,7 @@ func _ready() -> void:
 	_is_web = OS.has_feature("web")
 
 
+## Updates active Ink Veil overlays from BattleArena and queues a redraw.
 func set_ink_veils(veils: Array[Dictionary]) -> void:
 	ink_veils = veils
 	if not ink_veils.is_empty():
@@ -29,6 +30,7 @@ func set_ink_veils(veils: Array[Dictionary]) -> void:
 		queue_redraw()
 
 
+## Updates active Wall-Break transition tunnel VFX state.
 func set_transition_tunnel(st: Dictionary) -> void:
 	transition_tunnel = st
 	if bool(st.get("active", false)):
@@ -36,6 +38,7 @@ func set_transition_tunnel(st: Dictionary) -> void:
 	queue_redraw()
 
 
+## Spawns a named VFX burst, ring, streak cluster, elemental explosion, or styled combat callout at pos.
 func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 	match kind:
 		"hit_light":
@@ -322,6 +325,7 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 	_trim_particles()
 
 
+## Caps active particle count at MAX_PARTICLES by trimming the oldest entries first for stable 60 FPS on Web/Mobile.
 func _trim_particles() -> void:
 	if particles.size() > MAX_PARTICLES:
 		particles = particles.slice(particles.size() - MAX_PARTICLES)

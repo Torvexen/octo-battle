@@ -1,7 +1,9 @@
 class_name BattleArena
 extends Node2D
-## Orchestrates a full Best-of-3 match: fighters, AI, projectiles, hit resolution,
-## hitstop freeze frames, dynamic camera with screen-shake, VFX, and HUD.
+## Orchestrates a full match across Arcade, VS CPU, 2P Local, Training, and Replay modes:
+## fixed-step 60Hz combat simulation, edge-input latching, deterministic replay recording/playback,
+## fighters, adaptive AI, projectiles, Tentacle Clashes, interactive stage hazards, Wall Break
+## transitions, hitstop freeze frames, dynamic camera with screen-shake, VFX, announcer cues, and HUD.
 
 signal request_char_select
 signal request_main_menu
@@ -93,6 +95,7 @@ var _pending_just_p2: Dictionary = {}
 const JUST_INPUT_ACTIONS: Array[String] = ["up", "light", "heavy", "grapple", "special", "super", "dash", "burst", "ink_act", "taunt"]
 
 
+## Initializes stage, fighters, camera, HUD layers, signal wiring, and starts the match.
 func _ready() -> void:
 	stage = StageRenderer.new()
 	add_child(stage)
@@ -148,6 +151,7 @@ func _ready() -> void:
 	_start_new_match()
 
 
+## Configures a fresh match (or deterministic replay), resetting fighters, AI, stage props, and BGM.
 func _start_new_match() -> void:
 	paused = false
 	_sim_accum = 0.0
@@ -356,6 +360,7 @@ func _cycle_trial() -> void:
 	SfxPlayer.play("ui_move", 0.05, -6.0)
 
 
+## Resets both fighters, clears active projectiles, resets stage mechanics, and triggers the round intro banner and announcer.
 func _start_round(is_first: bool) -> void:
 	_sim_accum = 0.0
 	_clear_pending_inputs()
@@ -413,6 +418,7 @@ func _start_round(is_first: bool) -> void:
 	SfxPlayer.play_announcer(ann_r)
 
 
+## Frees all active Projectile nodes and clears the arena projectile list.
 func _clear_projectiles() -> void:
 	for p in projectiles:
 		if is_instance_valid(p):
@@ -420,12 +426,14 @@ func _clear_projectiles() -> void:
 	projectiles.clear()
 
 
+## Clears active touch holds, restores music low-pass filter, and resets combat intensity on scene exit.
 func _exit_tree() -> void:
 	GameState.clear_touch_actions()
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_combat_intensity(0.0)
 
 
+## Toggles pause across arena, stage, VFX, HUD, and audio bus; clears pending inputs when pausing.
 func _toggle_pause() -> void:
 	if phase == Phase.MATCH_OVER:
 		return
@@ -460,6 +468,7 @@ func _on_watch_replay() -> void:
 	_start_new_match()
 
 
+## Restarts the current match, consuming an Arcade continue or restarting the run if out of continues.
 func _on_rematch() -> void:
 	GameState.replay_playback_active = false
 	SfxPlayer.play("ui_confirm", 0.04, -6.0)
@@ -474,6 +483,7 @@ func _on_rematch() -> void:
 	_start_new_match()
 
 
+## Handles pause toggles, pre-substep edge-input latching, hitstop/slow-mo scaling, and fixed-step simulation ticks.
 func _process(raw_dt: float) -> void:
 	if hud != null and hud.is_confirm_open():
 		if Input.is_action_just_pressed("ui_cancel") or Input.is_action_just_pressed("game_pause"):
@@ -586,6 +596,7 @@ func _process(raw_dt: float) -> void:
 			p2.step_fighter(dt, {}, p1, false)
 
 
+## Advances a single deterministic 60Hz combat tick: clock, BGM intensity, stage hazards, fighters, clashes, hits, pushboxes, and projectiles.
 func _step_fighting_tick(step_dt: float, inp1: Dictionary, inp2: Dictionary) -> void:
 	if not is_training:
 		round_clock = maxf(0.0, round_clock - step_dt)
@@ -749,6 +760,7 @@ func _check_training_trial() -> void:
 		vfx.spawn("callout", p1.position + Vector2(0.0, -150.0), Color("#4ade80"), GameState.t("trial_clear"))
 
 
+## Evaluates match result, updates Arcade/persistent records, saves the deterministic replay, and opens the match-over HUD.
 func _present_match_over() -> void:
 	SfxPlayer.set_combat_intensity(0.0)
 	SfxPlayer.play_bgm("victory")
@@ -858,11 +870,13 @@ func _has_incoming_projectile(target: Fighter) -> bool:
 	return false
 
 
+## Clears all buffered one-frame human action latches for both players.
 func _clear_pending_inputs() -> void:
 	_pending_just_p1.clear()
 	_pending_just_p2.clear()
 
 
+## Records one-frame "just pressed" edges into dest once per render frame so sub-16.67ms ticks and hitstop never drop taps.
 func _latch_human_just_inputs(p_idx: int, dest: Dictionary) -> void:
 	for act in JUST_INPUT_ACTIONS:
 		if GameState.is_player_action_just_pressed(p_idx, act):
@@ -873,6 +887,7 @@ func _latch_human_just_inputs(p_idx: int, dest: Dictionary) -> void:
 		dest["tap_dir"] = 1
 
 
+## Builds a full fighter input dictionary for one FIXED_DT tick by combining held states with latched edges, then clears pending.
 func _build_human_tick_input(p_idx: int, pending: Dictionary) -> Dictionary:
 	var left: bool = GameState.is_player_action_pressed(p_idx, "left")
 	var right: bool = GameState.is_player_action_pressed(p_idx, "right")
@@ -890,6 +905,7 @@ func _build_human_tick_input(p_idx: int, pending: Dictionary) -> Dictionary:
 	return inp
 
 
+## Separates overlapping fighters along X while allowing throws and Mirage shadow dashes to pass cleanly.
 func _resolve_pushboxes() -> void:
 	if p1.state in [Fighter.State.GRAPPLE_HOLD, Fighter.State.GRAPPLED] or p2.state in [Fighter.State.GRAPPLE_HOLD, Fighter.State.GRAPPLED]:
 		return
@@ -905,6 +921,7 @@ func _resolve_pushboxes() -> void:
 		p2.position.x = clampf(p2.position.x + sgn * push, Fighter.LEFT_WALL, Fighter.RIGHT_WALL)
 
 
+## Detects simultaneous overlapping strikes and resolves Tentacle Clash winners by move arm count (+2 arms wins outright).
 func _check_tentacle_clash() -> void:
 	if clash_cooldown > 0.0:
 		return
@@ -1014,6 +1031,7 @@ func _on_ink_veil_requested(fighter: Fighter) -> void:
 	stage.set_interactive_state(stage_props, ink_veils)
 
 
+## Resolves melee/grapple hit attempts against stage props and the defender hurtbox, driving VFX, SFX, and hitstop.
 func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_world: Rect2) -> void:
 	var defender: Fighter = p2 if attacker == p1 else p1
 	# Check for simultaneous Tentacle Clash before resolving damage!
@@ -1171,6 +1189,7 @@ func _on_projectile_shield(attacker: Fighter, radius: float) -> void:
 				SfxPlayer.play("bubble", 0.08, -7.0, 1.35)
 
 
+## Updates projectile movement, stage prop interactions, Aqua slide evasions, blocks/parries, elemental traits, and KO finishes.
 func _step_projectiles(dt: float) -> void:
 	var p1_free_proj: bool = false
 	var p2_free_proj: bool = false
@@ -1314,6 +1333,7 @@ func _step_projectiles(dt: float) -> void:
 		p2.free_proj_active = p2_free_proj
 
 
+## Checks KO or clock expiration and transitions into ROUND_OVER with winner pose and HUD announcement.
 func _check_round_end() -> void:
 	var p1_dead: bool = (p1.hp <= 0.0)
 	var p2_dead: bool = (p2.hp <= 0.0)
@@ -1344,6 +1364,7 @@ func _check_round_end() -> void:
 	hud.p2_wins = p2_wins
 
 
+## Smoothly tracks both fighters (with touch-screen upward framing offset and KO zoom focus) and applies screen shake via cam.offset.
 func _update_camera(dt: float) -> void:
 	if p1 == null or p2 == null:
 		return
@@ -1371,6 +1392,7 @@ func _update_camera(dt: float) -> void:
 	stage.set_camera_x(cam.position.x)
 
 
+## Resets wall integrity ([2, 2]), active Ink Veils, and stage-specific interactive props for the current arena.
 func _reset_stage_mechanics() -> void:
 	wall_integrity = [2, 2]
 	wall_hit_cd = [0.0, 0.0]
@@ -1414,6 +1436,7 @@ func _reset_stage_mechanics() -> void:
 		vfx.set_ink_veils(ink_veils)
 
 
+## Advances Ink Veils, wall proximity warnings, and stage hazards (vents, currents, pillar/crystal cooldowns).
 func _step_stage_mechanics(dt: float) -> void:
 	wall_hit_cd[0] = maxf(0.0, wall_hit_cd[0] - dt)
 	wall_hit_cd[1] = maxf(0.0, wall_hit_cd[1] - dt)
@@ -1608,6 +1631,7 @@ func _detonate_throne_crystal(idx: int, attacker: Fighter, victim: Fighter) -> v
 		victim.receive_hit(60.0, kb_d, Vector2(280.0, -260.0), 0.40, 0.20, true, false, false, false, true, false, attacker)
 
 
+## Damages a boundary wall on wall-bounce/impact: first hit cracks the wall; second hit triggers a cinematic Wall Break transition.
 func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> void:
 	if victim == null or phase != Phase.FIGHTING:
 		return
@@ -1657,6 +1681,7 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 	trans_target_stage = active_stage_id if is_boss_fight else (0 if active_stage_id >= GameState.StageId.KRAKEN_THRONE else ((active_stage_id + 1) % 3))
 
 
+## Drives the 3-beat Wall Break cutscene (wall launch -> underwater tunnel travel & stage swap -> landing impact).
 func _step_stage_transition(dt: float) -> void:
 	trans_timer += dt
 	if p1 != null:

@@ -1,5 +1,5 @@
 extends Node
-## Root scene router switching cleanly between MainMenu, CharacterSelect, and BattleArena.
+## Root scene router switching cleanly between MainMenu, CharacterSelect, ArcadeMapScreen, BattleArena, and Replay playback.
 
 var current_screen: Node = null
 
@@ -8,6 +8,7 @@ func _ready() -> void:
 	_show_main_menu()
 
 
+## Replaces the currently mounted screen node with next_screen after queuing cleanup.
 func _swap_screen(next_screen: Node) -> void:
 	if current_screen != null and is_instance_valid(current_screen):
 		current_screen.queue_free()
@@ -15,6 +16,7 @@ func _swap_screen(next_screen: Node) -> void:
 	add_child(current_screen)
 
 
+## Instantiates and displays MainMenu, resetting any active replay playback state.
 func _show_main_menu() -> void:
 	GameState.replay_playback_active = false
 	var menu := MainMenu.new()
@@ -23,6 +25,7 @@ func _show_main_menu() -> void:
 	_swap_screen(menu)
 
 
+## Navigates to CharacterSelect and routes match start to ArcadeMapScreen or BattleArena.
 func _show_char_select() -> void:
 	GameState.replay_playback_active = false
 	var cs := CharacterSelect.new()
@@ -36,6 +39,7 @@ func _show_char_select() -> void:
 	_swap_screen(cs)
 
 
+## Navigates to the ArcadeMapScreen hub in the specified display mode (map, dialogue, relic, or ending).
 func _show_arcade_map(initial_mode: int = ArcadeMapScreen.Mode.MAP) -> void:
 	var arc := ArcadeMapScreen.new()
 	arc.initial_mode = initial_mode
@@ -45,6 +49,7 @@ func _show_arcade_map(initial_mode: int = ArcadeMapScreen.Mode.MAP) -> void:
 	_swap_screen(arc)
 
 
+## Launches BattleArena for the active mode, connecting screen-transition signals back to the router.
 func _show_battle() -> void:
 	var arena := BattleArena.new()
 	arena.request_char_select.connect(_show_char_select)
@@ -53,6 +58,7 @@ func _show_battle() -> void:
 	_swap_screen(arena)
 
 
+## Loads the last locally saved replay from disk and launches BattleArena in deterministic playback mode.
 func _show_replay() -> void:
 	var rep: Dictionary = ReplaySystem.load_replay()
 	if rep.is_empty():

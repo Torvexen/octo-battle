@@ -1,6 +1,6 @@
 extends Node
-## Global game state, localization (Hebrew / English), font helpers, and ergonomic input mapping.
-## Implements modern 4-button fighting game best practices for 1P Keyboard, 2P Split Keyboard, and Xbox/PS Gamepads.
+## Global game state, bilingual localization (English / Hebrew RTL), safe-area layout helpers,
+## persistent save data, touch-input bridging, and ergonomic 1P/2P/Gamepad input mapping.
 
 signal safe_area_changed
 
@@ -638,6 +638,7 @@ func _build_baked_textures() -> void:
 		tex_caustics = ImageTexture.create_from_image(c_img)
 
 
+## Loads settings and player records from SAVE_PATH with strict type/range validation.
 func load_save() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) == OK:
@@ -674,6 +675,7 @@ func load_save() -> void:
 		golden_unlocked = true
 
 
+## Persists current user settings, unlocks, and Arcade/combo records to SAVE_PATH.
 func save_progress() -> void:
 	if arcade_wins >= 1 or best_combo >= 8:
 		golden_unlocked = true
@@ -696,12 +698,14 @@ func save_progress() -> void:
 	cfg.save(SAVE_PATH)
 
 
+## Updates persistent best_combo and saves if hits exceeds the current record.
 func record_combo(hits: int) -> void:
 	if hits > best_combo:
 		best_combo = hits
 		save_progress()
 
 
+## Increments win streak (and Arcade wins if applicable) and persists progress.
 func record_win(is_arcade_clear: bool = false) -> void:
 	win_streak += 1
 	if win_streak > best_win_streak:
@@ -711,11 +715,13 @@ func record_win(is_arcade_clear: bool = false) -> void:
 	save_progress()
 
 
+## Resets the active win streak to zero and saves progress.
 func record_loss() -> void:
 	win_streak = 0
 	save_progress()
 
 
+## Records a completed Arcade run for fighter_id (rank, high score, Champion Gold unlock) and saves.
 func record_arcade_clear(fighter_id: int, rank: String, score: int) -> void:
 	if not (fighter_id in arcade_cleared_ids):
 		arcade_cleared_ids.append(fighter_id)
@@ -735,6 +741,7 @@ func record_arcade_clear(fighter_id: int, rank: String, score: int) -> void:
 	save_progress()
 
 
+## Initializes a fresh 8-stage Arcade campaign run for fighter_id and resets run accumulators.
 func start_arcade_run(fighter_id: int) -> void:
 	p1_fighter_id = fighter_id
 	arcade_stage = 0
@@ -784,6 +791,7 @@ func _input(event: InputEvent) -> void:
 		toggle_fullscreen()
 
 
+## Returns true when virtual touch controls should be shown and polled for Player 1.
 func is_touch_active() -> bool:
 	if touch_mode == TouchMode.ON:
 		return true
@@ -792,12 +800,14 @@ func is_touch_active() -> bool:
 	return DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios") or _touch_seen
 
 
+## Updates virtual touch held/just-pressed flags for an action suffix (called by TouchControls).
 func set_touch_action(suffix: String, is_down: bool) -> void:
 	if is_down and not bool(touch_pressed.get(suffix, false)):
 		touch_just_pressed[suffix] = true
 	touch_pressed[suffix] = is_down
 
 
+## Clears single-frame virtual touch presses after BattleArena latches them.
 func consume_touch_just_pressed() -> void:
 	touch_just_pressed.clear()
 
@@ -858,6 +868,7 @@ func refresh_web_safe_insets() -> void:
 		safe_area_changed.emit()
 
 
+## Computes device safe-area insets (notches/browser bars) scaled into current viewport coordinates.
 func get_safe_insets(vp: Vector2) -> Vector4:
 	var ins := Vector4.ZERO
 	if _debug_safe_insets_override.x >= 0.0:
@@ -882,6 +893,7 @@ func get_safe_insets(vp: Vector2) -> Vector4:
 	)
 
 
+## Computes centered 1280x720 menu transform metrics ("pos", "scale", "safe_rect", "insets") inside safe bounds.
 func get_ui_layout(vp: Vector2) -> Dictionary:
 	var use_vp: Vector2 = vp if (vp.x >= 100.0 and vp.y >= 100.0) else Vector2(1280.0, 720.0)
 	var insets: Vector4 = get_safe_insets(use_vp)
@@ -915,11 +927,13 @@ func sync_web_language() -> void:
 		JavaScriptBridge.eval("window.octoSetLang && window.octoSetLang('%s')" % language)
 
 
+## Looks up the localized string for key in the active language, falling back to key if missing.
 func t(key: String) -> String:
 	var table: Dictionary = STRINGS.get(language, STRINGS["en"])
 	return str(table.get(key, key))
 
 
+## Returns true when the active language ("he") uses right-to-left layout and text direction.
 func is_rtl() -> bool:
 	return language == "he"
 
@@ -949,6 +963,7 @@ func apply_row_dir(box: Control) -> void:
 	box.layout_direction = Control.LAYOUT_DIRECTION_RTL if is_rtl() else Control.LAYOUT_DIRECTION_LTR
 
 
+## Draws a cached TextLine onto canvas with proper RTL/LTR BiDi shaping and optional drop shadow.
 func draw_ui_text(
 	canvas: CanvasItem,
 	font: Font,
@@ -1457,6 +1472,7 @@ func draw_ocean_atmosphere(
 		canvas.draw_circle(Vector2(mx, my), mr, Color(0.88, 0.99, 1.0, ma))
 
 
+## Loads and caches a Texture2D from res_path with raw Image fallback for unimported paths.
 func load_texture(res_path: String) -> Texture2D:
 	if _tex_cache.has(res_path):
 		return _tex_cache[res_path]
@@ -1475,6 +1491,7 @@ func load_texture(res_path: String) -> Texture2D:
 	return tex
 
 
+## Populates InputMap with 1P solo, 1P/2P split-keyboard, gamepad, pause, and UI navigation bindings.
 func _setup_input_map() -> void:
 	# --- 1P Ergonomic Right-Hand Actions (used ONLY in 1P vs AI mode alongside WASD + Controller 0) ---
 	_bind_action("solo_light", [KEY_J], -2)
@@ -1532,6 +1549,7 @@ func _setup_input_map() -> void:
 	_setup_ui_actions()
 
 
+## Configures shared keyboard and controller UI navigation and Training Mode shortcut actions.
 func _setup_ui_actions() -> void:
 	_bind_action("ui_up", [KEY_UP, KEY_W], -1, [JOY_BUTTON_DPAD_UP], JOY_AXIS_LEFT_Y, -1.0, 0.55)
 	_bind_action("ui_down", [KEY_DOWN, KEY_S], -1, [JOY_BUTTON_DPAD_DOWN], JOY_AXIS_LEFT_Y, 1.0, 0.55)
@@ -1554,6 +1572,7 @@ func _bind_key_with_location(action_name: String, keycode: Key, loc: KeyLocation
 	InputMap.action_add_event(action_name, ev_k)
 
 
+## Rebuilds an InputMap action cleanly with the supplied keys, gamepad buttons, and optional axis direction.
 func _bind_action(action_name: String, keys: Array, joy_device: int, joy_btns: Array = [], joy_axis: int = -1, axis_val: float = 0.0, deadzone: float = 0.35) -> void:
 	if not InputMap.has_action(action_name):
 		InputMap.add_action(action_name, deadzone)
@@ -1581,6 +1600,7 @@ func _bind_action(action_name: String, keys: Array, joy_device: int, joy_btns: A
 			InputMap.action_add_event(action_name, ev_a)
 
 
+## Returns true if player_idx's action is held via keyboard, gamepad, solo 1P fallback, or touch overlay.
 func is_player_action_pressed(player_idx: int, suffix: String) -> bool:
 	if player_idx == 0 and bool(touch_pressed.get(suffix, false)):
 		return true
@@ -1598,6 +1618,7 @@ func is_player_action_pressed(player_idx: int, suffix: String) -> bool:
 	return false
 
 
+## Returns true on the edge frame where player_idx triggered the action across any supported input device.
 func is_player_action_just_pressed(player_idx: int, suffix: String) -> bool:
 	if player_idx == 0 and bool(touch_just_pressed.get(suffix, false)):
 		return true

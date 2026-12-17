@@ -1,6 +1,7 @@
 class_name CharacterSelect
 extends Control
-## Interactive arcade character & stage selection screen supporting Mouse, Keyboard, and Gamepads.
+## Interactive arcade character and stage selection screen supporting Mouse, Touch, Keyboard, and Gamepads,
+## including fighter color palettes, locked Champion Gold previews, and expandable fighter dossiers.
 
 signal back_to_menu
 signal start_battle
@@ -84,6 +85,7 @@ func _ready() -> void:
 	_build_ui()
 
 
+## Recomputes centered 1280x720 scale inside device safe insets and sizes the full-screen dossier overlay.
 func _sync_viewport_layout() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0:
@@ -103,6 +105,7 @@ func _sync_viewport_layout() -> void:
 		_dossier_inner.size = Vector2(1280.0, 720.0)
 
 
+## Constructs top action pills, palette selectors, fighter info triggers, and Start/Back buttons.
 func _build_ui() -> void:
 	for c in get_children():
 		c.queue_free()
@@ -274,6 +277,7 @@ func _refresh_labels() -> void:
 	queue_redraw()
 
 
+## Commits chosen fighters, palettes, and stage to GameState and launches BattleArena or ArcadeMapScreen.
 func _confirm_start() -> void:
 	GameState.p1_fighter_id = p1_id
 	GameState.p2_fighter_id = p2_id
@@ -683,6 +687,7 @@ func _draw() -> void:
 		GameState.draw_ui_text(self, f_reg, Vector2(0.0, 708.0), nav_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 13, Color(0.85, 0.95, 1.0, 0.88))
 
 
+## Draws a fighter preview showcase panel with portrait, passive badge, palette indicator, and move hint.
 func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, f_bold: Font, f_reg: Font, is_he: bool, is_hovered: bool = false) -> void:
 	var fdata: Dictionary = roster[clampi(fighter_id, 0, roster.size() - 1)]
 	var cols: Dictionary = FighterRoster.get_palette_colors(fighter_id, pal_idx)
@@ -859,6 +864,7 @@ func _build_dossier_overlay() -> void:
 	_dossier_inner.add_child(dossier_next_btn)
 
 
+## Opens the detailed bio, stat bars, passive traits, and move-list dossier overlay for f_id.
 func _open_dossier(f_id: int, pal_idx: int) -> void:
 	info_fighter_id = clampi(f_id, 0, maxi(roster.size() - 1, 0))
 	info_pal_idx = pal_idx
@@ -871,6 +877,7 @@ func _open_dossier(f_id: int, pal_idx: int) -> void:
 	SfxPlayer.play("ui_confirm", 0.04, -5.0)
 
 
+## Closes the fighter dossier overlay cleanly.
 func _close_dossier() -> void:
 	info_open = false
 	SfxPlayer.set_music_muffled(false)

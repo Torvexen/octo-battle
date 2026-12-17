@@ -1,8 +1,8 @@
 class_name TouchControls
 extends Control
 ## Responsive multi-touch fighting game overlay: edge-anchored floating left analog/8-way stick
-## with safe-area padding + ergonomic thumb-arc action buttons with crisp vector icons
-## and smart contextual visibility for Super and Burst.
+## with safe-area padding, thumb-arc action buttons with vector icons, contextual Super/EX Ink button
+## modes, and proximity auto-fade when fighters move near the bottom screen corners.
 
 const STICK_DEADZONE: float = 0.24
 const TOUCH_ACTIONS: Array[String] = [
@@ -42,6 +42,7 @@ func _ready() -> void:
 	_update_layout()
 
 
+## Recomputes floating joystick bounds and ergonomic right-thumb action arc positions within viewport safe insets.
 func _update_layout() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x < 100.0 or vp.y < 100.0:
@@ -80,17 +81,20 @@ func bind_fighter(f: Fighter) -> void:
 	p1 = f
 
 
+## Binds both fighters so TouchControls can adapt Ink button state and proximity-fade near corners.
 func bind_fighters(f1: Fighter, f2: Fighter) -> void:
 	p1 = f1
 	p2 = f2
 
 
+## Enables or disables virtual touch capture; clears held touch actions when disabled.
 func set_battle_active(active: bool) -> void:
 	battle_active = active
 	if not active:
 		reset_touches()
 
 
+## Releases all tracked touch fingers and resets joystick/button input state cleanly.
 func reset_touches() -> void:
 	_stick_finger = -1
 	_stick_center = _stick_origin
@@ -141,6 +145,7 @@ func _process(dt: float) -> void:
 		queue_redraw()
 
 
+## Computes the contextual Ink Action button appearance (Super at 100% Ink, Surge/EX Prime >= 50%, EX Prime >= 25%).
 func _get_ink_mode() -> Dictionary:
 	if p1 != null:
 		if p1.state in [Fighter.State.HITSTUN, Fighter.State.BLOCKSTUN, Fighter.State.KNOCKDOWN] and p1.burst_ready:
@@ -261,6 +266,7 @@ func _update_stick_pos(pos: Vector2) -> void:
 	_stick_vec = delta / _stick_outer_r
 
 
+## Maps analog stick deflection into virtual Left/Right/Up/Down actions using tuned jump/crouch thresholds.
 func _sync_actions() -> void:
 	var held: Dictionary = {}
 	for act_val in _btn_fingers.values():

@@ -1,6 +1,6 @@
 # Octo Battle
 
-A 2D underwater arcade fighting game built with Godot 4 (`GL Compatibility`), featuring 8 playable octopus fighters and a real-time 8-arm allocation system where limbs dynamically split between locomotion, attacks, defense, and grapples.
+A 2D underwater arcade fighting game built with Godot 4 (`GL Compatibility`), featuring 8 playable octopus fighters, a 2-phase final boss, and a real-time 8-arm allocation system where limbs dynamically split between locomotion, attacks, defense, and grapples.
 
 ## Play Online
 
@@ -10,25 +10,27 @@ https://torvexen.github.io/octo-battle/
 
 ## Features
 
-- **Real-time 8-arm combat:** Each fighter dynamically allocates 8 procedural arms across movement/anchor, idle reserve, attacks, guard, and guard-breaking grapples.
-- **8 playable fighters + 2-phase boss:** Distinct species traits, signatures, alternate palettes, and the final boss Abyssos at Kraken's Throne.
-- **8-stage Arcade campaign:** Randomized gauntlet facing all 7 remaining fighters and Boss Abyssos across 3 calibrated difficulty levels (Easy, Medium, Hard), with Abyssal Blessings (relics), pre-fight dialogue, character epilogues, and S/A/B/C ranking.
-- **Multiple game modes:** 1P vs CPU, 2P Local (same PC or controllers), Training Mode (dummy AI, input history, combo trials), and Arcade Campaign.
-- **Bilingual UI & audio:** Full English (LTR) and Hebrew (RTL) support with an adaptive soundtrack and procedural SFX.
+- **Real-time 8-arm combat:** Each fighter dynamically allocates 8 procedural arms across movement/anchor, idle reserve, attacks, guard, and guard-breaking grapples, with Tentacle Clash triggers on simultaneous strikes.
+- **OCTO-FLOW combat depth:** Directional normals (`6L`, `6H` Overhead, `2H` Low), Air Throws, character-unique `6S` and `Air S` signature specials (Free + EX primed via Ink Action), Ink Surge combo cancels, Ink Veil clouds, and Wall Cling mobility.
+- **8 playable fighters + 2-phase boss:** Distinct species traits, signature mechanics, alternate palettes (Original, Neon, Champion Gold), hand-painted fighter mantles, and the final boss Abyssos at Kraken's Throne.
+- **Interactive stages & Wall Break:** Four arenas with active hazards and props (Coral Reef thermal vents, Sunken Temple destructible pillars, Abyssal Trench directional currents, Kraken's Throne volatile crystals) plus cracked-wall damage and cinematic arena-to-arena Wall Break transitions.
+- **8-stage Arcade campaign & adaptive AI:** Randomized gauntlet facing all 7 rivals and Abyssos across 3 difficulty presets (Easy, Medium, Hard), featuring opponent-habit adaptation, Abyssal Blessings at milestone stages, pre-fight dialogue, character epilogues, and S/A/B/C ranking.
+- **Game modes & deterministic replays:** 1P vs CPU, 2P Local (shared keyboard or gamepads), Training Mode (dummy behaviors, live input history, combo trials), Arcade Campaign, and deterministic 60Hz input replays (`user://octo_replay.dat`).
+- **Bilingual UI & adaptive audio:** Full English (LTR) and Hebrew (RTL) support, voice announcer cues, elemental hit SFX, and multi-layer adaptive soundtracks with dynamic climax transitions on both Desktop and Web.
 
 ## Fighters
 
 | Fighter | Role & Trait | Max HP |
 | :--- | :--- | :---: |
-| Titan (Giant Pacific) | Juggernaut / Tidal Might armor & extended grab reach | 1220 |
-| Spark (Blue-Ringed) | Speedster / 5-hit chains, Air Dash & 3-stack Venom Burst | 880 |
-| Mirage (Mimic Octopus) | Trickster / Shadow Ambush stealth, long whips & Ink Decoy | 980 |
-| Cloud (Dumbo Octopus) | Aerial Mage / Hover, Glide, Triple Air-Flap & Overpressure Orbs | 920 |
-| Zephyr (Air) | Air Element / Tailwind air-speed stacks & jump-cancels | 910 |
-| Terra (Earth) | Earth Element / Crystal reflect block, armor & spires | 1180 |
-| Blaze (Fire) | Fire Element / Magma Heat gauge, Burn DoT & free EX specials | 1000 |
-| Aqua (Water) | Water Element / Low shot-evading slide & Tidal Flow heal | 1020 |
-| Abyssos (Boss) | 2-phase Primordial Kraken / Void orbs & rising floor tentacles | 1420 |
+| Titan (Giant Pacific) | Juggernaut / Tidal Might armor & extended grab reach | 1400 |
+| Spark (Blue-Ringed) | Speedster / 5-hit chains, Air Dash & 3-stack Venom Burst | 1140 |
+| Mirage (Mimic Octopus) | Trickster / Shadow Ambush stealth, long whips & Ink Decoy | 1240 |
+| Cloud (Dumbo Octopus) | Aerial Mage / Hover, Glide, Triple Air-Flap & Overpressure Orbs | 1215 |
+| Zephyr (Air) | Air Element / Tailwind air-speed stacks & jump-cancels | 1255 |
+| Terra (Earth) | Earth Element / Crystal reflect block, armor & spires | 1380 |
+| Blaze (Fire) | Fire Element / Magma Heat gauge, Burn DoT & free EX specials | 1190 |
+| Aqua (Water) | Water Element / Low shot-evading slide & Tidal Flow heal | 1285 |
+| Abyssos (Boss) | 2-phase Primordial Kraken / Void orbs & rising floor tentacles | 1780 |
 
 ## Controls
 
@@ -38,13 +40,15 @@ https://torvexen.github.io/octo-battle/
 | :--- | :--- |
 | Move / Crouch / Jump | `W A S D` + `Space` (or Arrow Keys) |
 | Jet Dash | `Shift` (or double-tap Left/Right) |
-| Light Attack | `J` |
-| Heavy Attack | `K` |
-| Special / Down+Special | `L` / `S + L` |
-| Grapple (Guard Break) | `I` |
+| Light / Directional Light | `J` / `Forward + J` |
+| Heavy / Overhead / Low Sweep | `K` / `Forward + K` / `S + K` |
+| Special / Signature / Down / Air | `L` / `Forward + L` / `S + L` / `Air + L` |
+| Grapple / Air Throw | `I` / `Air + I` |
 | Block | Hold Back (or `U`) |
-| 8-Arm Super (100% Ink) | `J + K` or `O` |
+| 8-Arm Super (100% Ink) | `J + K` or `O` (or `H` at 100% Ink) |
+| Ink Act (EX Prime / Ink Surge) | `H` |
 | Ink Burst / Taunt | `B` / `V` |
+| Training Shortcuts | `F1` Dummy Mode, `F2` Reset Positions, `F3` Next Trial |
 
 ### Local 2 Players (Same Keyboard)
 
@@ -56,12 +60,13 @@ https://torvexen.github.io/octo-battle/
 | Special / Grapple | `R` / `T` | `U` (`Numpad 4`) / `I` (`Numpad 5`) |
 | Block | Hold Back (or `C`) | Hold Back (or `M` / `Numpad 6`) |
 | 8-Arm Super | `F + G` or `Y` | `J + K` or `O` (`Numpad 3`) |
-| Ink Burst | `B` | `N` |
+| Ink Act (EX Prime / Super at 100%) | `Q` | `P` (`Numpad 9`) |
+| Ink Burst / Taunt | `B` / `V` | `N` (`Numpad .`) / `/` (`Numpad -`) |
 
 ### Gamepad (Xbox / PlayStation) & Mobile Touch
 
-- **Gamepad:** Left Stick / D-Pad to move, `X`/`Square` Light, `Y`/`Triangle` Heavy, `B`/`Circle` Special, `A`/`Cross` or `LB`/`L1` Grapple, `LT`/`L2` Block, `RB`/`R1` Jet Dash, `RT`/`R2` Super, `L3` Burst, `Start` Pause.
-- **Touchscreens:** On-screen virtual joystick and action buttons appear automatically on touch devices.
+- **Gamepad:** Left Stick / D-Pad to move, `X`/`Square` Light, `Y`/`Triangle` Heavy, `B`/`Circle` Special, `A`/`Cross` or `LB`/`L1` Grapple, `LT`/`L2` Block, `RB`/`R1` Jet Dash, `RT`/`R2` Super / Ink Act, `L3` Ink Burst, `Back`/`Select` Taunt, `R3` Training Reset, `Start` Pause.
+- **Touchscreens:** An on-screen floating virtual joystick and thumb-arc action buttons appear automatically on touch devices, with proximity auto-fade when fighters approach the screen edges.
 
 ## Running Locally
 
@@ -80,8 +85,8 @@ powershell -ExecutionPolicy Bypass -File .\tools\export_web.ps1
 ## Project Structure
 
 - `scenes/` - Main entry scene (`Main.tscn`).
-- `scripts/` - Game state, fighter physics, procedural arm kinematics, AI, HUD, audio, and Arcade campaign logic.
-- `shaders/` - GLSL shaders for fighter silhouettes, liquid ink meters, and underwater caustics.
-- `assets/` - Fighter portraits, stage backgrounds, UI fonts, and soundtrack WAV tracks.
-- `tools/` - Soundtrack synthesis script and Web export helper.
+- `scripts/` - Core simulation, fighter state/traits/rendering (`Fighter.gd`, `FighterTraits.gd`, `FighterRenderer.gd`), directional move builders (`MoveData.gd`), procedural 8-arm IK (`ArmSystem.gd`), adaptive AI (`AIController.gd`), replay system (`ReplaySystem.gd`), stage/VFX/HUD layers, audio engine, and Arcade campaign logic.
+- `shaders/` - GLSL shaders for fighter silhouettes (`fighter_unified.gdshader`), painted mantle palette tinting (`mantle_tint.gdshader`), liquid ink meters (`ink_meter.gdshader`), and underwater caustics (`underwater_caustics.gdshader`).
+- `assets/` - Painted stage backgrounds, fighter portraits, fighter mantle sprites (`assets/fighters/`), stage props and cracked walls (`assets/props/`), announcer voice cues (`assets/sfx/`), UI fonts (`assets/fonts/`), and soundtrack WAV tracks (`assets/music/`).
+- `tools/` - Soundtrack synthesis script (`generate_soundtrack.mjs`) and Web export helper (`export_web.ps1`).
 - `docs/` - Compiled HTML5 / WebAssembly build served via GitHub Pages.

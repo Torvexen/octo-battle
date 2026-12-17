@@ -2,6 +2,19 @@ class_name MoveData
 extends RefCounted
 ## Centralized move definitions for OCTO-FLOW v2.0 directional normals (6L, 6H Overhead, 2H Low),
 ## Air Throws, and character-unique 6S / Air S signature specials (Free + EX).
+##
+## Move dictionary fields consumed by Fighter.gd and BattleArena.gd:
+##   tag (String)          - Logical move identifier driving ArmSystem pose & animation
+##   arms_used (int)       - Number of active arms borrowed from the 8-arm pool
+##   startup/active/recovery (float) - Frame phase durations in seconds (scaled by speed_mult)
+##   damage (float)        - Base hit damage before combo/trait scaling
+##   reach/y_offset/height (float) - Local hitbox geometry relative to fighter origin & facing
+##   hitstun/blockstun (float) - Stun durations in seconds
+##   knockback (Vector2)   - Impulse applied to defender on hit (x in attacker facing dir)
+##   hit_height (int)      - HIT_MID / HIT_HIGH / HIT_LOW / HIT_OVERHEAD guard rule
+##   starter_scale (float) - Initial combo damage scaling multiplier when starting a chain
+##   is_grapple / overhead / low / burn / knockdown (bool) - Optional hit properties
+##   is_free_special / is_ex_special (bool) - Ink-cost classification for specials
 
 const HIT_MID: int = 0
 const HIT_HIGH: int = 1
@@ -9,6 +22,7 @@ const HIT_LOW: int = 2
 const HIT_OVERHEAD: int = 3
 
 
+## Builds the fast 6L directional light poke for a given fighter codename, speed, and power multiplier.
 static func build_6l(codename: String, spd: float, pwr: float) -> Dictionary:
 	var reach_bonus: float = 22.0 if codename == "mirage" else (12.0 if codename == "aqua" else 0.0)
 	return {
@@ -33,6 +47,7 @@ static func build_6l(codename: String, spd: float, pwr: float) -> Dictionary:
 	}
 
 
+## Builds the 6H advancing overhead strike that beats crouching guard.
 static func build_6h(codename: String, spd: float, pwr: float) -> Dictionary:
 	var reach_b: float = 18.0 if codename in ["mirage", "aqua"] else 0.0
 	return {
@@ -57,6 +72,7 @@ static func build_6h(codename: String, spd: float, pwr: float) -> Dictionary:
 	}
 
 
+## Builds the 2H crouching low sweep that hits standing opponents and triggers knockdown.
 static func build_2h(codename: String, spd: float, pwr: float) -> Dictionary:
 	var reach_b: float = 22.0 if codename in ["aqua", "mirage"] else 0.0
 	return {
@@ -82,6 +98,7 @@ static func build_2h(codename: String, spd: float, pwr: float) -> Dictionary:
 	}
 
 
+## Builds the airborne grapple/throw attack usable while both fighters are in the air.
 static func build_air_throw(spd: float, pwr: float) -> Dictionary:
 	return {
 		"tag": "air_throw",
@@ -101,6 +118,7 @@ static func build_air_throw(spd: float, pwr: float) -> Dictionary:
 	}
 
 
+## Builds a character-unique Forward+Special (6S) signature move in Free or EX (ink-enhanced) form.
 static func build_6s(codename: String, spd: float, pwr: float, is_ex: bool, f_trait: float) -> Dictionary:
 	var dm: float = 1.18 if is_ex else 0.82
 	var ig: float = 0.0 if is_ex else 4.0
@@ -285,6 +303,7 @@ static func build_6s(codename: String, spd: float, pwr: float, is_ex: bool, f_tr
 	return m
 
 
+## Builds Blaze's second Rekka follow-up strike (low sweep or overhead slam based on is_low).
 static func build_rekka_2(is_low: bool, spd: float, pwr: float, hot: bool) -> Dictionary:
 	return {
 		"tag": "spec_rekka_2_low" if is_low else "spec_rekka_2_over",
@@ -311,6 +330,7 @@ static func build_rekka_2(is_low: bool, spd: float, pwr: float, hot: bool) -> Di
 	}
 
 
+## Builds a character-unique airborne Special (Air+S) dive, blitz, hover shot, or surge in Free or EX form.
 static func build_air_s(codename: String, spd: float, pwr: float, is_ex: bool) -> Dictionary:
 	var dm: float = 1.18 if is_ex else 0.82
 	var ig: float = 0.0 if is_ex else 4.0

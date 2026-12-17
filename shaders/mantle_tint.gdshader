@@ -1,4 +1,6 @@
 shader_type canvas_item;
+// Single-pass painted mantle shader (WebGL2 & Desktop safe): handles Neon HSV recoloring,
+// Champion Gold luminance ramp, pulsing Super Armor glow, Rage tint, and Hit Flash.
 
 uniform int palette_mode = 0; // 0 = original, 1 = alt HSV shift, 2 = champion gold
 uniform float hue_shift = 0.0;
@@ -38,6 +40,7 @@ void fragment() {
 	// Preserve neutral dark ink outlines and pure sclera/specular highlights while recoloring pigments cleanly.
 	float color_mask = smoothstep(0.14, 0.34, hsv.y) * smoothstep(0.16, 0.32, hsv.z);
 
+	// Palette slot 1 (Neon HSV hue shift) vs slot 2 (Champion Gold luminance gradient).
 	if (palette_mode == 1) {
 		vec3 shifted_hsv = vec3(fract(hsv.x + hue_shift), clamp(hsv.y * sat_mult, 0.0, 1.0), clamp(hsv.z * val_mult, 0.0, 1.0));
 		vec3 shifted_rgb = hsv2rgb(shifted_hsv);
@@ -52,6 +55,7 @@ void fragment() {
 		rgb = mix(rgb, gold_tone, color_mask * warm_mask * 0.86);
 	}
 
+	// Combat status overlays (pulsing Anchor/Armor sheen, Deep Rage glow, Hit Flash).
 	if (armor_amount > 0.01) {
 		vec3 gold_armor = vec3(1.0, 0.86, 0.30) * (0.72 + 0.28 * sin(TIME * 20.0));
 		rgb = mix(rgb, gold_armor, clamp(armor_amount * 0.42, 0.0, 0.48));

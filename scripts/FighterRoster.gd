@@ -2,9 +2,20 @@ class_name FighterRoster
 extends RefCounted
 ## Balanced roster of 8 distinct octopus fighters + 2-phase final boss Abyssos with unique proportions,
 ## passives, special mechanics, and move lists.
+##
+## Fighter dictionary schema:
+##   id / codename         - Integer roster index and string identifier
+##   portrait              - Resource path to 2D portrait texture
+##   name_* / role_* / desc_* / quote_* / bio_* / traits_* / moves_* - Localized EN & HE copy
+##   max_hp / move_speed / jump_force / weight / speed_mult / power_mult - Core combat stats
+##   arm_reach / arm_thickness / body_scale / hover_height - Morphology & ArmSystem proportions
+##   air_flaps / air_dash / can_glide / max_light_chain / grapple_reach - Archetype mobility caps
+##   colors / palettes     - Default & alternate palette dictionaries (body, highlight, accent, ink, etc.)
+##   stat_bars             - UI dossier ratings (hp, spd, pwr, rch on 1..10 scale)
 
 static var _cached_roster: Array[Dictionary] = []
 
+## Returns the cached list of all 8 playable octopus fighter definitions.
 static func get_all() -> Array[Dictionary]:
 	if not _cached_roster.is_empty():
 		return _cached_roster
@@ -617,11 +628,13 @@ static func get_all() -> Array[Dictionary]:
 	return _cached_roster
 
 
+## Looks up a playable fighter definition by roster index (clamped safely to valid bounds).
 static func get_by_id(fighter_id: int) -> Dictionary:
 	var roster: Array[Dictionary] = get_all()
 	return roster[clampi(fighter_id, 0, roster.size() - 1)]
 
 
+## Returns the color palette dictionary for a fighter and palette slot (0=Original, 1=Neon, 2=Champion Gold).
 static func get_palette_colors(fighter_id: int, pal_idx: int) -> Dictionary:
 	var fdata: Dictionary = get_by_id(fighter_id)
 	var pals: Array = fdata.get("palettes", [])
@@ -630,6 +643,7 @@ static func get_palette_colors(fighter_id: int, pal_idx: int) -> Dictionary:
 	return pals[clampi(pal_idx, 0, pals.size() - 1)]
 
 
+## Returns the unplayable 2-phase final boss definition for Abyssos (id 99).
 static func get_boss_kraken() -> Dictionary:
 	return {
 		"id": 99,
@@ -687,6 +701,7 @@ static func get_boss_kraken() -> Dictionary:
 	}
 
 
+## Returns the three localized Training Mode combo trial definitions for the specified fighter codename.
 static func get_trials(codename: String) -> Array[Dictionary]:
 	match codename:
 		"spark":

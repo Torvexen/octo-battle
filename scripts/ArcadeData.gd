@@ -21,10 +21,12 @@ const DESTINED_RIVALS: Dictionary = {
 const RANK_ORDER: Dictionary = {"C": 1, "B": 2, "A": 3, "S": 4}
 
 
+## Returns the canonical lore rival fighter ID paired with fighter_id for Arcade Stage 6.
 static func get_destined_rival(fighter_id: int) -> int:
 	return int(DESTINED_RIVALS.get(fighter_id, (fighter_id + 1) % 8))
 
 
+## Computes difficulty-calibrated enemy HP/damage multipliers, continues, and boss telegraph speed for a given Arcade depth.
 static func get_difficulty_tuning(diff: int, depth: int, is_boss: bool, is_sub_boss: bool) -> Dictionary:
 	# Careful 3-tier calibration across 8 stages:
 	# EASY: Kid-friendly (generous reaction windows, lower enemy stats, 5 continues, slow 0.95s boss telegraphs)
@@ -65,6 +67,7 @@ static func get_difficulty_tuning(diff: int, depth: int, is_boss: bool, is_sub_b
 			}
 
 
+## Generates an 8-stage single-path campaign ordering all 7 opponents plus Boss Abyssos at Stage 8.
 static func generate_run_tree(player_id: int) -> Array[Dictionary]:
 	var rival_id: int = get_destined_rival(player_id)
 	var pool: Array[int] = []
@@ -137,11 +140,13 @@ static func generate_run_tree(player_id: int) -> Array[Dictionary]:
 	]
 
 
+## Returns true for stages that award an Abyssal Blessing draft (Stages 2, 4, and 6 -> indices 1, 3, 5).
 static func grants_relic_after_stage(stage_idx: int) -> bool:
 	## Milestones after Stages 2, 4, and 6 (3 meaningful drafts per 8-stage run, zero bloat).
 	return stage_idx in [1, 3, 5]
 
 
+## Returns localized title, description, and accent color for an Arcade Trial stage modifier ID.
 static func get_modifier_info(mod_id: String) -> Dictionary:
 	match mod_id:
 		"charged_tide":
@@ -179,6 +184,7 @@ static func get_modifier_info(mod_id: String) -> Dictionary:
 	return {"name_he": "", "name_en": "", "desc_he": "", "desc_en": "", "col": Color("#38bdf8")}
 
 
+## Returns the full catalog of 9 Abyssal Blessings (Relics) available during Arcade milestone drafts.
 static func get_all_relics() -> Array[Dictionary]:
 	return [
 		{
@@ -314,6 +320,7 @@ static func get_all_relics() -> Array[Dictionary]:
 	]
 
 
+## Samples up to 3 unowned Abyssal Blessings for a milestone draft, guaranteeing variety across rarities.
 static func roll_relic_choices(owned: Array, rare_boost: bool) -> Array[Dictionary]:
 	var owned_ids: Array[String] = []
 	for r in owned:
@@ -362,6 +369,7 @@ static func roll_relic_choices(owned: Array, rare_boost: bool) -> Array[Dictiona
 	return picks
 
 
+## Aggregates all collected Abyssal Blessing multipliers and flags into a single stat summary for Fighter.apply_arcade_modifiers.
 static func summarize_relic_bonuses(relics: Array) -> Dictionary:
 	var out: Dictionary = {
 		"bonus_hp": 0.0,
@@ -390,6 +398,7 @@ static func summarize_relic_bonuses(relics: Array) -> Dictionary:
 	return out
 
 
+## Builds localized pre-fight narrative dialogue lines tailored to the current Arcade node and rival.
 static func get_prefight_dialogue(player_id: int, node: Dictionary) -> Array[Dictionary]:
 	var fid: int = int(node.get("fighter_id", 1))
 	var kind: String = str(node.get("kind", "normal"))
@@ -493,6 +502,7 @@ static func get_prefight_dialogue(player_id: int, node: Dictionary) -> Array[Dic
 	return lines
 
 
+## Returns the localized champion epilogue title and story text for fighter_id upon defeating Abyssos.
 static func get_ending(fighter_id: int) -> Dictionary:
 	match fighter_id:
 		0:
@@ -553,6 +563,7 @@ static func get_ending(fighter_id: int) -> Dictionary:
 			}
 
 
+## Computes final S/A/B/C Arcade run rank from total score, continues used, and difficulty preset.
 static func compute_rank(score: int, continues_used: int, diff: int) -> String:
 	var s_thresh: int = 11200 if diff == GameState.AIDifficulty.EASY else (12800 if diff == GameState.AIDifficulty.MEDIUM else 14200)
 	var a_thresh: int = 8200 if diff == GameState.AIDifficulty.EASY else 9500

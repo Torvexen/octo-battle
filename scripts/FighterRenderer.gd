@@ -1,7 +1,9 @@
 class_name FighterRenderer
 extends RefCounted
 
-## Handles fighter render layers, unified/web shader parameters, posture calculation, procedural mantle/eye drawing, and status overlays.
+## Handles the 3-layer fighter render stack: back/passive arms -> painted mantle sprite (with
+## mantle_tint.gdshader) or procedural fallback -> active front arms, plus Desktop unified outline
+## vs WebGL fast rendering, posture offsets, expressive eyes, and combat status overlays.
 
 const MANTLE_SHADER_PATH: String = "res://shaders/mantle_tint.gdshader"
 
@@ -35,6 +37,7 @@ var _work_mantle_poly: PackedVector2Array = PackedVector2Array()
 var _work_ellipse_poly: PackedVector2Array = PackedVector2Array()
 
 
+## Builds or verifies the 3-layer render tree on f (CanvasGroup + unified shader on Desktop, fast Node2D on Web).
 func ensure_render_layers(f: Fighter) -> void:
 	if f._body_group != null:
 		return
@@ -96,6 +99,7 @@ func ensure_render_layers(f: Fighter) -> void:
 	f._overlay_canvas = over_c
 
 
+## Attaches the fighter's painted mantle Sprite2D (if available in assets/fighters/) with palette shader uniforms.
 func configure_mantle_sprite(f: Fighter) -> void:
 	ensure_render_layers(f)
 	var codename: String = str(f.data.get("codename", ""))
@@ -132,6 +136,7 @@ func configure_mantle_sprite(f: Fighter) -> void:
 	queue_all_redraws(f)
 
 
+## Marks Fighter and all child render layers dirty for redraw on the current frame.
 func queue_all_redraws(f: Fighter) -> void:
 	f.queue_redraw()
 	if f._body_canvas != null:
@@ -142,6 +147,7 @@ func queue_all_redraws(f: Fighter) -> void:
 		f._overlay_canvas.queue_redraw()
 
 
+## Maps active StageId to the ambient underwater rim-light tint used by the Desktop outline shader.
 static func get_stage_rim_color(stage_id: int) -> Color:
 	match stage_id:
 		GameState.StageId.SUNKEN_TEMPLE:
@@ -153,6 +159,7 @@ static func get_stage_rim_color(stage_id: int) -> Color:
 	return Color(0.55, 0.96, 1.0, 1.0)
 
 
+## Pushes live armor, rage, flash, stealth alpha, and stage rim uniforms to mantle and body shaders.
 func update_body_shader_uniforms(f: Fighter) -> void:
 	if f.data.is_empty():
 		return
@@ -231,6 +238,7 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	f._body_mat.set_shader_parameter("body_alpha", f.camo_alpha)
 
 
+## Computes per-frame head bob and body tilt based on current locomotion/attack state.
 func get_body_posture(f: Fighter) -> Dictionary:
 	var st: String = str(f.data.get("style", ""))
 	var dir_f: float = float(f.facing)
@@ -298,6 +306,7 @@ func get_body_posture(f: Fighter) -> Dictionary:
 	return {"bob_y": bob_y, "tilt": tilt}
 
 
+## Draws floor shadow, Momentum speed halo, Anchor shield ring, Rage glow, and Overdrive/Armor aura behind the body.
 func draw_base_aura(f: Fighter) -> void:
 	if f.data.is_empty():
 		return
@@ -362,6 +371,7 @@ func draw_base_aura(f: Fighter) -> void:
 		f.draw_arc(mantle_pos, 52.0 * s, f.anim_time * 1.8 + PI, f.anim_time * 1.8 + PI * 1.85, v_seg, Color(0.75, 0.38, 1.0, 0.42 * v_p), 2.2, aa)
 
 
+## Renders the main body group layer: passive/back arms, mantle webbing skirt, and painted or procedural head + eyes.
 func draw_body_inside_group(f: Fighter, canvas: CanvasItem) -> void:
 	if f.data.is_empty():
 		return
@@ -387,6 +397,7 @@ func draw_body_inside_group(f: Fighter, canvas: CanvasItem) -> void:
 		f.arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, arm_thick, 1.0)
 
 
+## Renders foreground attacking/guarding/grappling arms and suction-cup/elemental smears in front of the mantle.
 func draw_front_arms_layer(f: Fighter, canvas: CanvasItem) -> void:
 	if f.data.is_empty() or not f._has_painted_mantle:
 		return
@@ -417,6 +428,7 @@ func draw_front_arms_layer(f: Fighter, canvas: CanvasItem) -> void:
 			canvas.draw_line(vp + Vector2(0.0, -5.0 * s), vp + Vector2(0.0, 5.0 * s), acc_c, 2.2 * s, aa)
 
 
+## Draws unoutlined diegetic HUD elements on top of the fighter (P1/P2 marker, Guard shield pips, burn flames, ink drips).
 func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 	if f.data.is_empty():
 		return
