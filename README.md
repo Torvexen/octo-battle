@@ -10,9 +10,9 @@ https://torvexen.github.io/octo-battle/
 
 ## Features
 
-- **Real-time 8-arm combat:** Each fighter dynamically allocates 8 procedural arms across movement/anchor, idle reserve, attacks, guard, and guard-breaking grapples, with Tentacle Clash triggers on simultaneous strikes.
+- **Real-time 8-arm combat:** Each fighter dynamically allocates 8 cel-shaded comic arms across collar-anchored locomotion, swimming/idle reserve, strikes, guard, and grapples, with Tentacle Clash triggers on simultaneous hits.
 - **OCTO-FLOW combat depth:** Directional normals (`6L`, `6H` Overhead, `2H` Low), Air Throws, character-unique `6S` and `Air S` signature specials (Free + EX primed via Ink Action), Ink Surge combo cancels, Ink Veil clouds, and Wall Cling mobility.
-- **8 playable fighters + 2-phase boss:** Distinct species traits, signature mechanics, alternate palettes (Original, Neon, Champion Gold), hand-painted fighter mantles, and the final boss Abyssos at Kraken's Throne.
+- **8 playable fighters + 2-phase boss:** Distinct species traits, alternate palettes (Original, Neon, Champion Gold), and animated hand-painted fighter mantles featuring hydrostatic breathing, secondary motion, spring neck physics, and reactive facial expressions (blink, glint, wince, KO).
 - **Interactive stages & Wall Break:** Four arenas with active hazards and props (Coral Reef thermal vents, Sunken Temple destructible pillars, Abyssal Trench directional currents, Kraken's Throne volatile crystals) plus cracked-wall damage and cinematic arena-to-arena Wall Break transitions.
 - **8-stage Arcade campaign & adaptive AI:** Randomized gauntlet facing all 7 rivals and Abyssos across 3 difficulty presets (Easy, Medium, Hard), featuring opponent-habit adaptation, Abyssal Blessings at milestone stages, pre-fight dialogue, character epilogues, and S/A/B/C ranking.
 - **Game modes & deterministic replays:** 1P vs CPU, 2P Local (shared keyboard or gamepads), Training Mode (dummy behaviors, live input history, combo trials), Arcade Campaign, and deterministic 60Hz input replays (`user://octo_replay.dat`).

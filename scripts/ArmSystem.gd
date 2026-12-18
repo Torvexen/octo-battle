@@ -35,9 +35,12 @@ var prev_world_pos: Vector2 = Vector2.ZERO
 var has_prev_world: bool = false
 var step_dust_events: Array[Vector2] = []
 
-# Cached mantle transform for seamless webbing skirt rendering
+# Cached mantle & neck collar transform for seamless webbing skirt and root AO rendering
 var cached_roots: Array[Vector2] = []
 var cached_mantle_pos: Vector2 = Vector2(0.0, -58.0)
+var cached_neck_pos: Vector2 = Vector2(0.0, -35.0)
+var cached_collar_half_w: float = 18.0
+var cached_facing: float = 1.0
 var cached_mantle_tilt: float = 0.0
 var cached_mantle_squash: Vector2 = Vector2.ONE
 
@@ -51,13 +54,55 @@ var count_entangled: int = 0
 var count_wall: int = 0
 var _is_web: bool = false
 
-# Precomputed indexed triangle-strip buffers (1 draw call per arm pass, zero triangulation failures)
+# Precomputed indexed triangle-strip buffers (1 draw call per cel-shaded arm pass)
 const _CAP_COS: Array[float] = [0.8660254, 0.5, 0.0, -0.5, -0.8660254]
 const _CAP_SIN: Array[float] = [0.5, 0.8660254, 1.0, 0.8660254, 0.5]
 static var _ribbon_idx_cache: Dictionary = {}
+static var _ribbon4_idx_cache: Dictionary = {}
 var _work_verts: PackedVector2Array = PackedVector2Array()
 var _work_cols: PackedColorArray = PackedColorArray()
 var _work_poly_pts: PackedVector2Array = PackedVector2Array()
+
+
+## Builds and caches triangle indices for the 4-vertex-wide cel-shaded tentacle ribbon + rounded caps.
+static func _get_ribbon4_indices(m: int, has_start_cap: bool) -> PackedInt32Array:
+	var key: int = m * 2 + (1 if has_start_cap else 0)
+	if _ribbon4_idx_cache.has(key):
+		return _ribbon4_idx_cache[key]
+	var idx := PackedInt32Array()
+	for k in range(m - 1):
+		var a: int = k * 4
+		var b: int = (k + 1) * 4
+		for band in range(3):
+			var a0: int = a + band
+			var a1: int = a + band + 1
+			var b0: int = b + band
+			var b1: int = b + band + 1
+			idx.append_array([a0, b0, a1, a1, b0, b1])
+	var tip_c: int = m * 4
+	var last_row: int = (m - 1) * 4
+	var p1: int = tip_c + 1
+	idx.append_array([
+		tip_c, last_row + 3, p1,
+		tip_c, p1, p1 + 1,
+		tip_c, p1 + 1, p1 + 2,
+		tip_c, p1 + 2, p1 + 3,
+		tip_c, p1 + 3, p1 + 4,
+		tip_c, p1 + 4, last_row,
+	])
+	if has_start_cap:
+		var root_c: int = tip_c + 6
+		var r1: int = root_c + 1
+		idx.append_array([
+			root_c, 0, r1,
+			root_c, r1, r1 + 1,
+			root_c, r1 + 1, r1 + 2,
+			root_c, r1 + 2, r1 + 3,
+			root_c, r1 + 3, r1 + 4,
+			root_c, r1 + 4, 3,
+		])
+	_ribbon4_idx_cache[key] = idx
+	return idx
 
 
 static func _get_ribbon_indices(m: int, has_start_cap: bool) -> PackedInt32Array:
@@ -182,7 +227,8 @@ func update_arms(
 	dash_dir: int = 1,
 	entangled_count: int = 0,
 	is_wall_clinging: bool = false,
-	wall_cling_side: int = 0
+	wall_cling_side: int = 0,
+	collar_half_w: float = 18.0
 ) -> void:
 	anim_time += dt
 	step_dust_events.clear()
@@ -306,9 +352,14 @@ func update_arms(
 			Role.ENTANGLED: count_entangled += 1
 			Role.WALL_CLING: count_wall += 1
 
-	# 2. Compute mantle-synced root points & target curves for all 8 arms
+	# 2. Compute collar-matched root points & target curves for all 8 arms
 	var mantle_center := Vector2(0.0, -58.0 * body_scale) + body_offset
+	var neck_center := Vector2(0.0, -35.0 * body_scale) + body_offset
+	var eff_collar_hw: float = clampf(collar_half_w, 12.0, 26.0) * body_scale
 	cached_mantle_pos = mantle_center
+	cached_neck_pos = neck_center
+	cached_collar_half_w = eff_collar_hw
+	cached_facing = float(facing)
 	cached_mantle_tilt = mantle_tilt
 	cached_mantle_squash = mantle_squash
 	var f: float = float(facing)
@@ -330,12 +381,15 @@ func update_arms(
 	var wall_slot: int = 0
 	var ent_slot: int = 0
 
+	var root_span_x: float = eff_collar_hw * 0.72
 	for i in range(ARM_COUNT):
-		var base_off: Vector2 = ATTACH_OFFSETS[i] * body_scale
-		base_off.x *= f
+		# Pack all 8 arm roots cleanly inside the fighter's painted collar rim so none poke out sideways.
+		var norm_x: float = clampf(ATTACH_OFFSETS[i].x / 26.0, -1.0, 1.0)
+		var tuck_y: float = (1.5 + (1.0 - absf(norm_x)) * 3.5) * body_scale
+		var base_off := Vector2(norm_x * root_span_x * f, tuck_y)
 		base_off *= mantle_squash
 		base_off = base_off.rotated(mantle_tilt)
-		var root: Vector2 = mantle_center + base_off
+		var root: Vector2 = neck_center + base_off
 		cached_roots[i] = root
 
 		var role: int = roles[i]
@@ -634,17 +688,19 @@ func _curve_idle(
 		var p2_d := root + Vector2(back_d * 60.0 * s, fan_y * 0.9 - wave * 5.0 * s)
 		return _build_bezier(root, p1_d, p2_d, tip_d)
 
-	# Airborne 3-phase biomechanics: Jump Jet Rise -> Umbrella Apex -> Landing Brace Fall
+	# Airborne 3-phase biomechanics: Fluid S-Curve Swim Rise -> Umbrella Apex -> Landing Brace Fall
 	if not grounded:
 		if vel.y < -95.0:
-			# Rising: streamlined trailing jet cone opposite climb direction
+			# Rising: flowing S-curved swimming tentacles with staggered phase (no stiff radial sticks)
 			var drag_dir: Vector2 = (-vel).normalized() if vel.length_squared() > 25.0 else Vector2.DOWN
 			var perp := Vector2(-drag_dir.y, drag_dir.x)
-			var cone_off: float = ratio * 76.0 * s
-			var reach_d: float = (76.0 - absf(ratio) * 16.0) * s
-			var tip_r := root + drag_dir * reach_d + perp * (cone_off + wave * 6.0 * s)
-			var p1_r := root + drag_dir * (26.0 * s) + perp * (cone_off * 0.35)
-			var p2_r := root + drag_dir * (54.0 * s) + perp * (cone_off * 0.85 - wave * 4.0 * s)
+			var s_sign: float = -1.0 if slot % 2 == 0 else 1.0
+			var swim_wave: float = sin(anim_time * 9.0 + float(slot) * 1.45)
+			var spread: float = ratio * 68.0 * s
+			var reach_d: float = (72.0 - absf(ratio) * 14.0) * s
+			var tip_r := root + drag_dir * reach_d + perp * (spread + swim_wave * 15.0 * s)
+			var p1_r := root + drag_dir * (24.0 * s) + perp * (spread * 0.55 + s_sign * 18.0 * s + swim_wave * 6.0 * s)
+			var p2_r := root + drag_dir * (52.0 * s) + perp * (spread * 0.88 - s_sign * 14.0 * s - swim_wave * 9.0 * s)
 			return _build_bezier(root, p1_r, p2_r, tip_r)
 		elif absf(vel.y) <= 95.0:
 			# Apex: graceful wide octopus parachute/bloom across bottom hemisphere
@@ -1278,8 +1334,141 @@ func _draw_shifted_accent_chain(
 		canvas.draw_polyline(line_pts, col, avg_w, not _is_web)
 
 
+## Renders a 4-vertex-wide per-segment cel-shaded tentacle ribbon with upper wet highlight,
+## core body tone, lower shadow band, and collar ambient occlusion near the neck root.
+func _draw_shaded_ribbon(
+	canvas: CanvasItem,
+	pts: PackedVector2Array,
+	norms: PackedVector2Array,
+	r_base: float,
+	r_tip: float,
+	body_col: Color,
+	hi_col: Color,
+	sh_col: Color,
+	ao_strength: float,
+	start_j: int = 0,
+	start_cap: bool = true
+) -> void:
+	var n: int = pts.size()
+	if n < 2 or start_j >= n - 1:
+		return
+	var m: int = n - start_j
+	var v_cnt: int = m * 4 + 6 + (6 if start_cap else 0)
+	if _work_verts.size() != v_cnt:
+		_work_verts.resize(v_cnt)
+		_work_cols.resize(v_cnt)
+
+	var light_dir := Vector2(-0.35, -0.94)
+	var denom: float = float(n - 1)
+	var rim_lit: Color = body_col.lerp(hi_col, 0.52)
+	var core_lit: Color = body_col.lerp(hi_col, 0.14)
+	var cel_sh: Color = body_col.lerp(sh_col, 0.58)
+	var ao_tint := Color(sh_col.r * 0.58, sh_col.g * 0.55, sh_col.b * 0.62, body_col.a)
+
+	for k in range(m):
+		var j: int = start_j + k
+		var t_j: float = float(j) / denom
+		var r_j: float = lerpf(r_base, r_tip, pow(t_j, 0.72))
+		if k == 0 and not start_cap:
+			r_j *= 0.76
+		var nm: Vector2 = norms[j]
+		var lk: float = clampf(nm.dot(light_dir), -1.0, 1.0)
+		var w_pos: float = clampf(0.5 + 0.5 * lk, 0.0, 1.0)
+		var c_pos: Color = cel_sh.lerp(rim_lit, w_pos)
+		var c_neg: Color = cel_sh.lerp(rim_lit, 1.0 - w_pos)
+		var c_mid_pos: Color = body_col.lerp(core_lit, w_pos)
+		var c_mid_neg: Color = body_col.lerp(core_lit, 1.0 - w_pos)
+
+		# Darken root vertices near the collar rim for seamless neck ambient occlusion.
+		var ao_raw: float = clampf(float(j) / 3.2, 0.0, 1.0)
+		var ao_w: float = (1.0 - ao_raw * ao_raw * (3.0 - 2.0 * ao_raw)) * ao_strength
+		if ao_w > 0.001:
+			c_pos = c_pos.lerp(ao_tint, ao_w)
+			c_neg = c_neg.lerp(ao_tint, ao_w)
+			c_mid_pos = c_mid_pos.lerp(ao_tint, ao_w)
+			c_mid_neg = c_mid_neg.lerp(ao_tint, ao_w)
+
+		var row: int = k * 4
+		_work_verts[row + 0] = pts[j] - nm * r_j
+		_work_verts[row + 1] = pts[j] - nm * (r_j * 0.24)
+		_work_verts[row + 2] = pts[j] + nm * (r_j * 0.24)
+		_work_verts[row + 3] = pts[j] + nm * r_j
+		_work_cols[row + 0] = c_neg
+		_work_cols[row + 1] = c_mid_neg
+		_work_cols[row + 2] = c_mid_pos
+		_work_cols[row + 3] = c_pos
+
+	var tip_c_idx: int = m * 4
+	var tip_pt: Vector2 = pts[n - 1]
+	var tan_tip: Vector2 = (pts[n - 1] - pts[n - 2])
+	tan_tip = tan_tip.normalized() if tan_tip.length_squared() > 0.001 else Vector2.DOWN
+	var nm_tip: Vector2 = norms[n - 1]
+	_work_verts[tip_c_idx] = tip_pt
+	_work_cols[tip_c_idx] = body_col
+	for c in range(5):
+		_work_verts[tip_c_idx + 1 + c] = tip_pt + (nm_tip * _CAP_COS[c] + tan_tip * _CAP_SIN[c]) * r_tip
+		_work_cols[tip_c_idx + 1 + c] = cel_sh.lerp(body_col, 0.55)
+
+	if start_cap:
+		var root_c_idx: int = tip_c_idx + 6
+		var root_pt: Vector2 = pts[start_j]
+		var r_start: float = lerpf(r_base, r_tip, pow(float(start_j) / denom, 0.72))
+		var tan_root: Vector2 = (pts[start_j + 1] - pts[start_j])
+		tan_root = tan_root.normalized() if tan_root.length_squared() > 0.001 else Vector2.DOWN
+		var nm_root: Vector2 = norms[start_j]
+		var r_col: Color = body_col.lerp(ao_tint, ao_strength)
+		_work_verts[root_c_idx] = root_pt
+		_work_cols[root_c_idx] = r_col
+		for c in range(5):
+			_work_verts[root_c_idx + 1 + c] = root_pt + (-nm_root * _CAP_COS[c] - tan_root * _CAP_SIN[c]) * r_start
+			_work_cols[root_c_idx + 1 + c] = r_col
+
+	var indices: PackedInt32Array = _get_ribbon4_indices(m, start_cap)
+	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), indices, _work_verts, _work_cols)
+
+
+## Draws the muscular scalloped webbing skirt and dark collar cavity shadow anchoring arms to the neck rim.
+func _draw_collar_webbing(
+	canvas: CanvasItem,
+	colors: Dictionary,
+	body_scale: float,
+	alpha_mult: float
+) -> void:
+	var npos: Vector2 = cached_neck_pos
+	var hw: float = cached_collar_half_w * 0.92
+	var s: float = body_scale
+	var web_fill: Color = colors["body"].lerp(colors["shadow"], 0.44)
+	web_fill.a *= alpha_mult
+	var web_rim: Color = Color(0.05, 0.025, 0.08, 0.88 * alpha_mult).lerp(Color(colors["shadow"].r, colors["shadow"].g, colors["shadow"].b, 0.88 * alpha_mult), 0.35)
+	var skirt := PackedVector2Array([
+		npos + Vector2(-hw, -2.0 * s),
+		npos + Vector2(-hw * 0.56, 13.0 * s),
+		npos + Vector2(-hw * 0.22, 10.5 * s),
+		npos + Vector2(0.0, 15.0 * s),
+		npos + Vector2(hw * 0.22, 10.5 * s),
+		npos + Vector2(hw * 0.56, 13.0 * s),
+		npos + Vector2(hw, -2.0 * s),
+	])
+	for k in range(skirt.size()):
+		var rel: Vector2 = skirt[k] - npos
+		rel *= cached_mantle_squash
+		skirt[k] = npos + rel.rotated(cached_mantle_tilt)
+	canvas.draw_colored_polygon(skirt, web_fill)
+	canvas.draw_polyline(skirt, web_rim, maxf(1.8, 2.2 * s), not _is_web)
+
+	# Dark neck-cavity occlusion shadow tucked right under the painted collar rim.
+	var cavity_col := Color(0.04, 0.02, 0.07, 0.56 * alpha_mult)
+	var cav := PackedVector2Array([
+		npos + Vector2(-hw * 0.92, -1.5 * s).rotated(cached_mantle_tilt),
+		npos + Vector2(-hw * 0.45, 5.8 * s).rotated(cached_mantle_tilt),
+		npos + Vector2(hw * 0.45, 5.8 * s).rotated(cached_mantle_tilt),
+		npos + Vector2(hw * 0.92, -1.5 * s).rotated(cached_mantle_tilt),
+	])
+	canvas.draw_colored_polygon(cav, cavity_col)
+
+
 ## Renders either background (passive/locomotion) or foreground (attack/guard/grapple) arm ribbons,
-## outlines, suction cups, and optional seamless mantle webbing skirt.
+## comic cel shading, collar webbing skirt, species markings, and ink-rimmed suction cups.
 func draw_arm_layer(
 	canvas: CanvasItem,
 	pass_mode: int,
@@ -1290,20 +1479,30 @@ func draw_arm_layer(
 	arm_thickness: float = 1.0,
 	alpha_mult: float = 1.0
 ) -> void:
-	# pass_mode: 0 = BACK (0..3 behind mantle), 1 = FRONT_PASSIVE (4..7 locomotion/idle behind mantle rim), 2 = FRONT_ACTIVE (4..7 attack/guard/grapple in front)
+	# pass_mode: 0 = BACK (0..3 behind mantle), 1 = FRONT_PASSIVE (4..7 locomotion/idle behind collar rim), 2 = FRONT_ACTIVE (4..7 attack/guard/grapple in front)
 	var is_front_layer: bool = (pass_mode != 0)
 	var start_idx: int = 4 if is_front_layer else 0
 	var end_idx: int = 8 if is_front_layer else 4
 
-	var base_col: Color = colors["body"] if is_front_layer else colors["body"].darkened(0.26)
+	var base_col: Color = colors["body"] if is_front_layer else colors["body"].darkened(0.24)
+	if style == "fire":
+		# Charred basalt arm tone matches Blaze's painted volcanic dome while keeping magma cracks vivid.
+		base_col = base_col.lerp(colors["shadow"].darkened(0.42), 0.52)
+	elif style == "blue_ringed":
+		# Deep midnight-navy arm tone matches Spark's painted blue-ringed head across all palettes.
+		base_col = base_col.lerp(colors["ink"].darkened(0.32), 0.72)
 	base_col.a *= alpha_mult
-	var hi_col: Color = colors["highlight"] if is_front_layer else colors["highlight"].darkened(0.24)
+	var hi_col: Color = colors["highlight"] if is_front_layer else colors["highlight"].darkened(0.22)
+	if style == "blue_ringed":
+		hi_col = hi_col.lerp(colors["accent"], 0.45)
 	hi_col.a *= alpha_mult
 	var shadow_col: Color = colors["shadow"]
+	if style == "blue_ringed":
+		shadow_col = shadow_col.lerp(colors["ink"].darkened(0.55), 0.78)
 	shadow_col.a *= alpha_mult
-	var outline_col: Color = colors["shadow"].darkened(0.46)
-	outline_col.a *= alpha_mult
-	var sucker_col: Color = colors["sucker"] if is_front_layer else colors["sucker"].darkened(0.20)
+	var ink_black := Color(0.055, 0.03, 0.085, alpha_mult)
+	var outline_col: Color = ink_black.lerp(Color(shadow_col.r, shadow_col.g, shadow_col.b, alpha_mult), 0.34)
+	var sucker_col: Color = colors["sucker"] if is_front_layer else colors["sucker"].darkened(0.18)
 	sucker_col.a *= alpha_mult
 	var accent_col: Color = colors["accent"]
 	accent_col.a *= alpha_mult
@@ -1321,64 +1520,76 @@ func draw_arm_layer(
 		var norms: PackedVector2Array = _compute_normals(pts)
 		var arm_col: Color = base_col
 		if role == Role.ATTACK and is_active_attack:
-			arm_col = base_col.lightened(0.14)
+			arm_col = base_col.lightened(0.12)
 		elif role == Role.GRAPPLE:
-			arm_col = base_col.lerp(accent_col, 0.25)
+			arm_col = base_col.lerp(accent_col, 0.22)
 		elif role == Role.ENTANGLED:
 			arm_col = base_col.lerp(Color("#a855f7"), 0.42)
 		elif role == Role.WALL_CLING:
 			arm_col = base_col.lerp(accent_col, 0.16)
 
-		# 1. Convex capsule-chain inner depth separation, base fill, cel shadow, and wet rim highlight
+		# 1. Crisp comic ink silhouette outline + single-pass 3-band cel-shaded body with collar AO
 		var thick: float = body_scale * arm_thickness * depth_thick
-		var r_base: float = 9.8 * thick
-		var r_tip: float = 2.6 * thick
+		var r_base: float = 9.4 * thick
+		var r_tip: float = 1.45 * thick
 		var out_start: int = 1 if pass_mode == 2 else 0
 		var use_start_cap: bool = (pass_mode != 2)
-		var out_pad_b: float = (2.2 if _is_web else 1.45) * thick
-		var out_pad_t: float = (1.6 if _is_web else 1.15) * thick
-		var out_alpha: float = ((0.90 if is_front_layer else 0.72) if _is_web else (0.72 if is_front_layer else 0.44)) * alpha_mult
+		var out_pad_b: float = (2.35 if _is_web else 1.75) * thick
+		var out_pad_t: float = (1.65 if _is_web else 1.25) * thick
+		var out_alpha: float = ((0.94 if is_front_layer else 0.78) if _is_web else (0.86 if is_front_layer else 0.62)) * alpha_mult
 		var inner_arm_out := Color(outline_col.r, outline_col.g, outline_col.b, out_alpha)
+		var ao_strength: float = 0.0 if pass_mode == 2 else (0.68 if is_front_layer else 0.80)
 
 		_draw_tapered_capsule_chain(canvas, pts, norms, r_base + out_pad_b, r_tip + out_pad_t, inner_arm_out, out_start, use_start_cap)
-		_draw_tapered_capsule_chain(canvas, pts, norms, r_base, r_tip, arm_col, 0, use_start_cap)
-		_draw_shifted_accent_chain(canvas, pts, r_base, r_tip, 0.72, 0.42, Color(shadow_col.r, shadow_col.g, shadow_col.b, 0.48 * alpha_mult), false)
-		_draw_shifted_accent_chain(canvas, pts, r_base, r_tip, 0.42, 0.48, Color(hi_col.r, hi_col.g, hi_col.b, (0.58 if is_front_layer else 0.26) * alpha_mult), true)
+		_draw_shaded_ribbon(canvas, pts, norms, r_base, r_tip, arm_col, hi_col, shadow_col, ao_strength, 0, use_start_cap)
 
-		# 2. Species-specific anime arm markings & refined suction cups
+		# 2. Species-specific painted markings & ink-rimmed suction cups
 		var aa: bool = not _is_web
 		for j in range(1, POINTS_PER_ARM - 1):
 			var t0: float = float(j) / float(POINTS_PER_ARM - 1)
-			var rad: float = lerpf(r_base, r_tip, pow(t0, 0.85))
+			var rad: float = lerpf(r_base, r_tip, pow(t0, 0.72))
 			var pt: Vector2 = pts[j]
 			var nm: Vector2 = norms[j]
 
+			if style == "titan" and j >= 2 and j <= 10 and j % 2 == 0:
+				var up_n_t: Vector2 = nm if nm.y <= 0.0 else -nm
+				var sp_pos: Vector2 = pt + up_n_t * (rad * 0.24)
+				canvas.draw_circle(sp_pos, rad * 0.36, Color(shadow_col.r, shadow_col.g, shadow_col.b, 0.56 * alpha_mult))
+				if j % 4 == 0:
+					canvas.draw_circle(pt - up_n_t * (rad * 0.16), rad * 0.24, Color(shadow_col.r, shadow_col.g, shadow_col.b, 0.45 * alpha_mult))
+
 			if style == "mimic" and j % 2 == 1:
-				var band_a: Vector2 = pt + nm * (rad * 0.90)
-				var band_b: Vector2 = pt - nm * (rad * 0.90)
-				canvas.draw_line(band_a, band_b, shadow_col, maxf(2.8, rad * 0.62), aa)
+				var band_a: Vector2 = pt + nm * (rad * 0.86)
+				var band_b: Vector2 = pt - nm * (rad * 0.86)
+				canvas.draw_line(band_a, band_b, Color(outline_col.r, outline_col.g, outline_col.b, 0.85 * alpha_mult), maxf(2.6, rad * 0.58), aa)
 
 			if style == "dumbo" and j >= POINTS_PER_ARM - 4:
-				var g_a: float = 0.45 + 0.35 * sin(anim_time * 7.0 + float(i))
-				canvas.draw_circle(pt, rad * 1.12, Color(accent_col.r, accent_col.g, accent_col.b, g_a * 0.45))
-				canvas.draw_circle(pt, rad * 0.70, accent_col)
+				var g_a: float = 0.42 + 0.30 * sin(anim_time * 7.0 + float(i))
+				canvas.draw_circle(pt, rad * 1.05, Color(accent_col.r, accent_col.g, accent_col.b, g_a * 0.40))
+				canvas.draw_circle(pt, rad * 0.65, accent_col)
 
 			if style == "blue_ringed" and (j == 2 or j == 5 or j == 8):
 				var pulse: float = 0.72 + 0.28 * sin(anim_time * 10.0 + float(i) + float(j))
-				canvas.draw_circle(pt, rad * 0.70, Color(0.02, 0.08, 0.18, 0.8))
-				canvas.draw_arc(pt, rad * 0.54, 0.0, TAU, 10 if _is_web else 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse), 2.3 * body_scale, aa)
+				canvas.draw_circle(pt, rad * 0.68, Color(0.02, 0.08, 0.18, 0.85))
+				canvas.draw_arc(pt, rad * 0.52, 0.0, TAU, 10 if _is_web else 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse), 2.2 * body_scale, aa)
 				if not _is_web:
-					canvas.draw_arc(pt, rad * 0.78, 0.0, TAU, 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse * 0.35), 2.0 * body_scale, true)
+					canvas.draw_arc(pt, rad * 0.76, 0.0, TAU, 14, Color(accent_col.r, accent_col.g, accent_col.b, pulse * 0.35), 1.8 * body_scale, true)
+
+			if style == "kraken" and (j == 3 or j == 6 or j == 9):
+				var tangent_k := Vector2(-nm.y, nm.x)
+				var r_col := Color(0.75, 0.42, 1.0, 0.82 * alpha_mult)
+				canvas.draw_line(pt - tangent_k * (rad * 0.55), pt + tangent_k * (rad * 0.55), r_col, 1.8 * body_scale, aa)
+				canvas.draw_line(pt - nm * (rad * 0.40), pt + nm * (rad * 0.40), r_col, 1.4 * body_scale, aa)
 
 			if style == "air" and j >= 4 and j % 3 == 1:
 				var sw_a: float = anim_time * 7.0 + float(i) + float(j) * 0.5
-				canvas.draw_arc(pt, rad * 1.20, sw_a, sw_a + PI * 1.25, 8 if _is_web else 10, Color(0.88, 0.99, 1.0, 0.72 * alpha_mult), 2.1 * body_scale, aa)
-				canvas.draw_arc(pt, rad * 0.85, sw_a + PI, sw_a + PI * 1.85, 6 if _is_web else 8, Color(accent_col.r, accent_col.g, accent_col.b, 0.68 * alpha_mult), 1.8 * body_scale, aa)
+				canvas.draw_arc(pt, rad * 1.12, sw_a, sw_a + PI * 1.15, 8 if _is_web else 10, Color(0.88, 0.99, 1.0, 0.65 * alpha_mult), 1.9 * body_scale, aa)
+				canvas.draw_arc(pt, rad * 0.78, sw_a + PI, sw_a + PI * 1.8, 6 if _is_web else 8, Color(accent_col.r, accent_col.g, accent_col.b, 0.62 * alpha_mult), 1.6 * body_scale, aa)
 			elif style == "earth" and (j == 3 or j == 6 or j == 9):
-				# Organic contoured granite ridge band + glowing emerald vein (replaces boxy rectangle stickers)
+				# Organic contoured granite ridge plate + glowing emerald vein with comic ink rim
 				var tangent_v := Vector2(-nm.y, nm.x)
 				var up_n: Vector2 = nm if nm.y <= 0.0 else -nm
-				var pr: float = rad * 0.88
+				var pr: float = rad * 0.86
 				var ridge_poly := PackedVector2Array([
 					pt - tangent_v * (pr * 0.82) - up_n * (pr * 0.12),
 					pt - tangent_v * (pr * 0.50) + up_n * (pr * 0.84),
@@ -1388,50 +1599,41 @@ func draw_arm_layer(
 					pt - tangent_v * (pr * 0.46) - up_n * (pr * 0.42),
 				])
 				canvas.draw_colored_polygon(ridge_poly, base_col.darkened(0.24))
-				canvas.draw_line(
-					pt - tangent_v * (pr * 0.44) + up_n * (pr * 0.72),
-					pt + tangent_v * (pr * 0.44) + up_n * (pr * 0.72),
-					Color(hi_col.r, hi_col.g, hi_col.b, 0.42 * alpha_mult),
-					1.4 * body_scale,
-					aa
-				)
+				canvas.draw_polyline(ridge_poly, Color(outline_col.r, outline_col.g, outline_col.b, 0.75 * alpha_mult), 1.4 * body_scale, aa)
 				canvas.draw_line(
 					pt - tangent_v * (pr * 0.48) + up_n * (pr * 0.18),
 					pt + tangent_v * (pr * 0.48) + up_n * (pr * 0.18),
-					Color(accent_col.r, accent_col.g, accent_col.b, 0.86 * alpha_mult),
-					1.6 * body_scale,
+					Color(accent_col.r, accent_col.g, accent_col.b, 0.88 * alpha_mult),
+					1.7 * body_scale,
 					aa
 				)
-			elif style == "fire" and j >= 4 and j % 2 == 0:
-				var f_p: float = 0.72 + 0.28 * sin(anim_time * 15.0 + float(j) + float(i))
-				var fl_h: float = rad * (1.30 + 0.42 * sin(anim_time * 12.0 + float(j)))
-				var fl_tip: Vector2 = pt + Vector2(sin(anim_time * 10.0 + float(j)) * 3.5 * body_scale, -fl_h)
-				var fl_mid: Vector2 = pt.lerp(fl_tip, 0.42)
-				var fl_w: float = rad * 0.58
-				var fl_poly := PackedVector2Array([
-					pt + Vector2(-fl_w, 0.0),
-					fl_mid + Vector2(-fl_w * 0.75, 0.0),
-					fl_tip,
-					fl_mid + Vector2(fl_w * 0.75, 0.0),
-					pt + Vector2(fl_w, 0.0),
-				])
-				canvas.draw_colored_polygon(fl_poly, Color(1.0, 0.42, 0.06, 0.84 * f_p * alpha_mult))
-				canvas.draw_circle(fl_mid, rad * 0.32, Color(1.0, 0.94, 0.48, f_p * alpha_mult))
-			elif style == "water" and j >= 4 and j % 2 == 0:
-				canvas.draw_arc(pt, rad * 0.92, -PI * 0.8, 0.2, 6 if _is_web else 8, Color(0.84, 0.99, 1.0, 0.72 * alpha_mult), 2.1 * body_scale, aa)
-				canvas.draw_circle(pt + nm * (rad * 0.48), rad * 0.32, Color(1.0, 1.0, 1.0, 0.78 * alpha_mult))
+			elif style == "fire" and j >= 2 and j <= POINTS_PER_ARM - 2:
+				var next_pt: Vector2 = pts[j + 1]
+				var zig: Vector2 = nm * (rad * (0.28 if j % 2 == 0 else -0.26))
+				var n_zig: Vector2 = norms[j + 1] * (rad * (-0.24 if j % 2 == 0 else 0.24))
+				canvas.draw_line(pt + zig, next_pt + n_zig, Color(1.0, 0.42, 0.04, 0.88 * alpha_mult), maxf(2.0, rad * 0.34), aa)
+				canvas.draw_line(pt + zig, next_pt + n_zig, Color(1.0, 0.90, 0.36, 0.85 * alpha_mult), maxf(1.1, rad * 0.15), aa)
+			elif style == "water" and j >= 3 and j % 2 == 0:
+				canvas.draw_arc(pt, rad * 0.86, -PI * 0.8, 0.2, 6 if _is_web else 8, Color(0.84, 0.99, 1.0, 0.70 * alpha_mult), 1.9 * body_scale, aa)
+				canvas.draw_circle(pt + nm * (rad * 0.42), rad * 0.28, Color(1.0, 1.0, 1.0, 0.74 * alpha_mult))
 
 			if j >= 3 and j % 2 == 1:
 				var down_n: Vector2 = nm if nm.y >= 0.0 else -nm
-				var cup_pos: Vector2 = pt + down_n * (rad * 0.78)
-				var cup_r: float = clampf(rad * 0.28, 1.6, 3.1 * body_scale)
+				var cup_pos: Vector2 = pt + down_n * (rad * 0.76)
+				var cup_r: float = clampf(rad * 0.27, 1.5, 2.9 * body_scale)
 				var c_col: Color = accent_col if role == Role.GRAPPLE else sucker_col
+				var rim_col := Color(outline_col.r, outline_col.g, outline_col.b, 0.78 * alpha_mult)
 				if GameState.tex_sucker != null:
 					var sr: float = cup_r + 0.65
+					canvas.draw_circle(cup_pos, sr + 0.6, rim_col)
 					canvas.draw_texture_rect(GameState.tex_sucker, Rect2(cup_pos.x - sr, cup_pos.y - sr, sr * 2.0, sr * 2.0), false, c_col)
 				else:
-					canvas.draw_circle(cup_pos, cup_r + 0.65, Color(outline_col.r, outline_col.g, outline_col.b, 0.65 * alpha_mult))
+					canvas.draw_circle(cup_pos, cup_r + 0.85, rim_col)
 					canvas.draw_circle(cup_pos, cup_r, c_col)
+
+	# Draw muscular collar webbing skirt cleanly over the passive arm roots right behind the painted collar rim.
+	if pass_mode == 1:
+		_draw_collar_webbing(canvas, colors, body_scale, alpha_mult)
 
 
 ## Draws stylized elemental smear ribbons along active strike history curves without body-outline contamination.
@@ -1590,6 +1792,6 @@ func draw_arm_vfx_overlay(
 				canvas.draw_line(g_pt + Vector2(6.0, -6.0) * body_scale, g_pt + Vector2(-6.0, 6.0) * body_scale, Color.WHITE, 1.6, aa)
 		elif is_all_free_air and role == Role.IDLE:
 			var air_pt: Vector2 = pts[POINTS_PER_ARM - 1]
-			var sp_a: float = 0.45 + 0.35 * sin(anim_time * 12.0 + float(i))
-			canvas.draw_circle(air_pt, 6.5 * body_scale, Color(1.0, 0.88, 0.35, sp_a * 0.55))
-			canvas.draw_circle(air_pt, 3.0 * body_scale, Color(1.0, 1.0, 1.0, sp_a))
+			var sp_a: float = 0.28 + 0.24 * sin(anim_time * 10.0 + float(i))
+			canvas.draw_circle(air_pt, 3.2 * body_scale, Color(accent_col.r, accent_col.g, accent_col.b, sp_a * 0.55))
+			canvas.draw_circle(air_pt, 1.4 * body_scale, Color(1.0, 1.0, 1.0, sp_a))

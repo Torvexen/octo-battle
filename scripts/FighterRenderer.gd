@@ -8,15 +8,28 @@ extends RefCounted
 const MANTLE_SHADER_PATH: String = "res://shaders/mantle_tint.gdshader"
 
 const MANTLE_LAYOUT: Dictionary = {
-	"spark":  {"scale": 0.40, "offset": Vector2(-2.0, -8.0)},
-	"mirage": {"scale": 0.45, "offset": Vector2(-5.0, -14.0)},
-	"cloud":  {"scale": 0.47, "offset": Vector2(-2.0, -13.0)},
-	"zephyr": {"scale": 0.46, "offset": Vector2(-4.0, -14.0)},
-	"terra":  {"scale": 0.46, "offset": Vector2(-2.0, -16.0)},
-	"blaze":  {"scale": 0.45, "offset": Vector2(-5.0, -15.0)},
-	"aqua":   {"scale": 0.45, "offset": Vector2(-4.0, -15.0)},
-	"titan":  {"scale": 0.46, "offset": Vector2(-4.0, -16.0)},
-	"kraken": {"scale": 0.45, "offset": Vector2(-4.0, -16.0)},
+	"titan":  {"scale": 0.46, "collar_cx": 34.5, "collar_off_y": -100.0, "collar_hw": 40.5, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.0,  0.022, 0.0)},
+	"spark":  {"scale": 0.40, "collar_cx": 53.0, "collar_off_y": -100.0, "collar_hw": 37.0, "breath_amp": 0.016, "sway_zone": Vector4(0.0,  0.34, 0.008, 3.0)},
+	"mirage": {"scale": 0.45, "collar_cx": 77.0, "collar_off_y": -100.0, "collar_hw": 34.0, "breath_amp": 0.013, "sway_zone": Vector4(0.46, 0.0,  0.022, 0.0)},
+	"cloud":  {"scale": 0.47, "collar_cx": 24.5, "collar_off_y": -100.0, "collar_hw": 47.5, "breath_amp": 0.018, "sway_zone": Vector4(0.34, 0.0,  0.020, 2.0)},
+	"zephyr": {"scale": 0.46, "collar_cx": 69.5, "collar_off_y": -100.0, "collar_hw": 37.5, "breath_amp": 0.014, "sway_zone": Vector4(0.42, 0.0,  0.024, 0.0)},
+	"terra":  {"scale": 0.46, "collar_cx": 21.5, "collar_off_y": -100.0, "collar_hw": 42.5, "breath_amp": 0.007, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
+	"blaze":  {"scale": 0.45, "collar_cx": 64.5, "collar_off_y": -100.0, "collar_hw": 45.5, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.36, 0.022, 1.0)},
+	"aqua":   {"scale": 0.45, "collar_cx": 62.0, "collar_off_y": -100.0, "collar_hw": 47.0, "breath_amp": 0.016, "sway_zone": Vector4(0.36, 0.34, 0.020, 1.0)},
+	"kraken": {"scale": 0.45, "collar_cx": 30.0, "collar_off_y": -100.0, "collar_hw": 33.0, "breath_amp": 0.011, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
+}
+
+# Verified 256x256 sprite-space eye ellipses (x, y, rx, ry) used for dynamic blink, wince, glint, and KO overlays.
+const EYE_ANCHORS: Dictionary = {
+	"titan":  {"near": Vector4(165.0, 134.0, 14.0, 9.0),  "far": Vector4(224.0, 134.0, 8.0, 7.0)},
+	"spark":  {"near": Vector4(164.0, 152.0, 12.0, 10.0)},
+	"mirage": {"near": Vector4(181.0, 165.0, 13.0, 11.0)},
+	"cloud":  {"near": Vector4(135.0, 174.0, 14.0, 15.0), "far": Vector4(211.0, 169.0, 9.0, 14.0)},
+	"zephyr": {"near": Vector4(181.0, 168.0, 12.0, 9.0)},
+	"terra":  {"near": Vector4(145.0, 170.0, 13.0, 9.0),  "far": Vector4(206.0, 168.0, 9.0, 8.0)},
+	"blaze":  {"near": Vector4(175.0, 174.0, 13.0, 9.0),  "far": Vector4(229.0, 170.0, 7.0, 8.0)},
+	"aqua":   {"near": Vector4(171.0, 143.0, 13.0, 10.0)},
+	"kraken": {"near": Vector4(152.0, 143.0, 13.0, 9.0),  "far": Vector4(209.0, 142.0, 9.0, 8.0), "third": Vector4(187.0, 109.0, 8.0, 14.0)},
 }
 
 const PALETTE1_SHADER_PARAMS: Dictionary = {
@@ -160,7 +173,82 @@ static func get_stage_rim_color(stage_id: int) -> Color:
 	return Color(0.55, 0.96, 1.0, 1.0)
 
 
-## Pushes live armor, rage, flash, stealth alpha, and stage rim uniforms to mantle and body shaders.
+## Returns the base collar half-width (in body_scale = 1.0 units) for anchoring ArmSystem roots cleanly.
+static func get_collar_half_width(data: Dictionary) -> float:
+	var codename: String = str(data.get("codename", ""))
+	var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "collar_hw": 40.0})
+	return float(lay["scale"]) * float(lay.get("collar_hw", 40.0))
+
+
+## Advances purely visual spring-damper head offset, neck tilt, turn squash, shear, and impact wobble.
+func step_visual_springs(f: Fighter, dt: float) -> void:
+	var s: float = float(f.data.get("body_scale", 1.0)) if not f.data.is_empty() else 1.0
+	var dir_f: float = 1.0 if f.facing >= 0 else -1.0
+	if dt <= 0.0:
+		f._vis_head_off = Vector2.ZERO
+		f._vis_head_tilt = f._cached_tilt
+		f._vis_turn_sx = 1.0
+		f._vis_wobble = 0.0
+		f._vis_shear_x = 0.0
+		f._vis_prev_facing = f.facing
+		return
+
+	if f.facing != f._vis_prev_facing:
+		f._vis_prev_facing = f.facing
+		f._vis_turn_sx = 0.28
+
+	var target_off := Vector2.ZERO
+	var target_tilt: float = f._cached_tilt
+	var target_shear: float = clampf(f.velocity.x * dir_f * 0.000018, -0.008, 0.010)
+	var m_tag: String = str(f.current_move.get("tag", ""))
+
+	match f.state:
+		Fighter.State.ATTACK_STARTUP:
+			if m_tag in ["low_heavy", "water_slide", "spec_rekka_2_low"]:
+				target_off = Vector2(dir_f * 4.0 * s, 5.0 * s)
+				target_tilt = dir_f * 0.14
+				target_shear = 0.010
+			else:
+				target_off = Vector2(-dir_f * 6.5 * s, -2.5 * s)
+				target_tilt = -dir_f * 0.14
+				target_shear = -0.015
+		Fighter.State.ATTACK_ACTIVE:
+			if m_tag in ["anti_air", "special_updraft", "air_cutter", "geyser"]:
+				target_off = Vector2(dir_f * 3.0 * s, -5.0 * s)
+				target_tilt = -dir_f * 0.15
+				target_shear = 0.008
+			elif m_tag in ["low_heavy", "water_slide", "spec_rekka_2_low"]:
+				target_off = Vector2(dir_f * 8.0 * s, 6.0 * s)
+				target_tilt = dir_f * 0.18
+				target_shear = 0.015
+			else:
+				target_off = Vector2(dir_f * 8.5 * s, 1.5 * s)
+				target_tilt = dir_f * 0.16
+				target_shear = 0.018
+		Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN:
+			target_off = Vector2(-dir_f * 7.0 * s, -3.0 * s)
+			target_tilt = -dir_f * 0.24
+			target_shear = -0.014
+		Fighter.State.JET_DASH:
+			target_off = Vector2(dir_f * 7.0 * s, 3.5 * s)
+			target_tilt = dir_f * 0.18
+			target_shear = 0.014
+		Fighter.State.TAUNT, Fighter.State.VICTORY:
+			target_off = Vector2(-dir_f * 2.0 * s, -3.5 * s)
+			target_tilt = -dir_f * 0.12
+		Fighter.State.GRAPPLE_HOLD:
+			target_off = Vector2(dir_f * 6.0 * s, 2.0 * s)
+			target_tilt = dir_f * 0.12
+
+	var k_sp: float = clampf(dt * 16.0, 0.0, 1.0)
+	f._vis_head_off = f._vis_head_off.lerp(target_off, k_sp)
+	f._vis_head_tilt = lerpf(f._vis_head_tilt, target_tilt, k_sp)
+	f._vis_shear_x = lerpf(f._vis_shear_x, target_shear, clampf(dt * 14.0, 0.0, 1.0))
+	f._vis_turn_sx = lerpf(f._vis_turn_sx, 1.0, clampf(dt * 22.0, 0.0, 1.0))
+	f._vis_wobble = maxf(0.0, f._vis_wobble - dt * 2.4)
+
+
+## Pushes live armor, rage, flash, stealth alpha, stage rim, and elastic deformation uniforms to mantle and body shaders.
 func update_body_shader_uniforms(f: Fighter) -> void:
 	if f.data.is_empty():
 		return
@@ -173,16 +261,28 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	if f._mantle_sprite != null and f._has_painted_mantle:
 		f._mantle_sprite.visible = true
 		var codename: String = str(f.data.get("codename", ""))
-		var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "offset": Vector2(-4.0, -17.0)})
+		var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "collar_cx": 40.0, "collar_off_y": -100.0, "collar_hw": 40.0, "breath_amp": 0.014, "sway_zone": Vector4(0.36, 0.0, 0.016, 0.0)})
 		var l_scale: float = float(lay["scale"])
-		var l_off: Vector2 = lay["offset"]
+		var collar_cx: float = float(lay.get("collar_cx", 40.0))
+		var collar_off_y: float = float(lay.get("collar_off_y", -100.0))
 		var dir_f: float = 1.0 if f.facing >= 0 else -1.0
-		var mantle_pos := Vector2(l_off.x * dir_f * s, (-58.0 + l_off.y) * s + f._cached_bob_y)
-		f._mantle_sprite.position = mantle_pos
-		f._mantle_sprite.rotation = f._cached_tilt
-		f._mantle_sprite.scale = Vector2(l_scale * s * f.squash.x, l_scale * s * f.squash.y)
-		f._mantle_sprite.flip_h = (f.facing < 0)
+		var neck_pos := Vector2(f._vis_head_off.x, -35.0 * s + f._cached_bob_y + f._vis_head_off.y)
+		f._mantle_sprite.flip_h = false
+		f._mantle_sprite.offset = Vector2(-collar_cx, collar_off_y)
+		f._mantle_sprite.position = neck_pos
+		f._mantle_sprite.rotation = f._vis_head_tilt
+		f._mantle_sprite.scale = Vector2(dir_f * l_scale * s * f.squash.x * f._vis_turn_sx, l_scale * s * f.squash.y)
 		if f._mantle_mat != null:
+			var b_phase: float = f.anim_time * (5.0 if f.state == Fighter.State.HITSTUN else 3.2) + float(f.player_idx) * 1.4
+			var b_amp: float = float(lay.get("breath_amp", 0.014)) * (0.35 if f.state == Fighter.State.KO else 1.0)
+			var sway_v: float = clampf(f.velocity.x * dir_f / 420.0, -1.2, 1.2)
+			f._mantle_mat.set_shader_parameter("breath_phase", b_phase)
+			f._mantle_mat.set_shader_parameter("breath_amp", b_amp)
+			f._mantle_mat.set_shader_parameter("shear_x", f._vis_shear_x)
+			f._mantle_mat.set_shader_parameter("wobble_amt", f._vis_wobble)
+			f._mantle_mat.set_shader_parameter("sway_time", f.anim_time + float(f.player_idx) * 0.9)
+			f._mantle_mat.set_shader_parameter("sway_vel", sway_v)
+			f._mantle_mat.set_shader_parameter("sway_zone", lay.get("sway_zone", Vector4(0.36, 0.0, 0.016, 0.0)))
 			if f._use_web_fast_render:
 				f._mantle_mat.set_shader_parameter("flash_color", f.flash_color)
 				f._mantle_mat.set_shader_parameter("flash_amount", flash_amt)
@@ -398,7 +498,112 @@ func draw_body_inside_group(f: Fighter, canvas: CanvasItem) -> void:
 		f.arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, arm_thick, 1.0)
 
 
-## Renders foreground attacking/guarding/grappling arms and suction-cup/elemental smears in front of the mantle.
+## Renders dynamic blink eyelids, hit wince chevrons, KO X_X eyes, and power glints directly over painted eye anchors.
+func draw_painted_expressions(f: Fighter, canvas: CanvasItem) -> void:
+	if f.data.is_empty() or not f._has_painted_mantle:
+		return
+	var codename: String = str(f.data.get("codename", ""))
+	var anchors: Dictionary = EYE_ANCHORS.get(codename, {})
+	if anchors.is_empty():
+		return
+	var s: float = float(f.data.get("body_scale", 1.0))
+	var colors: Dictionary = f.data["colors"]
+	var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "collar_cx": 40.0, "collar_off_y": -100.0})
+	var l_scale: float = float(lay["scale"])
+	var collar_cx: float = float(lay.get("collar_cx", 40.0))
+	var collar_off_y: float = float(lay.get("collar_off_y", -100.0))
+	var dir_f: float = 1.0 if f.facing >= 0 else -1.0
+	var neck_pos := Vector2(f._vis_head_off.x, -35.0 * s + f._cached_bob_y + f._vis_head_off.y)
+	var spr_scale := Vector2(dir_f * l_scale * s * f.squash.x * f._vis_turn_sx, l_scale * s * f.squash.y)
+	var aa: bool = not f._use_web_fast_render
+	var alpha_m: float = f.camo_alpha if f._use_web_fast_render else 1.0
+	var ink_col := Color(0.05, 0.025, 0.08, alpha_m)
+	var lid_col: Color = Color(0.18, 0.08, 0.07, alpha_m) if codename == "blaze" else Color(colors["body"].r, colors["body"].g, colors["body"].b, alpha_m)
+	var acc_col := Color(colors["accent"].r, colors["accent"].g, colors["accent"].b, alpha_m)
+
+	var eye_keys: Array[String] = ["near"]
+	if anchors.has("far"):
+		eye_keys.append("far")
+	if anchors.has("third"):
+		eye_keys.append("third")
+
+	canvas.draw_set_transform(neck_pos, f._vis_head_tilt, spr_scale)
+
+	if f.state == Fighter.State.KO:
+		var sclera_k := Color(0.95, 0.96, 0.98, 0.92 * alpha_m)
+		for ek in eye_keys:
+			var ea: Vector4 = anchors[ek]
+			var ec := Vector2(ea.x - 128.0 - collar_cx, ea.y - 128.0 + collar_off_y)
+			var pts_e: PackedVector2Array = _build_ellipse_poly(ec, ea.z * 1.12, ea.w * 1.12)
+			canvas.draw_colored_polygon(pts_e, sclera_k)
+			canvas.draw_polyline(pts_e, ink_col, 2.8, aa)
+			var xr: float = ea.z * 0.68
+			var yr: float = ea.w * 0.68
+			canvas.draw_line(ec + Vector2(-xr, -yr), ec + Vector2(xr, yr), ink_col, 3.8, aa)
+			canvas.draw_line(ec + Vector2(xr, -yr), ec + Vector2(-xr, yr), ink_col, 3.8, aa)
+	elif f.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN]:
+		for ek in eye_keys:
+			var ea: Vector4 = anchors[ek]
+			var ec := Vector2(ea.x - 128.0 - collar_cx, ea.y - 128.0 + collar_off_y)
+			var pts_e: PackedVector2Array = _build_ellipse_poly(ec, ea.z * 1.08, ea.w * 1.08)
+			canvas.draw_colored_polygon(pts_e, lid_col)
+			var w_h: float = ea.w * 0.56
+			var w_x: float = ea.z * 0.80
+			canvas.draw_line(ec + Vector2(-w_x, -w_h), ec + Vector2(w_x * 0.45, 0.0), ink_col, 3.4, aa)
+			canvas.draw_line(ec + Vector2(w_x * 0.45, 0.0), ec + Vector2(-w_x, w_h), ink_col, 3.4, aa)
+		# Crisp anime impact shock ticks near the brow during hitstun
+		var ne: Vector4 = anchors["near"]
+		var bc := Vector2(ne.x - 128.0 - collar_cx - 22.0, ne.y - 128.0 + collar_off_y - 22.0)
+		canvas.draw_line(bc, bc + Vector2(-10.0, -8.0), Color(1.0, 0.94, 0.55, 0.90 * alpha_m), 2.8, aa)
+		canvas.draw_line(bc + Vector2(-3.0, 9.0), bc + Vector2(-14.0, 9.0), Color(1.0, 0.94, 0.55, 0.90 * alpha_m), 2.6, aa)
+	elif f.blink_duration > 0.0 and not (f.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]):
+		for ek in eye_keys:
+			if ek == "third":
+				continue
+			var ea: Vector4 = anchors[ek]
+			var ec := Vector2(ea.x - 128.0 - collar_cx, ea.y - 128.0 + collar_off_y)
+			var pts_e: PackedVector2Array = _build_ellipse_poly(ec, ea.z * 1.05, ea.w * 1.02)
+			canvas.draw_colored_polygon(pts_e, lid_col)
+			canvas.draw_arc(ec + Vector2(0.0, -ea.w * 0.15), ea.z * 0.95, 0.15 * PI, 0.85 * PI, 10, ink_col, 3.0, aa)
+	elif f.state in [Fighter.State.TAUNT, Fighter.State.VICTORY]:
+		for ek in eye_keys:
+			var ea: Vector4 = anchors[ek]
+			var ec := Vector2(ea.x - 128.0 - collar_cx, ea.y - 128.0 + collar_off_y)
+			var pts_e: PackedVector2Array = _build_ellipse_poly(ec, ea.z * 1.04, ea.w * 0.96)
+			canvas.draw_colored_polygon(pts_e, lid_col)
+			canvas.draw_arc(ec + Vector2(0.0, ea.w * 0.35), ea.z * 0.92, 1.15 * PI, 1.85 * PI, 10, ink_col, 3.2, aa)
+		var ne_v: Vector4 = anchors["near"]
+		var gl_v := Vector2(ne_v.x - 128.0 - collar_cx + 4.0, ne_v.y - 128.0 + collar_off_y - 4.0)
+		canvas.draw_line(gl_v + Vector2(-9.0, 0.0), gl_v + Vector2(9.0, 0.0), Color(1.0, 1.0, 1.0, 0.92 * alpha_m), 2.4, aa)
+		canvas.draw_line(gl_v + Vector2(0.0, -9.0), gl_v + Vector2(0.0, 9.0), acc_col, 2.4, aa)
+
+	# Power eye flare during Attack Active, Rage, Overdrive/Boss Phase 2, or Super ready
+	var power_glint: bool = (f.state == Fighter.State.ATTACK_ACTIVE or f.rage_active or (f.is_boss and f.boss_phase >= 2) or (f.trait_active_flag and codename in ["spark", "blaze", "kraken"]))
+	if power_glint and not (f.state in [Fighter.State.KO, Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN]):
+		var pulse: float = 0.72 + 0.28 * sin(f.anim_time * 18.0)
+		var glint_key: String = "third" if (codename == "kraken" and anchors.has("third")) else "near"
+		var ga: Vector4 = anchors[glint_key]
+		var gc := Vector2(ga.x - 128.0 - collar_cx, ga.y - 128.0 + collar_off_y)
+		var g_col := Color(acc_col.r, acc_col.g, acc_col.b, 0.42 * pulse * alpha_m)
+		var star_r: float = (16.0 if f.state == Fighter.State.ATTACK_ACTIVE else 12.0) * (0.85 + 0.30 * pulse)
+		canvas.draw_circle(gc, ga.z * 0.95, g_col)
+		canvas.draw_line(gc + Vector2(-star_r, 0.0), gc + Vector2(star_r, 0.0), Color(1.0, 0.98, 0.85, 0.88 * pulse * alpha_m), 2.6, aa)
+		canvas.draw_line(gc + Vector2(0.0, -star_r), gc + Vector2(0.0, star_r), Color(acc_col.r, acc_col.g, acc_col.b, 0.88 * pulse * alpha_m), 2.6, aa)
+
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Helper building a closed ellipse polygon for expression eyelid fills.
+func _build_ellipse_poly(center: Vector2, rx: float, ry: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	pts.resize(12)
+	for i in range(12):
+		var a: float = float(i) * (TAU / 12.0)
+		pts[i] = center + Vector2(cos(a) * rx, sin(a) * ry)
+	return pts
+
+
+## Renders foreground attacking/guarding/grappling arms, dynamic facial expressions, and suction-cup/elemental smears in front of the mantle.
 func draw_front_arms_layer(f: Fighter, canvas: CanvasItem) -> void:
 	if f.data.is_empty() or not f._has_painted_mantle:
 		return
@@ -408,12 +613,15 @@ func draw_front_arms_layer(f: Fighter, canvas: CanvasItem) -> void:
 	var arm_thick: float = float(f.data.get("arm_thickness", 1.0))
 	var active_atk: bool = (f.state == Fighter.State.ATTACK_ACTIVE)
 
-	# 4. Active combat front arms crossing cleanly in front of the painted mantle Sprite2D
+	# 4a. Expressive eye overlays directly on top of painted mantle (behind front attack arms)
+	draw_painted_expressions(f, canvas)
+
+	# 4b. Active combat front arms crossing cleanly in front of the painted mantle Sprite2D
 	f.arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, arm_thick, 1.0)
 
 	# Subtle state reaction overlays for painted sprites (KO dizzy halo / victory gleam)
 	var aa: bool = not f._use_web_fast_render
-	var mantle_pos := Vector2(0.0, -64.0 * s + f._cached_bob_y)
+	var mantle_pos := Vector2(f._vis_head_off.x, -68.0 * s + f._cached_bob_y + f._vis_head_off.y)
 	if f.state == Fighter.State.KO:
 		var halo_c: Color = Color(1.0, 0.90, 0.35, 0.92)
 		for si in range(3):
@@ -443,8 +651,8 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 	var is_heavy_or_sup: bool = active_atk and (bool(f.current_move.get("heavy", false)) or bool(f.current_move.get("is_super", false)))
 	f.arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, f.is_anchored(), is_all_free_air, clampf(f.guard_hp / 100.0, 0.0, 1.0), str(f.data.get("style", "")), is_heavy_or_sup)
 
-	var bob_y: float = f._cached_bob_y
-	var mantle_pos := Vector2(0.0, -58.0 * s + bob_y)
+	var bob_y: float = f._cached_bob_y + f._vis_head_off.y
+	var mantle_pos := Vector2(f._vis_head_off.x, -64.0 * s + bob_y)
 
 	# Transient elemental hit reaction overlay on struck defender
 	if f.elem_react_timer > 0.0:

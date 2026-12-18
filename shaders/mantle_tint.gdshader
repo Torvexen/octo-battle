@@ -1,6 +1,7 @@
 shader_type canvas_item;
-// Single-pass painted mantle shader (WebGL2 & Desktop safe): handles Neon HSV recoloring,
-// Champion Gold luminance ramp, pulsing Super Armor glow, Rage tint, and Hit Flash.
+// Single-pass painted mantle shader (WebGL2 & Desktop safe): handles elastic hydrostatic breathing,
+// anticipation shear, impact wobble, species-specific secondary accessory motion (headbands, flames,
+// crests, dumbo ears), Neon HSV recoloring, Champion Gold ramp, and Armor/Rage/Hit Flash overlays.
 
 uniform int palette_mode = 0; // 0 = original, 1 = alt HSV shift, 2 = champion gold
 uniform float hue_shift = 0.0;
@@ -13,6 +14,15 @@ uniform float flash_amount = 0.0;
 uniform float armor_amount = 0.0;
 uniform float rage_amount = 0.0;
 uniform float body_alpha = 1.0;
+
+// Living tissue & secondary accessory animation uniforms (collar at UV.y >= 0.86 remains locked)
+uniform float breath_phase = 0.0;
+uniform float breath_amp = 0.014;
+uniform float shear_x = 0.0;
+uniform float wobble_amt = 0.0;
+uniform float sway_time = 0.0;
+uniform float sway_vel = 0.0;
+uniform vec4 sway_zone = vec4(0.36, 0.42, 0.016, 0.0); // x=left cutoff, y=top cutoff, z=amp, w=mode
 
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -30,7 +40,40 @@ vec3 hsv2rgb(vec3 c) {
 }
 
 void fragment() {
-	vec4 tex = texture(TEXTURE, UV);
+	vec2 uv = UV;
+	// Lock lower neck collar completely so arms and webbing never separate during breathing or impact.
+	float dome_w = smoothstep(0.86, 0.42, uv.y);
+
+	// Hydrostatic dome breathing pulse + anticipation shear + impact jelly wobble.
+	float b_wave = sin(breath_phase) * breath_amp * dome_w;
+	uv -= (uv - vec2(0.52, 0.50)) * b_wave;
+	uv.x -= shear_x * dome_w;
+	uv.x += wobble_amt * 0.016 * sin(uv.y * 16.0 - sway_time * 34.0) * dome_w;
+
+	// Species-specific secondary accessory motion (0=tails, 1=crest/flames, 2=ears, 3=electric, 4=rigid).
+	int mode = int(sway_zone.w + 0.5);
+	float amp = sway_zone.z;
+	if (mode == 0) {
+		float left_w = smoothstep(sway_zone.x, 0.08, uv.x) * smoothstep(0.92, 0.50, uv.y);
+		uv.y += left_w * amp * sin(uv.x * 18.0 + sway_time * 7.5);
+		uv.x += left_w * (sway_vel * 0.014 + amp * 0.40 * cos(uv.y * 14.0 - sway_time * 6.0));
+	} else if (mode == 1) {
+		float crest_w = max(smoothstep(sway_zone.y, 0.08, uv.y), smoothstep(sway_zone.x, 0.10, uv.x) * smoothstep(0.84, 0.40, uv.y));
+		uv.x += crest_w * (amp * 0.85 * sin(uv.y * 16.0 + sway_time * 9.0) + sway_vel * 0.012);
+		uv.y += crest_w * amp * 0.65 * cos(uv.x * 15.0 - sway_time * 8.0);
+	} else if (mode == 2) {
+		float ear_w = (smoothstep(0.34, 0.10, uv.x) + smoothstep(0.76, 0.94, uv.x)) * smoothstep(0.76, 0.30, uv.y);
+		uv.y += ear_w * amp * sin(sway_time * 6.2 + uv.x * 8.0);
+	} else if (mode == 3) {
+		float spark_w = smoothstep(0.34, 0.10, uv.y);
+		uv.y += spark_w * amp * sin(uv.x * 28.0 + sway_time * 28.0);
+	}
+
+	if (uv.x < 0.004 || uv.x > 0.996 || uv.y < 0.004 || uv.y > 0.996) {
+		discard;
+	}
+
+	vec4 tex = texture(TEXTURE, uv);
 	if (tex.a <= 0.01) {
 		discard;
 	}
