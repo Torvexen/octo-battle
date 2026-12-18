@@ -33,7 +33,6 @@ var p1_pal_btn: Button
 var p2_pal_btn: Button
 var p1_info_btn: Button
 var p2_info_btn: Button
-var arcade_lbl: Label
 var btn_back: Button
 var btn_go: Button
 var stage_rects: Array[Rect2] = []
@@ -181,18 +180,6 @@ func _build_ui() -> void:
 		_refresh_labels()
 	)
 	add_child(p2_pal_btn)
-
-	# Arcade ladder preview banner (replaces P2 & Stage picker in Arcade mode!)
-	arcade_lbl = Label.new()
-	arcade_lbl.position = Vector2(140.0, 548.0)
-	arcade_lbl.size = Vector2(1000.0, 46.0)
-	arcade_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	arcade_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	GameState.apply_font(arcade_lbl, 21, true)
-	arcade_lbl.add_theme_color_override("font_color", Color("#ffd166"))
-	arcade_lbl.text = GameState.t("arcade_info")
-	arcade_lbl.visible = (GameState.game_mode == GameState.GameMode.ARCADE)
-	add_child(arcade_lbl)
 
 	# Visual Arena Thumbnail Cards (4 painted stages, ordered LTR or RTL cleanly)
 	if GameState.game_mode != GameState.GameMode.ARCADE:

@@ -1,8 +1,8 @@
 class_name ArmSystem
 extends RefCounted
-## High-polish anime cel-shaded 8-arm system with seamless mantle webbing,
-## world-space foot-planting walking IK, wave-propagated chain physics,
-## anti-clumping fan layout, and 3-phase airborne & projectile-cast poses.
+## UV-skinned hand-painted 8-arm biomechanics system (with procedural cel-shaded fallback),
+## metachronal 4-leg octopus walking gait, inward-tucked Mantle-Crown Sandwich strike roots,
+## wave-propagated chain physics, and 3-phase airborne & projectile-cast choreography.
 
 enum Role {
 	LOCOMOTION, # Gripping/walking on seafloor
@@ -23,6 +23,8 @@ var points: Array = [] # Array of PackedVector2Array (each length POINTS_PER_ARM
 var tip_history: Array = [] # Array of Array[Vector2] (last 7 tip positions for anime slash smears)
 var mid_history: Array = [] # Array of Array[Vector2] (mid-arm points for filled smear ribbons)
 var walk_phase: float = 0.0
+var gait_phase: float = 0.0
+var walk_blend: float = 0.0
 var anim_time: float = 0.0
 
 # World-space IK foot-planting state (prevents foot sliding & syncs steps to terrain)
@@ -31,6 +33,7 @@ var step_start_world: Array[Vector2] = []
 var step_target_world: Array[Vector2] = []
 var step_t: Array[float] = []
 var step_initialized: Array[bool] = []
+var _prev_gait_swing: Array[bool] = []
 var prev_world_pos: Vector2 = Vector2.ZERO
 var has_prev_world: bool = false
 var step_dust_events: Array[Vector2] = []
@@ -43,6 +46,7 @@ var cached_collar_half_w: float = 18.0
 var cached_facing: float = 1.0
 var cached_mantle_tilt: float = 0.0
 var cached_mantle_squash: Vector2 = Vector2.ONE
+var cached_grounded: bool = true
 
 # Allocation summary counts for HUD display
 var count_move: int = 4
@@ -59,9 +63,23 @@ const _CAP_COS: Array[float] = [0.8660254, 0.5, 0.0, -0.5, -0.8660254]
 const _CAP_SIN: Array[float] = [0.5, 0.8660254, 1.0, 0.8660254, 0.5]
 static var _ribbon_idx_cache: Dictionary = {}
 static var _ribbon4_idx_cache: Dictionary = {}
+static var _tex_ribbon_idx_cache: Dictionary = {}
 var _work_verts: PackedVector2Array = PackedVector2Array()
 var _work_cols: PackedColorArray = PackedColorArray()
+var _work_uvs: PackedVector2Array = PackedVector2Array()
 var _work_poly_pts: PackedVector2Array = PackedVector2Array()
+
+
+## Builds and caches triangle strip indices for UV-skinned textured tentacle ribbons.
+static func _get_tex_ribbon_indices(n: int) -> PackedInt32Array:
+	if _tex_ribbon_idx_cache.has(n):
+		return _tex_ribbon_idx_cache[n]
+	var idx := PackedInt32Array()
+	for k in range(n - 1):
+		var a: int = k * 2
+		idx.append_array([a, a + 2, a + 1, a + 1, a + 2, a + 3])
+	_tex_ribbon_idx_cache[n] = idx
+	return idx
 
 
 ## Builds and caches triangle indices for the 4-vertex-wide cel-shaded tentacle ribbon + rounded caps.
@@ -168,6 +186,18 @@ const GROUND_SLOT_BY_ARM: Array[float] = [
 	80.0,  # 7: far front
 ]
 
+# Diagonal metachronal gait offsets so all walking legs step in rhythmic alternating pairs
+const GAIT_PHASE_BY_ARM: Array[float] = [
+	0.0,           # 0: Pair A rear-outer
+	0.5 * PI,      # 1: Quarter-cycle inner-rear
+	PI + 0.38,     # 2: Pair B front-inner
+	1.5 * PI + 0.38,# 3: Three-quarter outer-front
+	PI,            # 4: Pair B rear-mid
+	1.5 * PI,      # 5: Three-quarter center-rear
+	0.38,          # 6: Pair A front-mid
+	0.5 * PI + 0.38,# 7: Quarter-cycle far-front
+]
+
 
 ## Pre-populates the 8-arm point/history/IK arrays and detects WebGL mode.
 func _init() -> void:
@@ -181,6 +211,7 @@ func _init() -> void:
 	step_target_world.resize(ARM_COUNT)
 	step_t.resize(ARM_COUNT)
 	step_initialized.resize(ARM_COUNT)
+	_prev_gait_swing.resize(ARM_COUNT)
 	cached_roots.resize(ARM_COUNT)
 	for i in range(ARM_COUNT):
 		roles[i] = Role.LOCOMOTION if i in [0, 4, 2, 6] else Role.IDLE
@@ -196,6 +227,7 @@ func _init() -> void:
 		step_target_world[i] = Vector2.ZERO
 		step_t[i] = 1.0
 		step_initialized[i] = false
+		_prev_gait_swing[i] = false
 		cached_roots[i] = ATTACH_OFFSETS[i]
 
 
@@ -228,7 +260,8 @@ func update_arms(
 	entangled_count: int = 0,
 	is_wall_clinging: bool = false,
 	wall_cling_side: int = 0,
-	collar_half_w: float = 18.0
+	collar_half_w: float = 18.0,
+	neck_height: float = 35.0
 ) -> void:
 	anim_time += dt
 	step_dust_events.clear()
@@ -247,10 +280,20 @@ func update_arms(
 			for k in range(ARM_COUNT):
 				step_initialized[k] = false
 				step_t[k] = 1.0
+				_prev_gait_swing[k] = false
 		else:
 			world_delta = raw_d
 	prev_world_pos = world_pos
 	has_prev_world = true
+
+	# Advance metachronal diagonal 4-leg gait smoothly whenever walking on the ground
+	if grounded and absf(vel.x) > 14.0 and not is_anchored and not is_ko and not is_hit and not is_wall_clinging:
+		var step_dx: float = world_delta.x if absf(world_delta.x) > 0.05 else (vel.x * dt)
+		var spd_scale: float = 1.24 if style in ["blue_ringed", "fire"] else (0.94 if style in ["titan", "earth"] else 1.08)
+		gait_phase += (step_dx / maxf(24.0 * body_scale, 1.0)) * spd_scale * float(facing)
+		walk_blend = minf(1.0, walk_blend + dt * 9.0)
+	else:
+		walk_blend = maxf(0.0, walk_blend - dt * 10.0)
 
 	# 1. Allocate arm roles cleanly according to current fighter state
 	var atk_arms: int = int(attack_info.get("arms_used", 0))
@@ -284,21 +327,16 @@ func update_arms(
 	for i in range(ARM_COUNT):
 		roles[i] = Role.IDLE
 
-	# Alternating back/front left/right ground order avoids under-belly crossing and preserves fighting front arms (7, 3)!
-	var ground_order: Array[int] = [0, 6, 4, 2, 1, 5, 3, 7]
-	var combat_order: Array[int] = [7, 3, 6, 2, 5, 1, 4, 0]
+	# Assign upper/front combat arms FIRST so a 4-arm or 6-arm attack never cannibalizes standing front/rear legs!
+	# - 4-arm attack uses [7, 3, 5, 1] leaving all 4 legs [6, 0, 2, 4] firmly planted on the floor.
+	# - 6-arm attack uses [7, 3, 5, 1, 2, 4] leaving front brace [6] + rear anchor [0] balanced.
+	var combat_order: Array[int] = [7, 3, 5, 1, 2, 4, 6, 0]
+	var ground_order: Array[int] = [6, 0, 2, 4, 5, 1, 3, 7]
 
 	if is_wall_clinging and not is_ko:
 		for idx in [0, 1, 4, 5]:
 			roles[idx] = Role.WALL_CLING
 	else:
-		var assigned_ground: int = 0
-		for idx in ground_order:
-			if assigned_ground >= desired_ground:
-				break
-			roles[idx] = Role.LOCOMOTION
-			assigned_ground += 1
-
 		var assigned_atk: int = 0
 		if atk_arms > 0:
 			for idx in combat_order:
@@ -313,7 +351,16 @@ func update_arms(
 					break
 				roles[idx] = Role.GRAPPLE
 				assigned_grp += 1
-		elif desired_guard > 0:
+
+		var assigned_ground: int = 0
+		for idx in ground_order:
+			if assigned_ground >= desired_ground:
+				break
+			if roles[idx] == Role.IDLE:
+				roles[idx] = Role.LOCOMOTION
+				assigned_ground += 1
+
+		if desired_guard > 0:
 			var assigned_grd: int = 0
 			for idx in combat_order:
 				if assigned_grd >= desired_guard:
@@ -352,17 +399,19 @@ func update_arms(
 			Role.ENTANGLED: count_entangled += 1
 			Role.WALL_CLING: count_wall += 1
 
-	# 2. Compute collar-matched root points & target curves for all 8 arms
-	var mantle_center := Vector2(0.0, -58.0 * body_scale) + body_offset
-	var neck_center := Vector2(0.0, -35.0 * body_scale) + body_offset
-	var eff_collar_hw: float = clampf(collar_half_w, 12.0, 26.0) * body_scale
+	# 2. Compute neck-matched root points & target curves for all 8 arms
+	var mantle_center := Vector2(0.0, -(neck_height + 23.0) * body_scale) + body_offset
+	var neck_center := Vector2(0.0, -neck_height * body_scale) + body_offset
+	var eff_collar_hw: float = clampf(collar_half_w, 12.0, 28.0) * body_scale
 	cached_mantle_pos = mantle_center
 	cached_neck_pos = neck_center
 	cached_collar_half_w = eff_collar_hw
 	cached_facing = float(facing)
 	cached_mantle_tilt = mantle_tilt
 	cached_mantle_squash = mantle_squash
+	cached_grounded = grounded
 	var f: float = float(facing)
+	var is_attacking_ground: bool = (grounded and combat_needed > 0)
 
 	# Pre-count currently stepping locomotion arms to keep an organic alternating gait (max 2 lifted at once)
 	var stepping_count: int = 0
@@ -383,19 +432,27 @@ func update_arms(
 
 	var root_span_x: float = eff_collar_hw * 0.72
 	for i in range(ARM_COUNT):
-		# Pack all 8 arm roots cleanly inside the fighter's painted collar rim so none poke out sideways.
+		var role: int = roles[i]
+		# Pack all 8 arm roots cleanly inside the muscular crown; tuck ATTACK/GRAPPLE roots deep inward behind the jaw.
 		var norm_x: float = clampf(ATTACH_OFFSETS[i].x / 26.0, -1.0, 1.0)
-		var tuck_y: float = (1.5 + (1.0 - absf(norm_x)) * 3.5) * body_scale
-		var base_off := Vector2(norm_x * root_span_x * f, tuck_y)
+		var base_off: Vector2
+		if role in [Role.ATTACK, Role.GRAPPLE]:
+			var eff_norm_x: float = norm_x * 0.42
+			var tuck_y: float = (2.0 + (1.0 - absf(eff_norm_x)) * 2.5) * body_scale
+			base_off = Vector2(eff_norm_x * root_span_x * f - f * 5.0 * body_scale, tuck_y)
+		else:
+			var tuck_y: float = (2.5 + (1.0 - absf(norm_x)) * 3.5) * body_scale
+			if role == Role.GUARD:
+				tuck_y += 6.0 * body_scale
+			base_off = Vector2(norm_x * root_span_x * f, tuck_y)
 		base_off *= mantle_squash
 		base_off = base_off.rotated(mantle_tilt)
 		var root: Vector2 = neck_center + base_off
 		cached_roots[i] = root
-
-		var role: int = roles[i]
 		if role != Role.LOCOMOTION:
 			step_initialized[i] = false
 			step_t[i] = 1.0
+			_prev_gait_swing[i] = false
 
 		var target_pts: PackedVector2Array
 		if is_ko:
@@ -407,11 +464,9 @@ func update_arms(
 				target_pts = _curve_hover_bell(root, ground_slot, f, vel, body_scale)
 			else:
 				var res_pair: Array = _step_and_curve_locomotion(
-					i, root, f, vel, is_anchored, height_above_floor, body_scale, style, world_pos, dt, stepping_count
+					i, root, f, vel, is_anchored, height_above_floor, body_scale, style, world_pos, dt, is_attacking_ground
 				)
 				target_pts = res_pair[0]
-				if bool(res_pair[1]):
-					stepping_count += 1
 			ground_slot += 1
 		elif role == Role.ATTACK:
 			target_pts = _curve_attack(root, atk_slot, maxi(count_atk, 1), f, atk_tag, atk_phase, atk_prog, reach_mult, body_scale, style, atk_proj)
@@ -591,65 +646,57 @@ func _step_and_curve_locomotion(
 	s: float,
 	style: String,
 	world_pos: Vector2,
-	dt: float,
-	stepping_count: int
+	_dt: float,
+	is_attacking_ground: bool = false
 ) -> Array:
-	var stance_w: float = 1.16 if style in ["titan", "earth"] else (0.94 if style in ["blue_ringed", "mimic"] else 1.0)
+	var stance_w: float = 1.24 if style == "kraken" else (1.22 if style == "titan" else (1.18 if style == "earth" else (1.06 if style == "water" else (1.04 if style == "fire" else (1.00 if style == "air" else (0.98 if style == "dumbo" else (0.96 if style == "mimic" else (0.94 if style == "blue_ringed" else 1.0))))))))
 	var slot_x: float = GROUND_SLOT_BY_ARM[arm_idx] * stance_w * s * f
 	if anchored:
 		slot_x *= 1.24
+	elif is_attacking_ground:
+		# Transfer weight into a braced martial-arts lunge: front support steps forward, rear drives back
+		if arm_idx in [2, 3, 6, 7]:
+			slot_x += f * 18.0 * s
+		else:
+			slot_x -= f * 12.0 * s
 
 	var floor_world_y: float = world_pos.y + height_above_floor
-	var lead_x: float = clampf(vel.x * 0.14, -32.0 * s, 32.0 * s)
-	var ideal_world_x: float = world_pos.x + slot_x + lead_x
-	var started_new_step: bool = false
+	var step_dx_gait: float = 0.0
+	var step_lift: float = 0.0
 
-	if anchored or not step_initialized[arm_idx]:
-		planted_world[arm_idx] = Vector2(world_pos.x + slot_x, floor_world_y)
-		step_start_world[arm_idx] = planted_world[arm_idx]
-		step_target_world[arm_idx] = planted_world[arm_idx]
-		step_t[arm_idx] = 1.0
-		step_initialized[arm_idx] = true
+	if not anchored and walk_blend > 0.01:
+		var phase_off: float = GAIT_PHASE_BY_ARM[arm_idx]
+		var cy: float = fposmod(gait_phase + phase_off, TAU) / TAU
+		var stride: float = (34.0 if style in ["titan", "earth"] else 30.0) * s * f
+		var is_swing: bool = (cy >= 0.56)
+		if not is_swing:
+			# Stance phase: foot grips the seafloor and drives smoothly backward relative to facing
+			var st: float = cy / 0.56
+			step_dx_gait = lerpf(stride, -stride, st)
+			if _prev_gait_swing[arm_idx]:
+				step_dust_events.append(Vector2(world_pos.x + slot_x + step_dx_gait, floor_world_y))
+		else:
+			# Peel-and-curl swing phase: leg lifts cleanly in an octopus arc to reach forward
+			var sw: float = (cy - 0.56) / 0.44
+			var sw_s: float = sw * sw * (3.0 - 2.0 * sw)
+			step_dx_gait = lerpf(-stride, stride, sw_s)
+			var lift_amp: float = (34.0 if style in ["titan", "earth"] else 28.0) * s
+			step_lift = sin(sw * PI) * lift_amp
+		_prev_gait_swing[arm_idx] = is_swing
 	else:
-		# Prevent unrealistic over-stretching if fighter is launched horizontally before losing ground
-		planted_world[arm_idx].x = clampf(planted_world[arm_idx].x, world_pos.x - 135.0 * s, world_pos.x + 135.0 * s)
-		planted_world[arm_idx].y = floor_world_y
+		_prev_gait_swing[arm_idx] = false
 
-		var is_moving: bool = absf(vel.x) > 14.0
-		var step_thresh: float = (26.0 if style in ["blue_ringed", "fire"] else 33.0) * s if is_moving else (44.0 * s)
-		if step_t[arm_idx] >= 1.0 and stepping_count < 2 and absf(planted_world[arm_idx].x - ideal_world_x) > step_thresh:
-			var next_lead: float = clampf(vel.x * 0.20, -40.0 * s, 40.0 * s)
-			step_start_world[arm_idx] = planted_world[arm_idx]
-			step_target_world[arm_idx] = Vector2(world_pos.x + slot_x + next_lead, floor_world_y)
-			step_t[arm_idx] = 0.0
-			started_new_step = true
-
-	var foot_world: Vector2 = Vector2(planted_world[arm_idx].x, floor_world_y)
-	if step_t[arm_idx] < 1.0:
-		var spd_mult: float = 1.24 if style in ["blue_ringed", "fire"] else (0.85 if style in ["titan", "earth"] else 1.0)
-		var step_rate: float = clampf(absf(vel.x) * 0.022, 5.4, 10.5) * spd_mult
-		step_t[arm_idx] = minf(1.0, step_t[arm_idx] + dt * step_rate)
-		var t_raw: float = step_t[arm_idx]
-		var t_smooth: float = t_raw * t_raw * (3.0 - 2.0 * t_raw)
-		var lift_amp: float = (26.0 if style in ["titan", "earth"] else (15.0 if style in ["water", "mimic"] else 21.0)) * s
-		foot_world = Vector2(
-			lerpf(step_start_world[arm_idx].x, step_target_world[arm_idx].x, t_smooth),
-			floor_world_y - sin(t_raw * PI) * lift_amp
-		)
-		if step_t[arm_idx] >= 1.0:
-			planted_world[arm_idx] = Vector2(step_target_world[arm_idx].x, floor_world_y)
-			foot_world = planted_world[arm_idx]
-			step_dust_events.append(foot_world)
-
-	var tip: Vector2 = foot_world - world_pos
-	var lift_cur: float = maxf(0.0, floor_world_y - foot_world.y)
+	var tip_x: float = clampf(slot_x + step_dx_gait * walk_blend, -96.0 * s, 96.0 * s)
+	var lift_cur: float = step_lift * walk_blend
+	var tip := Vector2(tip_x, height_above_floor - lift_cur)
 	var out_dir: float = signf(tip.x - root.x)
 	if out_dir == 0.0:
 		out_dir = signf(slot_x)
-	var arch_y: float = 18.0 * s if style in ["water", "mimic"] else 13.0 * s
-	var mid1 := root + Vector2(out_dir * 18.0 * s + (tip.x - root.x) * 0.28, arch_y)
-	var mid2 := tip + Vector2(-out_dir * 22.0 * s, (-25.0 if style in ["titan", "earth"] else -19.0) * s - lift_cur * 0.45)
-	return [_build_bezier(root, mid1, mid2, tip), started_new_step]
+	var drop_y: float = maxf(24.0 * s, tip.y - root.y)
+	var peel_ratio: float = clampf(lift_cur / maxf(26.0 * s, 1.0), 0.0, 1.0)
+	var mid1 := root + Vector2(out_dir * (20.0 + peel_ratio * 6.0) * s + (tip.x - root.x) * 0.28, drop_y * 0.24 - lift_cur * 0.12)
+	var mid2 := tip + Vector2(-out_dir * lerpf(18.0, 10.0, peel_ratio) * s, -drop_y * (0.38 if style in ["titan", "earth"] else 0.34) - lift_cur * 0.58)
+	return [_build_bezier(root, mid1, mid2, tip), false]
 
 
 func _curve_hover_bell(root: Vector2, slot: int, f: float, vel: Vector2, s: float) -> PackedVector2Array:
@@ -691,16 +738,16 @@ func _curve_idle(
 	# Airborne 3-phase biomechanics: Fluid S-Curve Swim Rise -> Umbrella Apex -> Landing Brace Fall
 	if not grounded:
 		if vel.y < -95.0:
-			# Rising: flowing S-curved swimming tentacles with staggered phase (no stiff radial sticks)
+			# Rising: hydrodynamic teardrop wake flowing smoothly from the full crown width
 			var drag_dir: Vector2 = (-vel).normalized() if vel.length_squared() > 25.0 else Vector2.DOWN
 			var perp := Vector2(-drag_dir.y, drag_dir.x)
 			var s_sign: float = -1.0 if slot % 2 == 0 else 1.0
 			var swim_wave: float = sin(anim_time * 9.0 + float(slot) * 1.45)
 			var spread: float = ratio * 68.0 * s
-			var reach_d: float = (72.0 - absf(ratio) * 14.0) * s
-			var tip_r := root + drag_dir * reach_d + perp * (spread + swim_wave * 15.0 * s)
-			var p1_r := root + drag_dir * (24.0 * s) + perp * (spread * 0.55 + s_sign * 18.0 * s + swim_wave * 6.0 * s)
-			var p2_r := root + drag_dir * (52.0 * s) + perp * (spread * 0.88 - s_sign * 14.0 * s - swim_wave * 9.0 * s)
+			var reach_d: float = (78.0 - absf(ratio) * 12.0) * s
+			var tip_r := root + drag_dir * reach_d + perp * (spread * 0.68 + swim_wave * 14.0 * s)
+			var p1_r := root + drag_dir * (24.0 * s) + perp * (spread * 0.78 + s_sign * 10.0 * s + swim_wave * 5.0 * s)
+			var p2_r := root + drag_dir * (54.0 * s) + perp * (spread * 0.80 - s_sign * 12.0 * s - swim_wave * 8.0 * s)
 			return _build_bezier(root, p1_r, p2_r, tip_r)
 		elif absf(vel.y) <= 95.0:
 			# Apex: graceful wide octopus parachute/bloom across bottom hemisphere
@@ -732,91 +779,102 @@ func _curve_idle(
 	var tier: float = float(slot / 4)
 	match style:
 		"titan":
-			# Sumo/brawler twin coiled guards framing face + braced rear counterbalance
+			# Heavyweight juggernaut twin coiled guards framing broad stance
 			var targets_t: Array[Vector2] = [
-				Vector2(-f * 52.0 * s, -6.0 * s + wave * 5.0 * s),
-				Vector2(-f * 36.0 * s, -32.0 * s + wave2 * 5.0 * s),
-				Vector2(f * 64.0 * s, -8.0 * s + wave * 5.0 * s),
-				Vector2(f * 56.0 * s, -38.0 * s + wave2 * 5.0 * s),
+				Vector2(-f * 62.0 * s, -6.0 * s + wave * 5.0 * s),
+				Vector2(-f * 46.0 * s, -38.0 * s + wave2 * 5.0 * s),
+				Vector2(f * 76.0 * s, -12.0 * s + wave * 5.0 * s),
+				Vector2(f * 68.0 * s, -46.0 * s + wave2 * 5.0 * s),
 			]
 			var off_t: Vector2 = targets_t[idx4] + Vector2(tier * f * 12.0 * s, tier * 10.0 * s)
 			var tip_t := root + off_t
-			return _build_bezier(root, root + Vector2(off_t.x * 0.48, 18.0 * s), tip_t + Vector2(signf(off_t.x) * 14.0 * s, 12.0 * s), tip_t)
+			return _build_bezier(root, root + Vector2(off_t.x * 0.45, 16.0 * s), root.lerp(tip_t, 0.74) + Vector2(signf(off_t.x) * 14.0 * s, 10.0 * s), tip_t)
 		"blue_ringed":
-			# Low crouched electric dagger fan with crisp micro-tremor
+			# Sleek crouched electric dagger fan with crisp micro-tremor
 			var vib: float = sin(anim_time * 16.0 + float(slot) * 2.1) * 4.0 * s
 			var targets_b: Array[Vector2] = [
-				Vector2(-f * 64.0 * s, -14.0 * s + vib),
-				Vector2(-f * 46.0 * s, 10.0 * s - vib),
-				Vector2(f * 70.0 * s, 8.0 * s + vib),
-				Vector2(f * 60.0 * s, -20.0 * s - vib),
+				Vector2(-f * 70.0 * s, -18.0 * s + vib),
+				Vector2(-f * 52.0 * s, 12.0 * s - vib),
+				Vector2(f * 78.0 * s, 6.0 * s + vib),
+				Vector2(f * 68.0 * s, -24.0 * s - vib),
 			]
 			var off_b: Vector2 = targets_b[idx4] + Vector2(tier * f * 10.0 * s, 0.0)
 			var tip_b := root + off_b
-			return _build_bezier(root, root + Vector2(off_b.x * 0.45, 16.0 * s), tip_b + Vector2(-signf(off_b.x) * 14.0 * s, -8.0 * s + vib), tip_b)
+			return _build_bezier(root, root + Vector2(off_b.x * 0.45, 16.0 * s), root.lerp(tip_b, 0.74) + Vector2(-signf(off_b.x) * 10.0 * s, -6.0 * s + vib), tip_b)
 		"mimic":
-			# Sleek asymmetric shinobi S-curves fanning rear and front
+			# Long sweeping asymmetric shinobi whip curves
 			var targets_m: Array[Vector2] = [
-				Vector2(-f * 66.0 * s, -26.0 * s + wave * 6.0 * s),
-				Vector2(-f * 52.0 * s, 12.0 * s + wave2 * 6.0 * s),
-				Vector2(f * 48.0 * s, -32.0 * s + wave * 6.0 * s),
-				Vector2(f * 60.0 * s, 2.0 * s + wave2 * 6.0 * s),
+				Vector2(-f * 78.0 * s, -30.0 * s + wave * 6.0 * s),
+				Vector2(-f * 62.0 * s, 16.0 * s + wave2 * 6.0 * s),
+				Vector2(f * 66.0 * s, -36.0 * s + wave * 6.0 * s),
+				Vector2(f * 76.0 * s, 6.0 * s + wave2 * 6.0 * s),
 			]
 			var off_m: Vector2 = targets_m[idx4]
 			var tip_m := root + off_m
-			return _build_bezier(root, root + Vector2(off_m.x * 0.3, -12.0 * s), tip_m + Vector2(signf(off_m.x) * 16.0 * s, 18.0 * s), tip_m)
+			return _build_bezier(root, root + Vector2(off_m.x * 0.32, -8.0 * s), root.lerp(tip_m, 0.72) + Vector2(signf(off_m.x) * 12.0 * s, 12.0 * s), tip_m)
 		"dumbo":
-			# Graceful spaced bell-drape fan underneath
-			var spread_d: float = ratio * 96.0 * s
+			# Graceful wide bell-drape fan underneath elevated floating body
+			var spread_d: float = ratio * 108.0 * s
 			var w_d: float = sin(anim_time * 4.2 + float(slot) * 1.4) * 8.0 * s
-			var tip_du := root + Vector2(spread_d + w_d, (28.0 + absf(ratio) * 18.0) * s + wave2 * 4.0 * s)
-			return _build_bezier(root, root + Vector2(spread_d * 0.45, 16.0 * s), tip_du + Vector2(-w_d * 0.6, -14.0 * s), tip_du)
+			var tip_du := root + Vector2(spread_d + w_d, (46.0 + absf(ratio) * 20.0) * s + wave2 * 4.0 * s)
+			return _build_bezier(root, root + Vector2(spread_d * 0.55, 18.0 * s), root.lerp(tip_du, 0.72) + Vector2(-w_d * 0.6, -12.0 * s), tip_du)
 		"air":
-			# Aerodynamic swept-back wind ribbons at distinct altitudes
+			# Aerodynamic swept-back wind ribbons streaming behind high hover posture
 			var drift_a: float = clampf(-vel.x * 0.08, -26.0, 26.0) * s
-			var fan_h: Array[float] = [-38.0, -14.0, 10.0, -26.0]
-			var fan_len: Array[float] = [68.0, 80.0, 62.0, 50.0]
+			var fan_h: Array[float] = [-42.0, -14.0, 14.0, -28.0]
+			var fan_len: Array[float] = [78.0, 92.0, 72.0, 62.0]
 			var stream_y: float = fan_h[idx4] * s + sin(anim_time * 6.4 + float(slot) * 1.5) * 9.0 * s
-			var bx_a: float = (-f if idx4 < 3 else f * 0.55) * fan_len[idx4] * s + drift_a
+			var bx_a: float = (-f if idx4 < 3 else f * 0.65) * fan_len[idx4] * s + drift_a
 			var tip_air := root + Vector2(bx_a, stream_y)
-			return _build_bezier(root, root + Vector2(bx_a * 0.35, 12.0 * s), root + Vector2(bx_a * 0.72, stream_y - 16.0 * s), tip_air)
+			return _build_bezier(root, root + Vector2(bx_a * 0.38, 12.0 * s), root + Vector2(bx_a * 0.72, stream_y - 12.0 * s), tip_air)
 		"earth":
-			# Heavy Fortress Bastion: angled shield slabs framing body clearly
+			# Heavy Fortress Bastion: broad armored stone shields framing wide stance
 			var targets_e: Array[Vector2] = [
-				Vector2(-f * 54.0 * s, 8.0 * s + wave * 3.0 * s),
-				Vector2(-f * 44.0 * s, -26.0 * s - wave * 3.0 * s),
-				Vector2(f * 62.0 * s, -26.0 * s + wave2 * 3.0 * s),
-				Vector2(f * 54.0 * s, 6.0 * s - wave2 * 3.0 * s),
+				Vector2(-f * 64.0 * s, 8.0 * s + wave * 3.0 * s),
+				Vector2(-f * 52.0 * s, -32.0 * s - wave * 3.0 * s),
+				Vector2(f * 72.0 * s, -34.0 * s + wave2 * 3.0 * s),
+				Vector2(f * 64.0 * s, 6.0 * s - wave2 * 3.0 * s),
 			]
 			var off_e: Vector2 = targets_e[idx4]
 			var tip_e := root + off_e
-			return _build_bezier(root, root + Vector2(off_e.x * 0.48, 20.0 * s), tip_e + Vector2(f * 12.0 * s, -14.0 * s if idx4 % 2 == 0 else 14.0 * s), tip_e)
+			return _build_bezier(root, root + Vector2(off_e.x * 0.46, 20.0 * s), root.lerp(tip_e, 0.74) + Vector2(f * 10.0 * s, -10.0 * s if idx4 % 2 == 0 else 10.0 * s), tip_e)
 		"fire":
-			# Flame-Boxer bouncing guard: 2 staggered front fists + 2 trailing flame tails
+			# Agile Flame-Boxer sleek extended whip guard: long front fists + trailing flame tails
 			var jab_bob: float = sin(anim_time * 9.5 + float(slot) * 1.8) * 8.0 * s
 			var targets_f: Array[Vector2] = [
-				Vector2(-f * 58.0 * s, -16.0 * s - jab_bob * 0.6),
-				Vector2(-f * 44.0 * s, 10.0 * s + jab_bob * 0.5),
-				Vector2(f * 66.0 * s, -10.0 * s + jab_bob),
-				Vector2(f * 56.0 * s, -38.0 * s - jab_bob * 0.7),
+				Vector2(-f * 70.0 * s, -20.0 * s - jab_bob * 0.6),
+				Vector2(-f * 56.0 * s, 12.0 * s + jab_bob * 0.5),
+				Vector2(f * 82.0 * s, -14.0 * s + jab_bob),
+				Vector2(f * 72.0 * s, -46.0 * s - jab_bob * 0.7),
 			]
 			var off_f: Vector2 = targets_f[idx4]
 			var tip_f := root + off_f
-			return _build_bezier(root, root + Vector2(off_f.x * 0.50, 18.0 * s), tip_f + Vector2(signf(off_f.x) * 14.0 * s, 14.0 * s if idx4 >= 2 else -14.0 * s), tip_f)
+			return _build_bezier(root, root + Vector2(off_f.x * 0.48, 16.0 * s), root.lerp(tip_f, 0.74) + Vector2(signf(off_f.x) * 12.0 * s, 10.0 * s if idx4 >= 2 else -10.0 * s), tip_f)
 		"water":
-			# Flowing Wushu continuous figure-8 curves spread cleanly around face
+			# Flowing Wushu graceful extended figure-8 whip curves
 			var phase8: float = anim_time * 3.6 + float(slot) * 1.65
 			var fig_x: float = cos(phase8) * 14.0 * s
 			var fig_y: float = sin(phase8 * 2.0) * 11.0 * s
 			var targets_w: Array[Vector2] = [
-				Vector2(-f * 58.0 * s, -20.0 * s),
-				Vector2(-f * 46.0 * s, 12.0 * s),
-				Vector2(f * 64.0 * s, 6.0 * s),
-				Vector2(f * 54.0 * s, -24.0 * s),
+				Vector2(-f * 68.0 * s, -24.0 * s),
+				Vector2(-f * 56.0 * s, 14.0 * s),
+				Vector2(f * 76.0 * s, 6.0 * s),
+				Vector2(f * 68.0 * s, -30.0 * s),
 			]
 			var off_w: Vector2 = targets_w[idx4] + Vector2(fig_x, fig_y)
 			var tip_w := root + off_w
-			return _build_bezier(root, root + Vector2(off_w.x * 0.45, 18.0 * s), tip_w + Vector2(-signf(off_w.x) * 14.0 * s, -18.0 * s), tip_w)
+			return _build_bezier(root, root + Vector2(off_w.x * 0.45, 16.0 * s), root.lerp(tip_w, 0.74) + Vector2(-signf(off_w.x) * 10.0 * s, -12.0 * s), tip_w)
+		"kraken":
+			# Towering Abyssal Sovereign menacing wide tentacle crown
+			var targets_k: Array[Vector2] = [
+				Vector2(-f * 78.0 * s, -14.0 * s + wave * 6.0 * s),
+				Vector2(-f * 58.0 * s, -50.0 * s + wave2 * 6.0 * s),
+				Vector2(f * 86.0 * s, -18.0 * s + wave * 6.0 * s),
+				Vector2(f * 76.0 * s, -56.0 * s + wave2 * 6.0 * s),
+			]
+			var off_k: Vector2 = targets_k[idx4]
+			var tip_k := root + off_k
+			return _build_bezier(root, root + Vector2(off_k.x * 0.46, 18.0 * s), root.lerp(tip_k, 0.74) + Vector2(signf(off_k.x) * 14.0 * s, 8.0 * s), tip_k)
 
 	var gen_ang: float = ratio * PI * 1.15
 	var gen_tip := root + Vector2(sin(gen_ang) * 58.0 * s * f + wave * 7.0, -cos(gen_ang) * 28.0 * s + wave2 * 6.0)
@@ -944,11 +1002,13 @@ func _curve_attack(
 				var ny: float = (-12.0 + spread * 10.0) * s
 				var tip := root + Vector2(nx, ny)
 				return _build_bezier(root, root + Vector2(nx * 0.4, ny * 0.4), root + Vector2(nx * 0.78, ny * 0.9), tip)
-			var punch_x: float = f * (114.0 * r * ext)
-			var punch_y: float = (-16.0 + spread * 24.0 + sin(prog * PI * 3.0 + float(slot)) * 14.0) * s
+			var r_var: float = 1.07 - absf(spread) * 0.09
+			var arc_s: float = -1.0 if slot % 2 == 0 else 1.0
+			var punch_x: float = f * (116.0 * r * r_var * ext)
+			var punch_y: float = (-14.0 + spread * 12.0 + sin(prog * PI * 3.0 + float(slot)) * 14.0) * s
 			var tip := root + Vector2(punch_x, punch_y)
-			var p1 := root + Vector2(f * 36.0 * r * ext, -18.0 * s + spread * 12.0)
-			var p2 := root + Vector2(f * 84.0 * r * ext, punch_y + 10.0 * s)
+			var p1 := root + Vector2(f * (34.0 + arc_s * 6.0) * r * ext, (-20.0 + arc_s * 16.0 + spread * 10.0) * s)
+			var p2 := root + Vector2(f * (84.0 * r_var) * r * ext, punch_y - arc_s * 14.0 * s)
 			return _build_bezier(root, p1, p2, tip)
 		"light2":
 			if style == "fire":
@@ -989,11 +1049,13 @@ func _curve_attack(
 			var tip := root + Vector2(cos(blitz_ang) * blitz_len * f, sin(blitz_ang) * blitz_len * 0.65 - 8.0 * s)
 			return _build_bezier(root, root + Vector2(f * 44.0 * r, -24.0 * s), root + Vector2(cos(blitz_ang - 0.2) * blitz_len * 0.7 * f, sin(blitz_ang - 0.2) * blitz_len * 0.45), tip)
 		"titan_slam":
-			var smash_x: float = f * (132.0 + spread * 18.0) * r * ext
-			var smash_y: float = lerpf(-95.0 * s, 32.0 * s, clampf(prog * 1.4, 0.0, 1.0))
+			var r_var_t: float = 1.08 - absf(spread) * 0.11
+			var arc_s_t: float = -1.0 if slot % 2 == 0 else 1.0
+			var smash_x: float = f * (134.0 * r_var_t + spread * 12.0) * r * ext
+			var smash_y: float = lerpf(-88.0 * s, 30.0 * s, clampf(prog * 1.4, 0.0, 1.0)) + spread * 10.0 * s
 			var tip := root + Vector2(smash_x, smash_y)
-			var p1 := root + Vector2(f * 48.0 * r, -85.0 * s * (1.0 - prog))
-			var p2 := root + Vector2(smash_x * 0.85, smash_y - 34.0 * s)
+			var p1 := root + Vector2(f * (42.0 + arc_s_t * 8.0) * r, (-84.0 + spread * 26.0) * s * (1.0 - prog * 0.85))
+			var p2 := root + Vector2(smash_x * 0.78, smash_y + (-36.0 + arc_s_t * 16.0) * s)
 			return _build_bezier(root, p1, p2, tip)
 		"mimic_snake":
 			var sn_x: float = f * (186.0 * r * ext)
@@ -1035,11 +1097,14 @@ func _curve_attack(
 				var b_len: float = 110.0 * r * ext
 				var tip_bh := root + Vector2(cos(b_ang) * b_len * f, sin(b_ang) * b_len * 0.65)
 				return _build_bezier(root, root + Vector2(f * 36.0 * r, -22.0 * s), tip_bh + Vector2(-f * 20.0 * s, 14.0 * s), tip_bh)
-			var slam_x: float = f * (142.0 * r * ext)
-			var arc_y: float = (-55.0 * (1.0 - prog) + 26.0 * prog + spread * 16.0) * s
+			var r_var_h: float = 1.08 - absf(spread) * 0.11
+			var arc_s_h: float = -1.0 if slot % 2 == 0 else 1.0
+			var slam_x: float = f * (148.0 * r * r_var_h * ext)
+			var base_hy: float = (-36.0 * (1.0 - prog) + 22.0 * prog) * s
+			var arc_y: float = base_hy + spread * 11.0 * s
 			var tip := root + Vector2(slam_x, arc_y)
-			var p1 := root + Vector2(f * 40.0 * r, -64.0 * s)
-			var p2 := root + Vector2(f * 105.0 * r * ext, arc_y - 28.0 * s)
+			var p1 := root + Vector2(f * (42.0 + arc_s_h * 6.0) * r, (-32.0 + spread * 9.0) * s)
+			var p2 := root + Vector2(f * (104.0 * r_var_h) * r * ext, arc_y + (-12.0 + arc_s_h * 8.0) * s)
 			return _build_bezier(root, p1, p2, tip)
 		"special_pull":
 			var pull_x: float = f * (218.0 * r * ext)
@@ -1211,9 +1276,13 @@ func _curve_attack(
 			var tip := root + Vector2(ac_x, (32.0 + spread * 18.0) * s)
 			return _build_bezier(root, root + Vector2(f * 32.0 * r, -16.0 * s), tip + Vector2(-f * 18.0 * s, -12.0 * s), tip)
 		_:
-			var def_x: float = f * (115.0 * r * ext)
-			var tip := root + Vector2(def_x, spread * 20.0 * s)
-			return _build_bezier(root, root.lerp(tip, 0.35), root.lerp(tip, 0.7), tip)
+			var r_var_def: float = 1.06 - absf(spread) * 0.10
+			var arc_s_def: float = -1.0 if slot % 2 == 0 else 1.0
+			var def_x: float = f * (118.0 * r * r_var_def * ext)
+			var tip := root + Vector2(def_x, (-10.0 + spread * 12.0) * s)
+			var p1 := root + Vector2(f * 36.0 * r, (spread * 24.0 + arc_s_def * 12.0) * s)
+			var p2 := root + Vector2(def_x * 0.72, tip.y - arc_s_def * 14.0 * s)
+			return _build_bezier(root, p1, p2, tip)
 
 
 ## Returns the local-space coordinate of the leading active attack arm tip for hit VFX placement.
@@ -1427,6 +1496,110 @@ func _draw_shaded_ribbon(
 	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), indices, _work_verts, _work_cols)
 
 
+## Renders a UV-skinned hand-painted tentacle sprite bent smoothly along the 14-point arm spine.
+## Automatically aligns dorsal skin (v = 0) outward/upward and suction cups (v = 1) inward/downward.
+func _draw_textured_tentacle(
+	canvas: CanvasItem,
+	pts: PackedVector2Array,
+	norms: PackedVector2Array,
+	tex: Texture2D,
+	half_h: float,
+	tint_col: Color,
+	arm_idx: int = 0
+) -> void:
+	var n: int = pts.size()
+	if n < 2 or tex == null:
+		return
+	var v_cnt: int = n * 2
+	if _work_verts.size() != v_cnt:
+		_work_verts.resize(v_cnt)
+		_work_cols.resize(v_cnt)
+	if _work_uvs.size() != v_cnt:
+		_work_uvs.resize(v_cnt)
+	_work_cols.fill(tint_col)
+
+	var avg_n := Vector2.ZERO
+	for nm in norms:
+		avg_n += nm
+	avg_n = avg_n.normalized() if avg_n.length_squared() > 0.001 else Vector2.DOWN
+	var dorsal_pref: Vector2
+	if absf(avg_n.x) > absf(avg_n.y) * 0.95:
+		var mid_pt: Vector2 = pts[int(n / 2)] * 0.65 + pts[n - 1] * 0.35
+		var dx_out: float = mid_pt.x - cached_neck_pos.x
+		var out_x: float = signf(dx_out) if absf(dx_out) > 6.0 else (-cached_facing if arm_idx in [0, 1, 4, 5] else cached_facing)
+		dorsal_pref = Vector2(out_x * 0.92, -0.38)
+	else:
+		dorsal_pref = Vector2(cached_facing * 0.25, -1.0)
+	var neg_is_dorsal: bool = ((-avg_n).dot(dorsal_pref) >= 0.0)
+	var v_neg: float = 0.0 if neg_is_dorsal else 1.0
+	var v_pos: float = 1.0 if neg_is_dorsal else 0.0
+
+	var denom: float = float(n - 1)
+	for j in range(n):
+		var sm_n: Vector2 = norms[j]
+		if j > 0 and j < n - 1:
+			sm_n = (norms[j - 1] + norms[j] * 2.0 + norms[j + 1]).normalized()
+		elif j == n - 1 and n >= 2:
+			sm_n = (norms[n - 2] + norms[n - 1]).normalized()
+		var u: float = float(j) / denom
+		var hw_j: float = lerpf(half_h, half_h * 0.66, u * u)
+		if j == 0:
+			hw_j *= 0.88
+		elif j == 1:
+			hw_j *= 0.96
+		_work_verts[j * 2] = pts[j] - sm_n * hw_j
+		_work_verts[j * 2 + 1] = pts[j] + sm_n * hw_j
+		_work_uvs[j * 2] = Vector2(u, v_neg)
+		_work_uvs[j * 2 + 1] = Vector2(u, v_pos)
+
+	var indices: PackedInt32Array = _get_tex_ribbon_indices(n)
+	RenderingServer.canvas_item_add_triangle_array(
+		canvas.get_canvas_item(),
+		indices,
+		_work_verts,
+		_work_cols,
+		_work_uvs,
+		PackedInt32Array(),
+		PackedFloat32Array(),
+		tex.get_rid()
+	)
+
+
+## Draws a smooth muscular interbrachial crown tucked cleanly under the head so all 8 arms flow out seamlessly.
+func _draw_body_core(
+	canvas: CanvasItem,
+	colors: Dictionary,
+	style: String,
+	body_scale: float,
+	alpha_mult: float
+) -> void:
+	var npos: Vector2 = cached_neck_pos
+	var hw: float = cached_collar_half_w * 0.92
+	var s: float = body_scale
+	var core_col: Color = colors["body"].lerp(colors["shadow"], 0.62)
+	if style == "fire":
+		core_col = colors["shadow"].darkened(0.72)
+	elif style == "blue_ringed":
+		core_col = core_col.lerp(colors["ink"].darkened(0.45), 0.72)
+	elif style == "earth":
+		core_col = colors["body"].lerp(colors["shadow"], 0.68).darkened(0.18)
+	elif style == "kraken":
+		core_col = colors["shadow"].darkened(0.42)
+	elif style == "mimic":
+		core_col = colors["body"].lerp(colors["shadow"], 0.56)
+	core_col.a *= alpha_mult
+	var vert_r: float = (22.0 if not cached_grounded else 16.0) * s
+	var pouch := PackedVector2Array()
+	var steps: int = 12
+	for k in range(steps + 1):
+		var ang: float = lerpf(-0.25 * PI, 1.25 * PI, float(k) / float(steps))
+		var rx: float = cos(ang) * hw
+		var ry: float = sin(ang) * vert_r - 4.0 * s
+		var rel: Vector2 = Vector2(rx, ry) * cached_mantle_squash
+		pouch.append(npos + rel.rotated(cached_mantle_tilt))
+	canvas.draw_colored_polygon(pouch, core_col)
+
+
 ## Draws the muscular scalloped webbing skirt and dark collar cavity shadow anchoring arms to the neck rim.
 func _draw_collar_webbing(
 	canvas: CanvasItem,
@@ -1467,8 +1640,7 @@ func _draw_collar_webbing(
 	canvas.draw_colored_polygon(cav, cavity_col)
 
 
-## Renders either background (passive/locomotion) or foreground (attack/guard/grapple) arm ribbons,
-## comic cel shading, collar webbing skirt, species markings, and ink-rimmed suction cups.
+## Renders background, passive, active attack/grapple, or guard arm layers (supports painted Mantle-Crown Sandwich).
 func draw_arm_layer(
 	canvas: CanvasItem,
 	pass_mode: int,
@@ -1477,12 +1649,48 @@ func draw_arm_layer(
 	body_scale: float,
 	is_active_attack: bool,
 	arm_thickness: float = 1.0,
-	alpha_mult: float = 1.0
+	alpha_mult: float = 1.0,
+	tentacle_tex: Texture2D = null
 ) -> void:
-	# pass_mode: 0 = BACK (0..3 behind mantle), 1 = FRONT_PASSIVE (4..7 locomotion/idle behind collar rim), 2 = FRONT_ACTIVE (4..7 attack/guard/grapple in front)
+	# pass_mode:
+	#   0 = BACK (0..3 behind torso/mantle) + body core
+	#   1 = FRONT_PASSIVE (4..7 locomotion/idle behind mantle)
+	#   2 = FRONT_ACTIVE (4..7 all ATTACK/GUARD/GRAPPLE in front, for unmigrated fighters)
+	#   3 = FRONT_ATTACK_BEHIND_HEAD (4..7 ATTACK/GRAPPLE behind painted head yet over legs)
+	#   4 = FRONT_GUARD_ONLY (4..7 GUARD in front of painted head)
 	var is_front_layer: bool = (pass_mode != 0)
 	var start_idx: int = 4 if is_front_layer else 0
 	var end_idx: int = 8 if is_front_layer else 4
+
+	var use_tex: bool = (tentacle_tex != null)
+	if use_tex:
+		var back_tint := Color(0.72, 0.70, 0.78, alpha_mult)
+		var front_tint := Color(1.0, 1.0, 1.0, alpha_mult)
+		var depth_thick_t: float = 1.0 if is_front_layer else 0.88
+		var eff_thick: float = pow(maxf(arm_thickness, 0.5), 0.52)
+		for i in range(start_idx, end_idx):
+			var pts: PackedVector2Array = points[i]
+			var role: int = roles[i]
+			var is_combat_front: bool = role in [Role.ATTACK, Role.GUARD, Role.GRAPPLE]
+			if pass_mode == 1 and is_combat_front:
+				continue
+			if pass_mode == 2 and not is_combat_front:
+				continue
+			if pass_mode == 3 and not (role in [Role.ATTACK, Role.GRAPPLE]):
+				continue
+			if pass_mode == 4 and role != Role.GUARD:
+				continue
+			var norms: PackedVector2Array = _compute_normals(pts)
+			var hh: float = 15.4 * body_scale * eff_thick * depth_thick_t
+			var t_col: Color = front_tint if is_front_layer else back_tint
+			if role == Role.ATTACK and is_active_attack:
+				t_col = Color(minf(1.12, t_col.r * 1.08), minf(1.12, t_col.g * 1.06), minf(1.12, t_col.b * 1.04), alpha_mult)
+			elif role == Role.ENTANGLED:
+				t_col = t_col.lerp(Color(0.75, 0.45, 1.0, alpha_mult), 0.38)
+			_draw_textured_tentacle(canvas, pts, norms, tentacle_tex, hh, t_col, i)
+		if pass_mode == 0:
+			_draw_body_core(canvas, colors, style, body_scale, alpha_mult)
+		return
 
 	var base_col: Color = colors["body"] if is_front_layer else colors["body"].darkened(0.24)
 	if style == "fire":
