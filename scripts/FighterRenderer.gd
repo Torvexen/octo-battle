@@ -16,10 +16,11 @@ const MANTLE_LAYOUT: Dictionary = {
 	"blaze":  {"scale": 0.45, "offset": Vector2(-5.0, -15.0)},
 	"aqua":   {"scale": 0.45, "offset": Vector2(-4.0, -15.0)},
 	"titan":  {"scale": 0.46, "offset": Vector2(-4.0, -16.0)},
-	"kraken": {"scale": 0.49, "offset": Vector2(-4.0, -22.0)},
+	"kraken": {"scale": 0.45, "offset": Vector2(-4.0, -16.0)},
 }
 
 const PALETTE1_SHADER_PARAMS: Dictionary = {
+	"titan":  {"hue":  0.54, "sat": 1.08, "val": 1.02, "tint": Color("#38bdf8"), "mix": 0.24},
 	"spark":  {"hue": -0.14, "sat": 1.15, "val": 1.15, "tint": Color("#22d3ee"), "mix": 0.25},
 	"mirage": {"hue":  0.35, "sat": 0.72, "val": 0.78, "tint": Color("#c084fc"), "mix": 0.32},
 	"cloud":  {"hue":  0.22, "sat": 1.25, "val": 0.96, "tint": Color("#fb7185"), "mix": 0.24},
@@ -388,7 +389,7 @@ func draw_body_inside_group(f: Fighter, canvas: CanvasItem) -> void:
 
 	# When using the painted Sprite2D (rendered at z_index = 1), active front arms render at z_index = 2 in draw_front_arms_layer().
 	if not f._has_painted_mantle:
-		# 3. Procedural octopus mantle/head (Titan / Abyssos fallback)
+		# 3. Procedural octopus mantle/head fallback when painted sprite is unavailable
 		var mantle_pos := Vector2(0.0, -58.0 * s + f._cached_bob_y)
 		canvas.draw_set_transform(mantle_pos, f._cached_tilt, f.squash)
 		draw_mantle(f, canvas, colors, style, s, 1.0)
