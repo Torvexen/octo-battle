@@ -51,6 +51,9 @@ var best_win_streak: int = 0
 var golden_unlocked: bool = false
 var arcade_cleared_ids: Array[int] = []
 var arcade_best_rank: Dictionary = {}
+var arcade_cleared_diffs: Dictionary = {}
+var fighter_wins: Dictionary = {}
+var arcade_skip_dialogues: bool = false
 var arcade_high_score: int = 0
 
 var ui_font: Font
@@ -93,6 +96,34 @@ const STRINGS: Dictionary = {
 		"records_title": "שיאים והישגים",
 		"guide_tab_controls": "שליטה",
 		"guide_tab_mechanics": "חוקי הקרב",
+		"guide_tab_ink_arms": "דיו וזרועות",
+		"guide_tab_defense_arena": "הגנה וזירות",
+		"mastery_wins": "נצ'",
+		"diff_badge_0": "קל",
+		"diff_badge_1": "בינוני",
+		"diff_badge_2": "קשה",
+		"cleared_count_fmt": "הושלמו %d/8",
+		"skip_dialogues_on": "דיאלוגים: דלג",
+		"skip_dialogues_off": "דיאלוגים: הצג",
+		"random_btn": "אקראי",
+		"dossier_tab_profile": "פרופיל ונתונים",
+		"dossier_tab_moves": "מהלכים וסופר",
+		"dossier_pose_btn": "תנוחת קרב",
+		"pal_cycle_short": "החלף צבע",
+		"next_encounter": "הקרב הבא",
+		"active_blessings": "ברכות פעילות",
+		"no_blessings_yet": "טרם נאספו ברכות — ברכה ראשונה ממתינה אחרי שלב 2!",
+		"depth_label": "עומק",
+		"ending_build_title": "ברכות שליוו את הניצחון",
+		"tap_blessing_hint": "לחץ או רחף על ברכה לצפייה בבונוס",
+		"blessing_ahead": "ברכה אחרי הקרב!",
+		"pause_moves_p1": "רשימת מהלכים",
+		"pause_opponent": "סקירת יריב",
+		"training_tip_title": "טיפים מהירים לאימון",
+		"training_tip_1": "קלה -> חזקה -> מיוחד יוצרים קומבו בסיסי מהיר",
+		"training_tip_2": "כפתור הדיו: לחץ ל-EX (25) או לביטול Surge (50) באמצע פגיעה",
+		"training_tip_3": "תכונת הלוחם נטענת מפגיעות והתקפות מיוחדות",
+		"dismiss_tip": "סגור",
 		"high_score": "שיא ניקוד",
 		"gold_status_on": "סקין זהב: פתוח!",
 		"gold_status_off": "סקין זהב: סיים ארקייד או קומבו 8",
@@ -313,6 +344,34 @@ const STRINGS: Dictionary = {
 		"records_title": "RECORDS & TROPHIES",
 		"guide_tab_controls": "Controls",
 		"guide_tab_mechanics": "Mechanics",
+		"guide_tab_ink_arms": "Ink & 8-Arms",
+		"guide_tab_defense_arena": "Defense & Arenas",
+		"mastery_wins": "W",
+		"diff_badge_0": "E",
+		"diff_badge_1": "M",
+		"diff_badge_2": "H",
+		"cleared_count_fmt": "Cleared %d/8",
+		"skip_dialogues_on": "Dialogues: Skip",
+		"skip_dialogues_off": "Dialogues: On",
+		"random_btn": "Random",
+		"dossier_tab_profile": "Profile & Stats",
+		"dossier_tab_moves": "Moves & Super",
+		"dossier_pose_btn": "Action Pose",
+		"pal_cycle_short": "Palette",
+		"next_encounter": "NEXT ENCOUNTER",
+		"active_blessings": "Active Blessings",
+		"no_blessings_yet": "No blessings yet — your first draft unlocks after Stage 2!",
+		"depth_label": "Depth",
+		"ending_build_title": "WINNING BUILD BLESSINGS",
+		"tap_blessing_hint": "Hover or tap a blessing icon for details",
+		"blessing_ahead": "Blessing Draft After Stage!",
+		"pause_moves_p1": "ACTIVE MOVE LIST",
+		"pause_opponent": "OPPONENT INTEL",
+		"training_tip_title": "TRAINING QUICK TIPS",
+		"training_tip_1": "Chain Light -> Heavy -> Special for a crisp starter combo",
+		"training_tip_2": "Smart INK primes EX (25) or cancels hits with Surge (50)",
+		"training_tip_3": "Watch your unique Trait gauge beneath your Ink meter",
+		"dismiss_tip": "Hide",
 		"high_score": "Best Score",
 		"gold_status_on": "Champion Gold: Unlocked!",
 		"gold_status_off": "Champion Gold: Clear Arcade or 8-Hit Combo",
@@ -648,6 +707,7 @@ func load_save() -> void:
 		touch_mode = clampi(int(cfg.get_value("settings", "touch_mode", TouchMode.AUTO)), 0, 2)
 		match_length = clampi(int(cfg.get_value("settings", "match_length", MatchLength.STANDARD)), 0, 2)
 		rounds_to_win = clampi(int(cfg.get_value("settings", "rounds_to_win", 2)), 2, 3)
+		arcade_skip_dialogues = bool(cfg.get_value("settings", "arcade_skip_dialogues", false))
 		arcade_wins = maxi(0, int(cfg.get_value("records", "arcade_wins", 0)))
 		best_combo = maxi(0, int(cfg.get_value("records", "best_combo", 0)))
 		win_streak = maxi(0, int(cfg.get_value("records", "win_streak", 0)))
@@ -669,6 +729,22 @@ func load_save() -> void:
 				var rk_val: String = str(raw_ranks[rk_key])
 				if int(id_s) >= 0 and int(id_s) < 8 and rk_val in ArcadeData.RANK_ORDER:
 					arcade_best_rank[id_s] = rk_val
+		var raw_diffs = cfg.get_value("records", "arcade_cleared_diffs", {})
+		arcade_cleared_diffs.clear()
+		if raw_diffs is Dictionary:
+			for df_key in raw_diffs.keys():
+				var id_d: String = str(int(str(df_key)))
+				var d_val: int = int(raw_diffs[df_key])
+				if int(id_d) >= 0 and int(id_d) < 8 and d_val >= 0 and d_val <= 2:
+					arcade_cleared_diffs[id_d] = d_val
+		var raw_wins = cfg.get_value("records", "fighter_wins", {})
+		fighter_wins.clear()
+		if raw_wins is Dictionary:
+			for w_key in raw_wins.keys():
+				var id_w: String = str(int(str(w_key)))
+				var w_val: int = maxi(0, int(raw_wins[w_key]))
+				if int(id_w) >= 0 and int(id_w) < 8 and w_val > 0:
+					fighter_wins[id_w] = w_val
 	if arcade_wins >= 1 or best_combo >= 8:
 		golden_unlocked = true
 
@@ -685,6 +761,7 @@ func save_progress() -> void:
 	cfg.set_value("settings", "touch_mode", touch_mode)
 	cfg.set_value("settings", "match_length", match_length)
 	cfg.set_value("settings", "rounds_to_win", rounds_to_win)
+	cfg.set_value("settings", "arcade_skip_dialogues", arcade_skip_dialogues)
 	cfg.set_value("records", "arcade_wins", arcade_wins)
 	cfg.set_value("records", "best_combo", best_combo)
 	cfg.set_value("records", "win_streak", win_streak)
@@ -693,6 +770,8 @@ func save_progress() -> void:
 	cfg.set_value("records", "arcade_high_score", arcade_high_score)
 	cfg.set_value("records", "arcade_cleared_ids", arcade_cleared_ids)
 	cfg.set_value("records", "arcade_best_rank", arcade_best_rank)
+	cfg.set_value("records", "arcade_cleared_diffs", arcade_cleared_diffs)
+	cfg.set_value("records", "fighter_wins", fighter_wins)
 	cfg.save(SAVE_PATH)
 
 
@@ -719,7 +798,14 @@ func record_loss() -> void:
 	save_progress()
 
 
-## Records a completed Arcade run for fighter_id (rank, high score, Champion Gold unlock) and saves.
+## Increments win tally for a specific playable fighter ID (in-memory; persisted on save_progress).
+func record_fighter_win(fighter_id: int) -> void:
+	if fighter_id >= 0 and fighter_id < 8:
+		var key: String = str(fighter_id)
+		fighter_wins[key] = int(fighter_wins.get(key, 0)) + 1
+
+
+## Records a completed Arcade run for fighter_id (rank, difficulty badge, high score, Champion Gold unlock) and saves.
 func record_arcade_clear(fighter_id: int, rank: String, score: int) -> void:
 	if not (fighter_id in arcade_cleared_ids):
 		arcade_cleared_ids.append(fighter_id)
@@ -729,6 +815,10 @@ func record_arcade_clear(fighter_id: int, rank: String, score: int) -> void:
 	var old_val: int = int(ArcadeData.RANK_ORDER.get(prev_rank, 0))
 	if new_val > old_val:
 		arcade_best_rank[key] = rank
+	var prev_diff: int = int(arcade_cleared_diffs.get(key, -1))
+	if ai_difficulty > prev_diff:
+		arcade_cleared_diffs[key] = clampi(ai_difficulty, 0, 2)
+	record_fighter_win(fighter_id)
 	if score > arcade_high_score:
 		arcade_high_score = score
 	arcade_wins += 1
@@ -1179,6 +1269,58 @@ func draw_vector_icon(canvas: CanvasItem, kind: String, c: Vector2, r: float, co
 				var a: float = float(i) * (PI * 0.5) + PI * 0.25
 				var dir := Vector2(cos(a), sin(a))
 				canvas.draw_line(c + dir * (r * 0.30), c + dir * (r * 0.98), col, maxf(2.2, w * 1.2), aa)
+		"sound_on":
+			var spk := PackedVector2Array([
+				c + Vector2(-r * 0.78, -r * 0.28),
+				c + Vector2(-r * 0.34, -r * 0.28),
+				c + Vector2(r * 0.14, -r * 0.68),
+				c + Vector2(r * 0.14, r * 0.68),
+				c + Vector2(-r * 0.34, r * 0.28),
+				c + Vector2(-r * 0.78, r * 0.28),
+			])
+			canvas.draw_colored_polygon(spk, col)
+			canvas.draw_arc(c + Vector2(r * 0.18, 0.0), r * 0.36, -0.75, 0.75, 8, col, w * 1.15, aa)
+			canvas.draw_arc(c + Vector2(r * 0.18, 0.0), r * 0.68, -0.75, 0.75, 10, col, w * 1.15, aa)
+		"sound_off":
+			var spk_m := PackedVector2Array([
+				c + Vector2(-r * 0.78, -r * 0.28),
+				c + Vector2(-r * 0.34, -r * 0.28),
+				c + Vector2(r * 0.14, -r * 0.68),
+				c + Vector2(r * 0.14, r * 0.68),
+				c + Vector2(-r * 0.34, r * 0.28),
+				c + Vector2(-r * 0.78, r * 0.28),
+			])
+			canvas.draw_colored_polygon(spk_m, col)
+			canvas.draw_line(c + Vector2(r * 0.28, -r * 0.34), c + Vector2(r * 0.84, r * 0.34), Color("#f87171"), w * 1.35, aa)
+			canvas.draw_line(c + Vector2(r * 0.84, -r * 0.34), c + Vector2(r * 0.28, r * 0.34), Color("#f87171"), w * 1.35, aa)
+		"palette":
+			canvas.draw_arc(c, r * 0.82, 0.35, TAU - 0.15, 20, col, w * 1.25, aa)
+			canvas.draw_circle(c + Vector2(-r * 0.34, -r * 0.22), maxf(2.0, r * 0.20), Color("#38bdf8"))
+			canvas.draw_circle(c + Vector2(r * 0.18, -r * 0.38), maxf(2.0, r * 0.20), Color("#fbbf24"))
+			canvas.draw_circle(c + Vector2(r * 0.36, r * 0.12), maxf(2.0, r * 0.20), Color("#f43f5e"))
+			canvas.draw_circle(c + Vector2(-r * 0.18, r * 0.36), maxf(2.0, r * 0.18), Color("#4ade80"))
+		"random":
+			var die_r := Rect2(c.x - r * 0.76, c.y - r * 0.76, r * 1.52, r * 1.52)
+			canvas.draw_rect(die_r, col, false, w * 1.15)
+			var pip_r: float = maxf(2.0, r * 0.16)
+			for dp in [Vector2(-0.36, -0.36), Vector2(0.36, -0.36), Vector2(0.0, 0.0), Vector2(-0.36, 0.36), Vector2(0.36, 0.36)]:
+				canvas.draw_circle(c + dp * r, pip_r, col)
+		"info":
+			canvas.draw_arc(c, r * 0.86, 0.0, TAU, 20, col, w, aa)
+			canvas.draw_circle(c + Vector2(0.0, -r * 0.42), maxf(2.0, r * 0.14), col)
+			canvas.draw_line(c + Vector2(0.0, -r * 0.10), c + Vector2(0.0, r * 0.52), col, w * 1.25, aa)
+		"skip":
+			for sx in [-0.34, 0.22]:
+				var tri := PackedVector2Array([
+					c + Vector2(r * (sx - 0.36), -r * 0.56),
+					c + Vector2(r * (sx + 0.34), 0.0),
+					c + Vector2(r * (sx - 0.36), r * 0.56),
+				])
+				canvas.draw_colored_polygon(tri, col)
+		"moves":
+			for ly in [-0.46, 0.0, 0.46]:
+				canvas.draw_circle(c + Vector2(-r * 0.62, r * ly), maxf(2.0, r * 0.14), col)
+				canvas.draw_line(c + Vector2(-r * 0.26, r * ly), c + Vector2(r * 0.74, r * ly), col, w * 1.15, aa)
 		"star8":
 			draw_star_poly(canvas, c, r * 1.02, r * 0.45, 8, -PI * 0.5, col)
 		"star", _:
@@ -1196,6 +1338,18 @@ func get_short_fighter_name(codename: String, is_he: bool) -> String:
 		"blaze": return "בלייז" if is_he else "BLAZE"
 		"aqua": return "אקווה" if is_he else "AQUA"
 	return codename.to_upper()
+
+
+## Classifies a fighter's move-list entry into a consistent badge label and accent color.
+func classify_move_card(move_text: String, idx: int, is_he: bool) -> Dictionary:
+	if idx == 0:
+		return {"label": "תכונה" if is_he else "TRAIT", "color": Color("#f59e0b"), "is_super": false}
+	var low: String = move_text.to_lower()
+	if "super" in low or "סופר" in move_text:
+		return {"label": "סופר" if is_he else "SUPER", "color": Color("#ffd166"), "is_super": true}
+	if low.begins_with("spec") or move_text.begins_with("מיוחד"):
+		return {"label": "מיוחדים" if is_he else "SPECIALS", "color": Color("#38bdf8"), "is_super": false}
+	return {"label": "קרב" if is_he else "COMBAT", "color": Color("#a855f7"), "is_super": false}
 
 
 func sample_cubic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, count: int) -> PackedVector2Array:

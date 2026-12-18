@@ -803,21 +803,22 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 		canvas.draw_arc(b_center, 66.0 * s, 0.0, TAU, 28, Color(0.75, 0.98, 1.0, 0.92), 4.0, aa)
 		canvas.draw_circle(b_center + Vector2(-22.0 * s, -22.0 * s), 12.0 * s, Color(1.0, 1.0, 1.0, 0.72))
 
-	# Player tag badge above head (P1 / P2 / CPU)
-	var tag_y: float = (-(neck_h + 78.0) if f._has_painted_tentacles else (-(neck_h + 100.0) if f._has_painted_mantle else -126.0)) * s + bob_y
-	var badge_col: Color = Color("#38bdf8") if f.player_idx == 0 else (Color("#f43f5e") if not f.is_ai else Color("#fb923c"))
-	var tri_out := PackedVector2Array([
-		Vector2(0.0, tag_y + 12.0),
-		Vector2(-10.0, tag_y - 3.5),
-		Vector2(10.0, tag_y - 3.5),
-	])
-	canvas.draw_colored_polygon(tri_out, Color(0.04, 0.08, 0.16, 0.82))
-	var tri := PackedVector2Array([
-		Vector2(0.0, tag_y + 10.0),
-		Vector2(-8.0, tag_y - 2.0),
-		Vector2(8.0, tag_y - 2.0),
-	])
-	canvas.draw_colored_polygon(tri, badge_col)
+	# Player tag badge above head (P1 / P2 / CPU) — hidden in non-combat UI showcases
+	if not f.preview_mode:
+		var tag_y: float = (-(neck_h + 78.0) if f._has_painted_tentacles else (-(neck_h + 100.0) if f._has_painted_mantle else -126.0)) * s + bob_y
+		var badge_col: Color = Color("#38bdf8") if f.player_idx == 0 else (Color("#f43f5e") if not f.is_ai else Color("#fb923c"))
+		var tri_out := PackedVector2Array([
+			Vector2(0.0, tag_y + 12.0),
+			Vector2(-10.0, tag_y - 3.5),
+			Vector2(10.0, tag_y - 3.5),
+		])
+		canvas.draw_colored_polygon(tri_out, Color(0.04, 0.08, 0.16, 0.82))
+		var tri := PackedVector2Array([
+			Vector2(0.0, tag_y + 10.0),
+			Vector2(-8.0, tag_y - 2.0),
+			Vector2(8.0, tag_y - 2.0),
+		])
+		canvas.draw_colored_polygon(tri, badge_col)
 
 
 func draw_mantle(f_node: Fighter, canvas: CanvasItem, colors: Dictionary, style: String, s: float, alpha_mult: float = 1.0) -> void:

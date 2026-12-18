@@ -2,8 +2,7 @@ class_name BattleHUD
 extends CanvasLayer
 ## High-polish anime arcade HUD: skewed metallic health bars, painted fighter portraits,
 ## GLSL liquid-ink Super meters, live 8-arm allocation capsules, dramatic Super Cut-in slash,
-## Training toolbar/trials/input history, Pause/Match-Over modals, Replay badge, and TouchControls host.
-## pre-fight VS banner, combo counters, pause/move-list modal, and rematch menu.
+## Training toolbar/trials/micro-tip/input history, quick-audio Pause with structured Move Cards, and TouchControls host.
 
 signal resume_requested
 signal rematch_requested
@@ -71,8 +70,14 @@ var match_winner_label: Label
 var match_extra_label: Label
 var match_stats_label: Label
 var match_stats_card: PanelContainer
-var moves_p1_label: Label
-var moves_p2_label: Label
+var _p1_moves_card: PanelContainer
+var _p2_moves_card: PanelContainer
+var _p1_moves_box: VBoxContainer
+var _p2_moves_box: VBoxContainer
+var _pause_sfx_btn: Button
+var _pause_mus_btn: Button
+var _training_tip_card: PanelContainer
+var _training_tip_dismissed: bool = false
 var pause_resume_btn: Button
 var pause_rematch_btn: Button
 var pause_chars_btn: Button
@@ -146,6 +151,8 @@ func _ready() -> void:
 	_build_pause_overlay()
 	_build_match_over_overlay()
 	_build_confirm_overlay()
+	if GameState.game_mode == GameState.GameMode.TRAINING:
+		_build_training_tip_card()
 	_layout_for_touch(GameState.is_touch_active())
 	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
 		get_viewport().size_changed.connect(_sync_viewport_layout)
@@ -356,6 +363,7 @@ func set_paused_ui(is_paused: bool) -> void:
 		touch_controls.set_battle_active(GameState.is_touch_active() and not is_paused and not match_over_overlay.visible)
 	if is_paused:
 		_apply_pause_mode_buttons()
+		_refresh_pause_audio_btns()
 		_refresh_move_lists()
 		if pause_resume_btn != null:
 			_suppress_focus_sfx = true
@@ -431,6 +439,10 @@ func _process(dt: float) -> void:
 	var touch_now: bool = GameState.is_touch_active()
 	if touch_now != _last_touch_layout:
 		_layout_for_touch(touch_now)
+	if _training_tip_card != null and _training_tip_card.visible:
+		if true in trials_cleared:
+			_training_tip_dismissed = true
+			_training_tip_card.visible = false
 	if not paused:
 		hud_time += dt
 		_pad_poll_timer -= dt
@@ -456,14 +468,92 @@ func _process(dt: float) -> void:
 	hud_canvas.queue_redraw()
 
 
+func _refresh_pause_audio_btns() -> void:
+	if _pause_sfx_btn != null:
+		_pause_sfx_btn.text = GameState.t("sound_on" if GameState.sound_enabled else "sound_off")
+		GameState.style_ocean_button(_pause_sfx_btn, Color("#0284c7") if GameState.sound_enabled else Color("#475569"), 10, false, Color("#f0f9ff"), 10, 4)
+	if _pause_mus_btn != null:
+		_pause_mus_btn.text = GameState.t("music_on" if GameState.music_enabled else "music_off")
+		GameState.style_ocean_button(_pause_mus_btn, Color("#0284c7") if GameState.music_enabled else Color("#475569"), 10, false, Color("#f0f9ff"), 10, 4)
+
+
+func _populate_move_cards(box: VBoxContainer, fighter: Fighter, ctrl_hint: String, accent_col: Color, is_he: bool) -> void:
+	if box == null or fighter == null or fighter.data.is_empty():
+		return
+	for ch in box.get_children():
+		ch.queue_free()
+	var k_name: String = "name_he" if is_he else "name_en"
+	var k_moves: String = "moves_he" if is_he else "moves_en"
+	var k_sup: String = "super_name_he" if is_he else "super_name_en"
+
+	var hdr := Label.new()
+	hdr.text = str(fighter.data.get(k_name, ""))
+	GameState.apply_font(hdr, 19, true)
+	GameState.apply_body_align(hdr)
+	hdr.add_theme_color_override("font_color", accent_col.lightened(0.22))
+	box.add_child(hdr)
+
+	var ctrl_l := Label.new()
+	ctrl_l.text = ctrl_hint
+	ctrl_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	GameState.apply_font(ctrl_l, 13, false)
+	GameState.apply_body_align(ctrl_l)
+	ctrl_l.add_theme_color_override("font_color", Color("#cbd5e1"))
+	box.add_child(ctrl_l)
+
+	var moves: Array = fighter.data.get(k_moves, [])
+	for i in range(moves.size()):
+		var mv_txt: String = str(moves[i])
+		var meta: Dictionary = GameState.classify_move_card(mv_txt, i, is_he)
+		var t_col: Color = meta["color"]
+		var is_sup_row: bool = bool(meta["is_super"])
+		var row_card := PanelContainer.new()
+		row_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color(t_col.r, t_col.g, t_col.b, 0.45), 9, 8, Color(0.012, 0.04, 0.095, 0.88)))
+		box.add_child(row_card)
+
+		var row_h := HBoxContainer.new()
+		row_h.add_theme_constant_override("separation", 10)
+		GameState.apply_row_dir(row_h)
+		row_card.add_child(row_h)
+
+		var badge_p := PanelContainer.new()
+		badge_p.custom_minimum_size = Vector2(78.0, 26.0)
+		badge_p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		badge_p.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(t_col, 7, 3, Color(t_col.r * 0.22, t_col.g * 0.22, t_col.b * 0.22, 0.95)))
+		row_h.add_child(badge_p)
+
+		var badge_lbl := Label.new()
+		badge_lbl.text = str(meta["label"])
+		badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		GameState.apply_font(badge_lbl, 11, true)
+		badge_lbl.add_theme_color_override("font_color", t_col.lightened(0.35))
+		badge_p.add_child(badge_lbl)
+
+		var mv_lbl := Label.new()
+		mv_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mv_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		mv_lbl.text = mv_txt
+		GameState.apply_font(mv_lbl, 14, false)
+		GameState.apply_body_align(mv_lbl)
+		mv_lbl.add_theme_color_override("font_color", Color("#fef9c3") if is_sup_row else Color("#f0f9ff"))
+		row_h.add_child(mv_lbl)
+
+	var sup_nm: String = str(fighter.data.get(k_sup, ""))
+	if sup_nm != "":
+		var sup_note := Label.new()
+		sup_note.text = "%s: %s" % [GameState.t("dossier_super"), sup_nm]
+		sup_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		GameState.apply_font(sup_note, 13, true)
+		GameState.apply_body_align(sup_note)
+		sup_note.add_theme_color_override("font_color", Color("#ffd166"))
+		box.add_child(sup_note)
+
+
 func _refresh_move_lists() -> void:
 	if p1 == null or p2 == null:
 		return
 	var is_he: bool = (GameState.language == "he")
-	var k_name: String = "name_he" if is_he else "name_en"
-	var k_moves: String = "moves_he" if is_he else "moves_en"
-	var m1: Array = p1.data[k_moves]
-	var m2: Array = p2.data[k_moves]
 	var ctrl1: String
 	var ctrl2: String
 	if GameState.game_mode != GameState.GameMode.VS_PLAYER:
@@ -481,10 +571,66 @@ func _refresh_move_lists() -> void:
 	else:
 		ctrl1 = "שחקן 1: WASD+Space | F=קלה G=חזקה R=מיוחד T=לפיתה Q=דיו חכם (בקר 1: X/Y/B/A + RT)" if is_he else "P1: WASD+Space | F=Light G=Heavy R=Spec T=Grab Q=Smart Ink (Pad 1: X/Y/B/A + RT)"
 		ctrl2 = "שחקן 2: חצים | J/Num1=קלה K/Num2=חזקה U/Num4=מיוחד I/Num5=לפיתה P=דיו חכם (בקר 2)" if is_he else "P2: Arrows | J/Num1=Light K/Num2=Heavy U/Num4=Spec I/Num5=Grab P=Smart Ink (Pad 2)"
-	GameState.apply_body_align(moves_p1_label)
-	GameState.apply_body_align(moves_p2_label)
-	moves_p1_label.text = str(p1.data[k_name]) + "\n" + ctrl1 + "\n\n• " + "\n• ".join(m1)
-	moves_p2_label.text = str(p2.data[k_name]) + "\n" + ctrl2 + "\n\n• " + "\n• ".join(m2)
+
+	if _p1_moves_card != null and _p2_moves_card != null:
+		var is_2p: bool = (GameState.game_mode == GameState.GameMode.VS_PLAYER)
+		_p1_moves_card.size_flags_stretch_ratio = 1.0 if is_2p else 1.65
+		_p2_moves_card.size_flags_stretch_ratio = 1.0
+	_populate_move_cards(_p1_moves_box, p1, ctrl1, Color("#38bdf8"), is_he)
+	_populate_move_cards(_p2_moves_box, p2, ctrl2, Color("#f43f5e"), is_he)
+
+
+func _build_training_tip_card() -> void:
+	if hud_root == null:
+		return
+	var is_he: bool = GameState.is_rtl()
+	_training_tip_card = PanelContainer.new()
+	_training_tip_card.position = Vector2(394.0, 152.0)
+	_training_tip_card.custom_minimum_size = Vector2(442.0, 0.0)
+	_training_tip_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 12, 10, Color(0.015, 0.055, 0.13, 0.86)))
+	hud_root.add_child(_training_tip_card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	_training_tip_card.add_child(vbox)
+
+	var top_r := HBoxContainer.new()
+	top_r.add_theme_constant_override("separation", 8)
+	GameState.apply_row_dir(top_r)
+	vbox.add_child(top_r)
+
+	var t_lbl := Label.new()
+	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_lbl.text = GameState.t("training_tip_title")
+	GameState.apply_font(t_lbl, 14, true)
+	GameState.apply_body_align(t_lbl)
+	t_lbl.add_theme_color_override("font_color", Color("#ffd166"))
+	top_r.add_child(t_lbl)
+
+	var close_b := Button.new()
+	close_b.text = GameState.t("dismiss_tip")
+	close_b.focus_mode = Control.FOCUS_NONE
+	close_b.custom_minimum_size = Vector2(64.0, 24.0)
+	GameState.apply_font(close_b, 12, true)
+	GameState.style_ocean_button(close_b, Color("#334155"), 8, false, Color("#f0f9ff"), 6, 2)
+	close_b.pressed.connect(func():
+		_training_tip_dismissed = true
+		if _training_tip_card != null:
+			_training_tip_card.visible = false
+	)
+	top_r.add_child(close_b)
+
+	for tk in ["training_tip_1", "training_tip_2", "training_tip_3"]:
+		var line := Label.new()
+		line.custom_minimum_size = Vector2(416.0, 0.0)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.text = "• " + GameState.t(tk)
+		GameState.apply_font(line, 12, false)
+		GameState.apply_body_align(line)
+		line.add_theme_color_override("font_color", Color("#e0f2fe"))
+		vbox.add_child(line)
+	if is_he:
+		_training_tip_card.position = Vector2(394.0, 152.0)
 
 
 func _build_pause_overlay() -> void:
@@ -525,17 +671,50 @@ func _build_pause_overlay() -> void:
 	div_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(div_line)
 
+	# Quick Mid-Fight Audio Toggles
+	var audio_row := HBoxContainer.new()
+	audio_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	audio_row.add_theme_constant_override("separation", 12)
+	GameState.apply_row_dir(audio_row)
+	vbox.add_child(audio_row)
+
+	_pause_sfx_btn = _make_action_btn(GameState.t("sound_on" if GameState.sound_enabled else "sound_off"), Color("#0284c7") if GameState.sound_enabled else Color("#475569"), false)
+	_pause_sfx_btn.custom_minimum_size = Vector2(180.0, 34.0)
+	GameState.apply_font(_pause_sfx_btn, 14, true)
+	_pause_sfx_btn.pressed.connect(func():
+		GameState.sound_enabled = not GameState.sound_enabled
+		if GameState.sound_enabled:
+			SfxPlayer.play("ui_move", 0.04, -6.0)
+		GameState.save_progress()
+		_refresh_pause_audio_btns()
+	)
+	audio_row.add_child(_pause_sfx_btn)
+
+	_pause_mus_btn = _make_action_btn(GameState.t("music_on" if GameState.music_enabled else "music_off"), Color("#0284c7") if GameState.music_enabled else Color("#475569"), false)
+	_pause_mus_btn.custom_minimum_size = Vector2(180.0, 34.0)
+	GameState.apply_font(_pause_mus_btn, 14, true)
+	_pause_mus_btn.pressed.connect(func():
+		GameState.music_enabled = not GameState.music_enabled
+		SfxPlayer.refresh_bgm_mute()
+		SfxPlayer.play("ui_move", 0.04, -6.0)
+		GameState.save_progress()
+		_refresh_pause_audio_btns()
+	)
+	audio_row.add_child(_pause_mus_btn)
+	_refresh_pause_audio_btns()
+
 	var hbox := HBoxContainer.new()
 	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hbox.add_theme_constant_override("separation", 20)
+	hbox.add_theme_constant_override("separation", 16)
 	vbox.add_child(hbox)
 
 	var p1_card := PanelContainer.new()
+	_p1_moves_card = p1_card
 	p1_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p1_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p1_card.add_theme_stylebox_override(
 		"panel",
-		GameState.make_ocean_panel_style(Color("#38bdf8"), 14, 16, Color(0.018, 0.06, 0.13, 0.85))
+		GameState.make_ocean_panel_style(Color("#38bdf8"), 14, 14, Color(0.018, 0.06, 0.13, 0.85))
 	)
 	hbox.add_child(p1_card)
 
@@ -545,21 +724,18 @@ func _build_pause_overlay() -> void:
 	sc1.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	p1_card.add_child(sc1)
 
-	moves_p1_label = Label.new()
-	moves_p1_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	moves_p1_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	moves_p1_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	GameState.apply_font(moves_p1_label, 16, false)
-	GameState.apply_body_align(moves_p1_label)
-	moves_p1_label.add_theme_color_override("font_color", Color("#e0f2fe"))
-	sc1.add_child(moves_p1_label)
+	_p1_moves_box = VBoxContainer.new()
+	_p1_moves_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_p1_moves_box.add_theme_constant_override("separation", 6)
+	sc1.add_child(_p1_moves_box)
 
 	var p2_card := PanelContainer.new()
+	_p2_moves_card = p2_card
 	p2_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p2_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p2_card.add_theme_stylebox_override(
 		"panel",
-		GameState.make_ocean_panel_style(Color("#f43f5e"), 14, 16, Color(0.06, 0.025, 0.08, 0.80))
+		GameState.make_ocean_panel_style(Color("#f43f5e"), 14, 14, Color(0.06, 0.025, 0.08, 0.80))
 	)
 	hbox.add_child(p2_card)
 
@@ -569,14 +745,10 @@ func _build_pause_overlay() -> void:
 	sc2.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	p2_card.add_child(sc2)
 
-	moves_p2_label = Label.new()
-	moves_p2_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	moves_p2_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	moves_p2_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	GameState.apply_font(moves_p2_label, 16, false)
-	GameState.apply_body_align(moves_p2_label)
-	moves_p2_label.add_theme_color_override("font_color", Color("#ffe4e6"))
-	sc2.add_child(moves_p2_label)
+	_p2_moves_box = VBoxContainer.new()
+	_p2_moves_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_p2_moves_box.add_theme_constant_override("separation", 6)
+	sc2.add_child(_p2_moves_box)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -782,7 +954,7 @@ func _build_confirm_overlay() -> void:
 
 func _set_bg_modal_focus(enabled: bool) -> void:
 	var fm: Control.FocusMode = Control.FOCUS_ALL if enabled else Control.FOCUS_NONE
-	for b in [pause_resume_btn, pause_rematch_btn, pause_chars_btn, pause_menu_btn, match_next_btn, match_rematch_btn, match_chars_btn, match_menu_btn]:
+	for b in [pause_resume_btn, pause_rematch_btn, pause_chars_btn, pause_menu_btn, _pause_sfx_btn, _pause_mus_btn, match_next_btn, match_rematch_btn, match_chars_btn, match_menu_btn]:
 		if b != null:
 			b.focus_mode = fm
 

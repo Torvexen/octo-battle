@@ -226,6 +226,8 @@ var intro_start_x: float = 0.0
 var intro_target_x: float = 0.0
 var intro_bubble_cd: float = 0.0
 var intro_landed: bool = false
+var preview_mode: bool = false
+var _preview_pose_timer: float = 0.0
 var elem_react_kind: String = ""
 var elem_react_timer: float = 0.0
 var elem_react_dur: float = 0.36
@@ -1101,6 +1103,101 @@ func finish_round_intro() -> void:
 	velocity = Vector2.ZERO
 	grounded = true
 	state = State.IDLE
+
+
+## Initializes this Fighter node as a lightweight live animated UI showcase preview (no combat HUD badge or physics).
+func setup_preview(fighter_id: int, start_facing: int, palette_idx: int = 0, boss_mode: bool = false) -> void:
+	var keep_pos: Vector2 = position
+	setup(0, fighter_id, false, 0.0, start_facing, palette_idx, boss_mode)
+	preview_mode = true
+	_preview_pose_timer = 0.0
+	position = keep_pos
+	velocity = Vector2.ZERO
+	grounded = true
+	state = State.IDLE
+	current_move = {}
+	step_preview(0.016)
+
+
+## Updates palette colors live on an active UI preview Fighter without recreating the node.
+func set_preview_palette(fighter_id: int, palette_idx: int, boss_mode: bool = false) -> void:
+	fighter_palette = palette_idx
+	if not boss_mode:
+		data["colors"] = FighterRoster.get_palette_colors(fighter_id, palette_idx)
+	_get_renderer().configure_mantle_sprite(self)
+	squash = Vector2(1.12, 0.90)
+	_update_body_shader_uniforms()
+	_queue_all_redraws()
+
+
+## Triggers a short non-combat showcase pose ("taunt" or "strike") on an active UI preview Fighter.
+func trigger_preview_pose(kind: String = "taunt", dur: float = 0.56) -> void:
+	var pose_dur: float = maxf(0.15, dur)
+	_preview_pose_timer = pose_dur
+	state_timer = pose_dur
+	if kind == "strike":
+		state = State.ATTACK_ACTIVE
+		current_move = {"tag": "heavy_punch", "damage": 65, "arms_used": 3, "active": pose_dur}
+		squash = Vector2(1.18, 0.86)
+	else:
+		state = State.TAUNT
+		current_move = {}
+		squash = Vector2(1.14, 0.88)
+
+
+## Advances procedural breathing, blinking, arm sway, and optional showcase pose for UI previews.
+func step_preview(dt: float) -> void:
+	if data.is_empty():
+		return
+	anim_time += dt
+	flash_timer = maxf(0.0, flash_timer - dt)
+	squash = squash.lerp(Vector2.ONE, minf(1.0, dt * 11.0))
+	blink_timer -= dt
+	if blink_timer <= 0.0:
+		blink_duration = 0.12
+		blink_timer = randf_range(2.6, 5.2)
+	if blink_duration > 0.0:
+		blink_duration = maxf(0.0, blink_duration - dt)
+	if _preview_pose_timer > 0.0:
+		_preview_pose_timer = maxf(0.0, _preview_pose_timer - dt)
+		state_timer = _preview_pose_timer
+		if _preview_pose_timer <= 0.0:
+			state = State.IDLE
+			current_move = {}
+	_update_cached_posture(dt)
+	var atk_info: Dictionary = _get_arm_attack_info()
+	arm_system.update_arms(
+		dt,
+		facing,
+		Vector2(_vis_head_off.x, _cached_bob_y + _vis_head_off.y),
+		Vector2.ZERO,
+		true,
+		0.0,
+		false,
+		false,
+		false,
+		false,
+		atk_info,
+		Vector2.ZERO,
+		0,
+		float(data["arm_reach"]),
+		float(data["body_scale"]),
+		float(data.get("hover_height", 0.0)) > 0.0,
+		state == State.TAUNT,
+		str(data["style"]),
+		position,
+		_vis_head_tilt,
+		squash,
+		false,
+		facing,
+		0,
+		false,
+		0,
+		FighterRenderer.get_collar_half_width(data),
+		FighterRenderer.get_neck_height(data)
+	)
+	_update_body_shader_uniforms()
+	_queue_all_redraws()
 
 
 ## Flashes an elemental status tint reaction on hit (electric, fire, ink, void, etc.).
