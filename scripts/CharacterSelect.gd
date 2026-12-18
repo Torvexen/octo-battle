@@ -1,7 +1,7 @@
 class_name CharacterSelect
 extends Control
 ## Interactive arcade character and stage selection screen supporting Mouse, Touch, Keyboard, and Gamepads,
-## including fighter color palettes, locked Champion Gold previews, and expandable fighter dossiers.
+## featuring live animated UV-skinned Fighter previews with real-time palette swaps, Random Pick, and a tabbed Dossier.
 
 signal back_to_menu
 signal start_battle
@@ -33,16 +33,32 @@ var p1_pal_btn: Button
 var p2_pal_btn: Button
 var p1_info_btn: Button
 var p2_info_btn: Button
+var btn_random: Button
 var btn_back: Button
 var btn_go: Button
 var stage_rects: Array[Rect2] = []
 
+var _preview_layer: Node2D = null
+var _p1_preview: Fighter = null
+var _p2_preview: Fighter = null
+var _last_p1_id: int = -1
+var _last_p2_id: int = -1
+var _last_p1_pal: int = -1
+var _last_p2_pal: int = -1
+
 var info_open: bool = false
 var info_fighter_id: int = 0
 var info_pal_idx: int = 0
+var _dossier_tab: int = 0 # 0 = Profile & Stats, 1 = Moves & Super
 var dossier_overlay: Control
 var _dossier_inner: Control
 var dossier_canvas: Control
+var _dossier_preview_layer: Node2D = null
+var _dossier_preview: Fighter = null
+var _dossier_pal_btn: Button
+var _dossier_pose_btn: Button
+var _dossier_tab_profile: Button
+var _dossier_tab_moves: Button
 var dossier_prev_btn: Button
 var dossier_next_btn: Button
 var dossier_close_btn: Button
@@ -106,10 +122,33 @@ func _sync_viewport_layout() -> void:
 
 ## Constructs top action pills, palette selectors, fighter info triggers, and Start/Back buttons.
 func _build_ui() -> void:
+	_p1_preview = null
+	_p2_preview = null
+	_dossier_preview = null
+	_preview_layer = null
+	_dossier_preview_layer = null
+	_last_p1_id = -1
+	_last_p2_id = -1
+	_last_p1_pal = -1
+	_last_p2_pal = -1
 	for c in get_children():
 		c.queue_free()
 	card_rects.clear()
 	stage_rects.clear()
+
+	# Live Animated Showcase Layer rendered over the backdrop panels
+	_preview_layer = Node2D.new()
+	add_child(_preview_layer)
+
+	_p1_preview = Fighter.new()
+	_p1_preview.position = Vector2(177.0, 256.0)
+	_p1_preview.scale = Vector2(0.78, 0.78)
+	_preview_layer.add_child(_p1_preview)
+
+	_p2_preview = Fighter.new()
+	_p2_preview.position = Vector2(1103.0, 256.0)
+	_p2_preview.scale = Vector2(0.78, 0.78)
+	_preview_layer.add_child(_p2_preview)
 
 	# 8 interactive fighter cards in a clean 2x4 center grid flanked by P1 & P2 showcase panels
 	var start_x: float = 350.0
@@ -124,20 +163,10 @@ func _build_ui() -> void:
 		var r := Rect2(start_x + float(col) * (card_w + gap_x), start_y + float(row) * (card_h + gap_y), card_w, card_h)
 		card_rects.append(r)
 
-	# Slot switcher & palette toggle buttons
-	p1_btn = _make_pill_btn("", Color("#0284c7"), false, 15)
-	p1_btn.position = Vector2(24.0, 480.0)
-	p1_btn.size = Vector2(292.0, 46.0)
-	p1_btn.pressed.connect(func():
-		picking_slot = 0
-		SfxPlayer.play("ui_move", 0.04, -7.0)
-		_refresh_labels()
-	)
-	add_child(p1_btn)
-
-	p1_pal_btn = _make_pill_btn("", Color("#334155"), false, 15)
-	p1_pal_btn.position = Vector2(324.0, 480.0)
-	p1_pal_btn.size = Vector2(142.0, 46.0)
+	# Integrated Showcase Card Palette & Info buttons
+	p1_pal_btn = _make_pill_btn("", Color("#334155"), false, 13)
+	p1_pal_btn.position = Vector2(36.0, 416.0)
+	p1_pal_btn.size = Vector2(138.0, 38.0)
 	p1_pal_btn.pressed.connect(func():
 		p1_pal = _next_palette(p1_pal)
 		SfxPlayer.play("ui_move", 0.05, -7.0)
@@ -145,41 +174,58 @@ func _build_ui() -> void:
 	)
 	add_child(p1_pal_btn)
 
-	p1_info_btn = _make_pill_btn(GameState.t("p1_info_btn"), Color("#0369a1"), false, 15)
-	p1_info_btn.position = Vector2(474.0, 480.0)
-	p1_info_btn.size = Vector2(158.0, 46.0)
+	p1_info_btn = _make_pill_btn(GameState.t("p1_info_btn"), Color("#0369a1"), false, 13)
+	p1_info_btn.position = Vector2(182.0, 416.0)
+	p1_info_btn.size = Vector2(136.0, 38.0)
 	p1_info_btn.pressed.connect(func():
 		_open_dossier(p1_id, p1_pal)
 	)
 	add_child(p1_info_btn)
 
-	p2_info_btn = _make_pill_btn(GameState.t("p2_info_btn"), Color("#be123c"), false, 15)
-	p2_info_btn.position = Vector2(648.0, 480.0)
-	p2_info_btn.size = Vector2(158.0, 46.0)
-	p2_info_btn.pressed.connect(func():
-		_open_dossier(p2_id, p2_pal)
-	)
-	add_child(p2_info_btn)
-
-	p2_btn = _make_pill_btn("", Color("#e11d48"), false, 15)
-	p2_btn.position = Vector2(814.0, 480.0)
-	p2_btn.size = Vector2(292.0, 46.0)
-	p2_btn.pressed.connect(func():
-		picking_slot = 1
-		SfxPlayer.play("ui_move", 0.04, -7.0)
-		_refresh_labels()
-	)
-	add_child(p2_btn)
-
-	p2_pal_btn = _make_pill_btn("", Color("#334155"), false, 15)
-	p2_pal_btn.position = Vector2(1114.0, 480.0)
-	p2_pal_btn.size = Vector2(142.0, 46.0)
+	p2_pal_btn = _make_pill_btn("", Color("#334155"), false, 13)
+	p2_pal_btn.position = Vector2(962.0, 416.0)
+	p2_pal_btn.size = Vector2(138.0, 38.0)
 	p2_pal_btn.pressed.connect(func():
 		p2_pal = _next_palette(p2_pal)
 		SfxPlayer.play("ui_move", 0.05, -7.0)
 		_refresh_labels()
 	)
 	add_child(p2_pal_btn)
+
+	p2_info_btn = _make_pill_btn(GameState.t("p2_info_btn"), Color("#be123c"), false, 13)
+	p2_info_btn.position = Vector2(1108.0, 416.0)
+	p2_info_btn.size = Vector2(136.0, 38.0)
+	p2_info_btn.pressed.connect(func():
+		_open_dossier(p2_id, p2_pal)
+	)
+	add_child(p2_info_btn)
+
+	# Clean Center Row: P1 Slot + Random Pick + P2 Slot
+	p1_btn = _make_pill_btn("", Color("#0284c7"), false, 16)
+	p1_btn.position = Vector2(170.0, 478.0)
+	p1_btn.size = Vector2(360.0, 44.0)
+	p1_btn.pressed.connect(func():
+		picking_slot = 0
+		SfxPlayer.play("ui_move", 0.04, -7.0)
+		_refresh_labels()
+	)
+	add_child(p1_btn)
+
+	btn_random = _make_pill_btn(GameState.t("random_btn"), Color("#7c3aed"), false, 15)
+	btn_random.position = Vector2(550.0, 478.0)
+	btn_random.size = Vector2(180.0, 44.0)
+	btn_random.pressed.connect(_pick_random_for_active_slot)
+	add_child(btn_random)
+
+	p2_btn = _make_pill_btn("", Color("#e11d48"), false, 16)
+	p2_btn.position = Vector2(750.0, 478.0)
+	p2_btn.size = Vector2(360.0, 44.0)
+	p2_btn.pressed.connect(func():
+		picking_slot = 1
+		SfxPlayer.play("ui_move", 0.04, -7.0)
+		_refresh_labels()
+	)
+	add_child(p2_btn)
 
 	# Visual Arena Thumbnail Cards (4 painted stages, ordered LTR or RTL cleanly)
 	if GameState.game_mode != GameState.GameMode.ARCADE:
@@ -190,11 +236,14 @@ func _build_ui() -> void:
 		var st_start_x: float = (1280.0 - (4.0 * st_w + 3.0 * st_gap)) * 0.5
 		for s_idx in range(4):
 			var slot_i: int = (3 - s_idx) if is_he else s_idx
-			stage_rects.append(Rect2(st_start_x + float(slot_i) * (st_w + st_gap), 536.0, st_w, st_h))
+			stage_rects.append(Rect2(st_start_x + float(slot_i) * (st_w + st_gap), 534.0, st_w, st_h))
 
-	# Bottom Back + Start Fight buttons (mirrored Back side for RTL)
+	# Bottom Back + Start Fight buttons (raised cleanly in Arcade where no stage row is shown)
+	var is_arc_mode: bool = (GameState.game_mode == GameState.GameMode.ARCADE)
+	var go_y: float = 562.0 if is_arc_mode else 616.0
+	var back_y: float = 570.0 if is_arc_mode else 624.0
 	btn_back = _make_pill_btn(GameState.t("back"), Color("#475569"), false, 18)
-	btn_back.position = Vector2(1044.0 if GameState.is_rtl() else 56.0, 626.0)
+	btn_back.position = Vector2(1044.0 if GameState.is_rtl() else 56.0, back_y)
 	btn_back.size = Vector2(180.0, 54.0)
 	btn_back.pressed.connect(func():
 		SfxPlayer.play("ui_move", 0.04, -6.0)
@@ -203,7 +252,7 @@ func _build_ui() -> void:
 	add_child(btn_back)
 
 	btn_go = _make_pill_btn(GameState.t("start_fight"), Color("#059669"), true, 26)
-	btn_go.position = Vector2(440.0, 616.0)
+	btn_go.position = Vector2(440.0, go_y)
 	btn_go.size = Vector2(400.0, 66.0)
 	btn_go.pressed.connect(_confirm_start)
 	add_child(btn_go)
@@ -226,20 +275,67 @@ func _next_palette(cur: int) -> int:
 	return (cur + 1) % max_p
 
 
-func _refresh_labels() -> void:
+func _pick_random_for_active_slot() -> void:
+	var r_cnt: int = maxi(roster.size(), 1)
+	if r_cnt <= 1:
+		return
+	var target_is_p2: bool = (picking_slot == 1 and GameState.game_mode != GameState.GameMode.ARCADE)
+	var cur_val: int = p2_id if target_is_p2 else p1_id
+	var next_id: int = (cur_val + 1 + randi() % maxi(r_cnt - 1, 1)) % r_cnt
+	if target_is_p2:
+		p2_id = next_id
+	else:
+		p1_id = next_id
+	SfxPlayer.play("ui_confirm", 0.05, -6.0)
+	_refresh_labels(true)
+
+
+func _sync_live_previews(pose_on_change: bool = false) -> void:
+	var is_arc: bool = (GameState.game_mode == GameState.GameMode.ARCADE)
+	if _p1_preview != null:
+		if _last_p1_id != p1_id:
+			_last_p1_id = p1_id
+			_last_p1_pal = p1_pal
+			_p1_preview.setup_preview(p1_id, 1, p1_pal, false)
+			if pose_on_change:
+				_p1_preview.trigger_preview_pose("strike", 0.48)
+		elif _last_p1_pal != p1_pal:
+			_last_p1_pal = p1_pal
+			_p1_preview.set_preview_palette(p1_id, p1_pal, false)
+			_p1_preview.trigger_preview_pose("taunt", 0.36)
+	if _p2_preview != null:
+		_p2_preview.visible = not is_arc
+		if not is_arc:
+			if _last_p2_id != p2_id:
+				_last_p2_id = p2_id
+				_last_p2_pal = p2_pal
+				_p2_preview.setup_preview(p2_id, -1, p2_pal, false)
+				if pose_on_change:
+					_p2_preview.trigger_preview_pose("strike", 0.48)
+			elif _last_p2_pal != p2_pal:
+				_last_p2_pal = p2_pal
+				_p2_preview.set_preview_palette(p2_id, p2_pal, false)
+				_p2_preview.trigger_preview_pose("taunt", 0.36)
+
+
+func _refresh_labels(pose_on_change: bool = false) -> void:
 	var is_he: bool = (GameState.language == "he")
 	var is_arc: bool = (GameState.game_mode == GameState.GameMode.ARCADE)
 	p2_btn.visible = not is_arc
 	p2_pal_btn.visible = not is_arc
 	p2_info_btn.visible = not is_arc
 	if is_arc:
-		p1_btn.position = Vector2(336.0, 480.0)
-		p1_pal_btn.position = Vector2(636.0, 480.0)
-		p1_info_btn.position = Vector2(786.0, 480.0)
+		p1_btn.position = Vector2(350.0, 478.0)
+		p1_btn.size = Vector2(380.0, 44.0)
+		if btn_random != null:
+			btn_random.position = Vector2(748.0, 478.0)
+			btn_random.size = Vector2(182.0, 44.0)
 	else:
-		p1_btn.position = Vector2(24.0, 480.0)
-		p1_pal_btn.position = Vector2(324.0, 480.0)
-		p1_info_btn.position = Vector2(474.0, 480.0)
+		p1_btn.position = Vector2(170.0, 478.0)
+		p1_btn.size = Vector2(360.0, 44.0)
+		if btn_random != null:
+			btn_random.position = Vector2(550.0, 478.0)
+			btn_random.size = Vector2(180.0, 44.0)
 	var k_name: String = "name_he" if is_he else "name_en"
 	var arrow: String = "◄ " if is_he else "► "
 	var p1_pre: String = arrow if picking_slot == 0 else ""
@@ -252,15 +348,15 @@ func _refresh_labels() -> void:
 	p1_btn.text = p1_pre + GameState.t("p1_label") + ": " + str(roster[p1_id][k_name])
 	p2_btn.text = p2_pre + p2_tag + ": " + str(roster[p2_id][k_name])
 
-	p1_pal_btn.text = GameState.t("color_btn") + ": " + GameState.t("pal_%d" % p1_pal)
-	p2_pal_btn.text = GameState.t("color_btn") + ": " + GameState.t("pal_%d" % p2_pal)
+	p1_pal_btn.text = GameState.t("pal_%d" % p1_pal)
+	p2_pal_btn.text = GameState.t("pal_%d" % p2_pal)
 	var c1: Dictionary = FighterRoster.get_palette_colors(p1_id, p1_pal)
 	var c2: Dictionary = FighterRoster.get_palette_colors(p2_id, p2_pal)
 	GameState.style_ocean_button(p1_btn, Color("#0ea5e9"), 12, picking_slot == 0, Color("#f0f9ff"), 10, 6)
 	GameState.style_ocean_button(p2_btn, Color("#f43f5e"), 12, picking_slot == 1, Color("#fff1f2"), 10, 6)
 	p1_pal_btn.add_theme_color_override("font_color", c1["accent"])
 	p2_pal_btn.add_theme_color_override("font_color", c2["accent"])
-
+	_sync_live_previews(pose_on_change)
 	queue_redraw()
 
 
@@ -299,9 +395,9 @@ func _gui_input(event: InputEvent) -> void:
 			if card_rects[i].has_point(mp):
 				_hovered_card = i
 				break
-		if Rect2(24.0, 82.0, 306.0, 382.0).has_point(mp):
+		if Rect2(24.0, 82.0, 306.0, 330.0).has_point(mp):
 			_hovered_showcase = 0
-		elif GameState.game_mode != GameState.GameMode.ARCADE and Rect2(950.0, 82.0, 306.0, 382.0).has_point(mp):
+		elif GameState.game_mode != GameState.GameMode.ARCADE and Rect2(950.0, 82.0, 306.0, 330.0).has_point(mp):
 			_hovered_showcase = 1
 		else:
 			_hovered_showcase = -1
@@ -321,10 +417,10 @@ func _gui_input(event: InputEvent) -> void:
 					SfxPlayer.play("ui_move", 0.04, -7.0)
 					_refresh_labels()
 					return
-		if Rect2(24.0, 82.0, 306.0, 382.0).has_point(mp):
+		if Rect2(24.0, 82.0, 306.0, 330.0).has_point(mp):
 			_open_dossier(p1_id, p1_pal)
 			return
-		if GameState.game_mode != GameState.GameMode.ARCADE and Rect2(950.0, 82.0, 306.0, 382.0).has_point(mp):
+		if GameState.game_mode != GameState.GameMode.ARCADE and Rect2(950.0, 82.0, 306.0, 330.0).has_point(mp):
 			_open_dossier(p2_id, p2_pal)
 			return
 		for i in range(card_rects.size()):
@@ -339,7 +435,7 @@ func _gui_input(event: InputEvent) -> void:
 					p2_id = i
 					picking_slot = 0
 				SfxPlayer.play("ui_confirm", 0.05, -6.0)
-				_refresh_labels()
+				_refresh_labels(true)
 				return
 
 
@@ -355,25 +451,38 @@ func _process(dt: float) -> void:
 
 	var r_cnt: int = maxi(roster.size(), 1)
 	if info_open:
-		if Input.is_action_just_pressed("ui_cancel") or Input.is_action_just_pressed("ui_accept") or Input.is_action_just_pressed("p1_heavy"):
+		if _dossier_preview != null:
+			_dossier_preview.step_preview(dt)
+		if Input.is_action_just_pressed("ui_cancel") or Input.is_action_just_pressed("p1_heavy"):
 			_close_dossier()
 			return
-		if input_cooldown <= 0.0 and (Input.is_action_just_pressed("ui_left") or Input.is_action_just_pressed("menu_lb")):
+		if Input.is_action_just_pressed("ui_up") or Input.is_action_just_pressed("ui_down"):
+			_set_dossier_tab(1 - _dossier_tab)
+			SfxPlayer.play("ui_move", 0.04, -7.0)
+		elif input_cooldown <= 0.0 and (Input.is_action_just_pressed("ui_left") or Input.is_action_just_pressed("menu_lb")):
 			info_fighter_id = (info_fighter_id + r_cnt - 1) % r_cnt
 			info_pal_idx = 0
 			input_cooldown = 0.14
 			SfxPlayer.play("ui_move", 0.05, -7.0)
+			_sync_dossier_fighter()
 		elif input_cooldown <= 0.0 and (Input.is_action_just_pressed("ui_right") or Input.is_action_just_pressed("menu_rb")):
 			info_fighter_id = (info_fighter_id + 1) % r_cnt
 			info_pal_idx = 0
 			input_cooldown = 0.14
 			SfxPlayer.play("ui_move", 0.05, -7.0)
+			_sync_dossier_fighter()
 		elif Input.is_action_just_pressed("p1_light"):
 			info_pal_idx = _next_palette(info_pal_idx)
 			SfxPlayer.play("ui_move", 0.05, -7.0)
+			_sync_dossier_palette()
 		if dossier_canvas != null:
 			dossier_canvas.queue_redraw()
 		return
+
+	if _p1_preview != null:
+		_p1_preview.step_preview(dt)
+	if _p2_preview != null and _p2_preview.visible:
+		_p2_preview.step_preview(dt)
 
 	# Open Character Info Dossier via Xbox Y (p1_heavy) or Keyboard I (solo_grapple)!
 	if Input.is_action_just_pressed("p1_heavy") or Input.is_action_just_pressed("solo_grapple"):
@@ -600,8 +709,7 @@ func _draw() -> void:
 			var acc_c: Color = cols["accent"]
 			GameState.draw_ocean_card(self, p_rect, Color(0, 0, 0, 0), Color(acc_c.r, acc_c.g, acc_c.b, 0.85), 8, 2, 0)
 		else:
-			var preview_center := Vector2(r.position.x + r.size.x * 0.5, r.position.y + 64.0 + sin(anim_t * 3.0 + float(i)) * 3.0)
-			_draw_mini_octopus(preview_center, cols, str(fdata["style"]), i)
+			GameState.draw_ocean_card(self, p_rect, cols["body"], cols["accent"], 8, 2, 0)
 
 		if is_p1:
 			var b1 := Rect2(r.position.x + 6.0, r.position.y + 6.0, 40.0, 20.0)
@@ -674,28 +782,32 @@ func _draw() -> void:
 		GameState.draw_ui_text(self, f_reg, Vector2(0.0, 708.0), nav_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 13, Color(0.85, 0.95, 1.0, 0.88))
 
 
-## Draws a fighter preview showcase panel with portrait, passive badge, palette indicator, and move hint.
-func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, f_bold: Font, f_reg: Font, is_he: bool, is_hovered: bool = false) -> void:
+## Draws a fighter preview showcase panel with live pedestal aura, stat bars, and slot accent frame.
+func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, f_bold: Font, _f_reg: Font, is_he: bool, is_hovered: bool = false) -> void:
 	var fdata: Dictionary = roster[clampi(fighter_id, 0, roster.size() - 1)]
 	var cols: Dictionary = FighterRoster.get_palette_colors(fighter_id, pal_idx)
 	var acc_c: Color = cols["accent"]
+	var body_c: Color = cols["body"]
 	var rim_col: Color = Color("#38bdf8") if is_p1 else Color("#f43f5e")
 	if is_hovered:
 		rim_col = rim_col.lightened(0.28)
 	GameState.draw_ocean_card(self, r, Color(0.025, 0.085, 0.18, 0.90), rim_col, 18, 3 if is_hovered else 2, 14)
 
-	var p_sz: float = 162.0
-	var p_rect := Rect2(r.position.x + (r.size.x - p_sz) * 0.5, r.position.y + 12.0, p_sz, p_sz)
-	draw_circle(p_rect.get_center(), 90.0, Color(acc_c.r, acc_c.g, acc_c.b, 0.10))
-	var p_tex: Texture2D = portraits[fighter_id] if fighter_id < portraits.size() else null
-	if p_tex != null:
-		draw_texture_rect(p_tex, p_rect, false)
-	GameState.draw_ocean_card(self, p_rect, Color(0, 0, 0, 0), acc_c, 10, 3, 0)
+	# Underwater Live Fighter Pedestal Bay
+	var bay := Rect2(r.position.x + 12.0, r.position.y + 10.0, r.size.x - 24.0, 174.0)
+	GameState.draw_ocean_card(self, bay, Color(0.012, 0.04, 0.105, 0.78), Color(acc_c.r, acc_c.g, acc_c.b, 0.52), 14, 1, 0)
+	var ped_c := Vector2(bay.get_center().x, bay.position.y + 92.0)
+	var halo_p: float = 0.85 + 0.15 * sin(anim_t * 2.5 + (0.0 if is_p1 else 1.8))
+	draw_circle(ped_c, 74.0, Color(acc_c.r, acc_c.g, acc_c.b, 0.14 * halo_p))
+	draw_circle(ped_c, 48.0, Color(body_c.r, body_c.g, body_c.b, 0.18 * halo_p))
+	draw_set_transform(Vector2(bay.get_center().x, bay.end.y - 16.0), 0.0, Vector2(1.0, 0.25))
+	draw_circle(Vector2.ZERO, 66.0, Color(0.01, 0.02, 0.06, 0.65))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	var nm: String = str(fdata["name_he"] if is_he else fdata["name_en"])
 	var rl: String = str(fdata["role_he"] if is_he else fdata["role_en"])
-	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.position.y + 198.0), nm, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 20, Color.WHITE)
-	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.position.y + 220.0), rl, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 14, acc_c)
+	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.position.y + 206.0), nm, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 19, Color.WHITE)
+	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.position.y + 226.0), rl, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 13, acc_c)
 
 	var stats: Dictionary = fdata["stat_bars"]
 	var stat_list: Array = [
@@ -705,7 +817,7 @@ func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, 
 		[GameState.t("stat_rch"), int(stats["rch"]), Color("#c084fc"), "reach"],
 	]
 	for s_i in range(stat_list.size()):
-		var sy: float = r.position.y + 244.0 + float(s_i) * 26.0
+		var sy: float = r.position.y + 236.0 + float(s_i) * 23.0
 		var s_name: String = str(stat_list[s_i][0])
 		var s_val: int = int(stat_list[s_i][1])
 		var s_col: Color = stat_list[s_i][2]
@@ -713,22 +825,19 @@ func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, 
 		var bw: float = r.size.x - 122.0
 		var fill_w: float = bw * (float(s_val) / 10.0)
 		if is_he:
-			GameState.draw_vector_icon(self, s_icon, Vector2(r.end.x - 22.0, sy + 7.0), 7.5, s_col, not OS.has_feature("web"))
-			GameState.draw_ui_text(self, f_bold, Vector2(r.end.x - 96.0, sy + 12.0), s_name, HORIZONTAL_ALIGNMENT_RIGHT, 60.0, 14, Color("#cbd5e1"))
+			GameState.draw_vector_icon(self, s_icon, Vector2(r.end.x - 22.0, sy + 7.0), 7.0, s_col, not OS.has_feature("web"))
+			GameState.draw_ui_text(self, f_bold, Vector2(r.end.x - 96.0, sy + 12.0), s_name, HORIZONTAL_ALIGNMENT_RIGHT, 60.0, 13, Color("#cbd5e1"))
 			var bx: float = r.position.x + 16.0
-			GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, bw, 11.0), Color("#0f172a"), Color(1, 1, 1, 0.14), 5, 1, 0)
+			GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, bw, 10.0), Color("#0f172a"), Color(1, 1, 1, 0.14), 5, 1, 0)
 			if fill_w > 2.0:
-				GameState.draw_ocean_card(self, Rect2(bx + bw - fill_w, sy + 2.0, fill_w, 11.0), s_col, s_col.lightened(0.25), 5, 1, 0)
+				GameState.draw_ocean_card(self, Rect2(bx + bw - fill_w, sy + 2.0, fill_w, 10.0), s_col, s_col.lightened(0.25), 5, 1, 0)
 		else:
-			GameState.draw_vector_icon(self, s_icon, Vector2(r.position.x + 22.0, sy + 7.0), 7.5, s_col, not OS.has_feature("web"))
-			GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 36.0, sy + 12.0), s_name, HORIZONTAL_ALIGNMENT_LEFT, 62.0, 14, Color("#cbd5e1"))
+			GameState.draw_vector_icon(self, s_icon, Vector2(r.position.x + 22.0, sy + 7.0), 7.0, s_col, not OS.has_feature("web"))
+			GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 36.0, sy + 12.0), s_name, HORIZONTAL_ALIGNMENT_LEFT, 62.0, 13, Color("#cbd5e1"))
 			var bx: float = r.position.x + 102.0
-			GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, bw, 11.0), Color("#0f172a"), Color(1, 1, 1, 0.14), 5, 1, 0)
+			GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, bw, 10.0), Color("#0f172a"), Color(1, 1, 1, 0.14), 5, 1, 0)
 			if fill_w > 2.0:
-				GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, fill_w, 11.0), s_col, s_col.lightened(0.25), 5, 1, 0)
-
-	var hint_col: Color = Color("#ffd166") if is_hovered else Color(0.68, 0.88, 1.0, 0.82)
-	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 10.0, r.end.y - 12.0), GameState.t("click_info_hint"), HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20.0, 13, hint_col)
+				GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, fill_w, 10.0), s_col, s_col.lightened(0.25), 5, 1, 0)
 
 
 func _draw_arcade_ladder_panel(r: Rect2, f_bold: Font, _f_reg: Font, is_he: bool) -> void:
@@ -753,44 +862,6 @@ func _draw_arcade_ladder_panel(r: Rect2, f_bold: Font, _f_reg: Font, is_he: bool
 		GameState.t("trophies"), GameState.arcade_wins
 	]
 	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 12.0, r.position.y + 344.0), clr_txt, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 24.0, 15, Color("#4ade80"))
-
-
-func _draw_mini_octopus(center: Vector2, cols: Dictionary, style: String, seed_idx: int) -> void:
-	# 8 animated waving arms under the mini head!
-	for a_i in range(8):
-		var spread: float = (float(a_i) - 3.5) * 12.0
-		var sway: float = sin(anim_t * 4.2 + float(a_i) * 0.9 + float(seed_idx)) * 7.0
-		var p0 := center + Vector2(spread * 0.45, 16.0)
-		var p1 := center + Vector2(spread * 1.1 + sway * 0.5, 42.0)
-		var p2 := center + Vector2(spread * 1.45 + sway, 58.0 + absf(spread) * 0.15)
-		draw_line(p0, p1, cols["shadow"], 9.5, true)
-		draw_line(p1, p2, cols["shadow"], 6.5, true)
-		draw_line(p0, p1, cols["body"], 7.0, true)
-		draw_line(p1, p2, cols["body"], 4.5, true)
-		draw_circle(p1.lerp(p2, 0.5), 2.2, cols["sucker"])
-
-	if style == "dumbo":
-		for side in [-1.0, 1.0]:
-			var flap: float = sin(anim_t * 6.0) * 8.0
-			draw_line(center + Vector2(side * 22.0, -8.0), center + Vector2(side * 42.0, -14.0 + flap), cols["body"], 13.0, true)
-			draw_circle(center + Vector2(side * 42.0, -14.0 + flap), 6.5, cols["accent"])
-
-	draw_circle(center + Vector2(0.0, -4.0), 31.0, cols["shadow"])
-	draw_circle(center + Vector2(0.0, -4.0), 27.5, cols["body"])
-	draw_circle(center + Vector2(-8.0, -14.0), 9.0, Color(cols["highlight"].r, cols["highlight"].g, cols["highlight"].b, 0.55))
-
-	if style == "blue_ringed":
-		for rp in [Vector2(-11, -14), Vector2(12, -12), Vector2(0, -21)]:
-			draw_arc(center + rp, 4.5, 0.0, TAU, 10, cols["accent"], 2.0, true)
-	elif style == "mimic":
-		for sy in [-16.0, -6.0, 4.0]:
-			draw_line(center + Vector2(-18.0, sy), center + Vector2(18.0, sy - 3.0), cols["shadow"], 3.5, true)
-
-	# Eyes
-	for ex in [-9.0, 9.0]:
-		draw_circle(center + Vector2(ex, 2.0), 7.5, Color.WHITE)
-		draw_circle(center + Vector2(ex + 1.5, 2.5), 3.6, cols["eye_pupil"])
-		draw_circle(center + Vector2(ex + 0.5, 1.0), 1.4, Color.WHITE)
 
 
 func _build_dossier_overlay() -> void:
@@ -818,6 +889,52 @@ func _build_dossier_overlay() -> void:
 	dossier_canvas.set_meta("sel", self)
 	_dossier_inner.add_child(dossier_canvas)
 
+	_dossier_preview_layer = Node2D.new()
+	_dossier_inner.add_child(_dossier_preview_layer)
+
+	_dossier_preview = Fighter.new()
+	_dossier_preview.position = Vector2(304.0, 344.0)
+	_dossier_preview.scale = Vector2(1.06, 1.06)
+	_dossier_preview_layer.add_child(_dossier_preview)
+
+	_dossier_pal_btn = _make_pill_btn(GameState.t("pal_0"), Color("#334155"), false, 14)
+	_dossier_pal_btn.position = Vector2(146.0, 386.0)
+	_dossier_pal_btn.size = Vector2(166.0, 36.0)
+	_dossier_pal_btn.pressed.connect(func():
+		info_pal_idx = _next_palette(info_pal_idx)
+		SfxPlayer.play("ui_move", 0.05, -7.0)
+		_sync_dossier_palette()
+	)
+	_dossier_inner.add_child(_dossier_pal_btn)
+
+	_dossier_pose_btn = _make_pill_btn(GameState.t("dossier_pose_btn"), Color("#0369a1"), false, 14)
+	_dossier_pose_btn.position = Vector2(320.0, 386.0)
+	_dossier_pose_btn.size = Vector2(142.0, 36.0)
+	_dossier_pose_btn.pressed.connect(func():
+		SfxPlayer.play("ui_confirm", 0.04, -7.0)
+		if _dossier_preview != null:
+			_dossier_preview.trigger_preview_pose("strike", 0.56)
+	)
+	_dossier_inner.add_child(_dossier_pose_btn)
+
+	_dossier_tab_profile = _make_pill_btn(GameState.t("dossier_tab_profile"), Color("#0284c7"), true, 15)
+	_dossier_tab_profile.position = Vector2(492.0, 142.0)
+	_dossier_tab_profile.size = Vector2(318.0, 38.0)
+	_dossier_tab_profile.pressed.connect(func():
+		SfxPlayer.play("ui_move", 0.04, -7.0)
+		_set_dossier_tab(0)
+	)
+	_dossier_inner.add_child(_dossier_tab_profile)
+
+	_dossier_tab_moves = _make_pill_btn(GameState.t("dossier_tab_moves"), Color("#334155"), false, 15)
+	_dossier_tab_moves.position = Vector2(824.0, 142.0)
+	_dossier_tab_moves.size = Vector2(318.0, 38.0)
+	_dossier_tab_moves.pressed.connect(func():
+		SfxPlayer.play("ui_move", 0.04, -7.0)
+		_set_dossier_tab(1)
+	)
+	_dossier_inner.add_child(_dossier_tab_moves)
+
 	dossier_prev_btn = _make_pill_btn(GameState.t("dossier_prev"), Color("#1e3a5f"), false, 15)
 	dossier_prev_btn.position = Vector2(142.0, 606.0)
 	dossier_prev_btn.size = Vector2(152.0, 42.0)
@@ -826,8 +943,7 @@ func _build_dossier_overlay() -> void:
 		info_fighter_id = (info_fighter_id + r_cnt - 1) % r_cnt
 		info_pal_idx = 0
 		SfxPlayer.play("ui_move", 0.05, -7.0)
-		if dossier_canvas != null:
-			dossier_canvas.queue_redraw()
+		_sync_dossier_fighter()
 	)
 	_dossier_inner.add_child(dossier_prev_btn)
 
@@ -845,22 +961,53 @@ func _build_dossier_overlay() -> void:
 		info_fighter_id = (info_fighter_id + 1) % r_cnt
 		info_pal_idx = 0
 		SfxPlayer.play("ui_move", 0.05, -7.0)
-		if dossier_canvas != null:
-			dossier_canvas.queue_redraw()
+		_sync_dossier_fighter()
 	)
 	_dossier_inner.add_child(dossier_next_btn)
 
 
-## Opens the detailed bio, stat bars, passive traits, and move-list dossier overlay for f_id.
+func _set_dossier_tab(tab_idx: int) -> void:
+	_dossier_tab = clampi(tab_idx, 0, 1)
+	if _dossier_tab_profile != null:
+		var a0: bool = (_dossier_tab == 0)
+		GameState.style_ocean_button(_dossier_tab_profile, Color("#0284c7") if a0 else Color("#334155"), 11, a0, Color("#fef9c3") if a0 else Color("#f0f9ff"), 10, 6)
+	if _dossier_tab_moves != null:
+		var a1: bool = (_dossier_tab == 1)
+		GameState.style_ocean_button(_dossier_tab_moves, Color("#0284c7") if a1 else Color("#334155"), 11, a1, Color("#fef9c3") if a1 else Color("#f0f9ff"), 10, 6)
+	if dossier_canvas != null:
+		dossier_canvas.queue_redraw()
+
+
+func _sync_dossier_fighter() -> void:
+	if _dossier_preview != null:
+		_dossier_preview.setup_preview(info_fighter_id, 1, info_pal_idx, false)
+		_dossier_preview.trigger_preview_pose("taunt", 0.42)
+	_sync_dossier_palette()
+
+
+func _sync_dossier_palette() -> void:
+	if _dossier_preview != null:
+		_dossier_preview.set_preview_palette(info_fighter_id, info_pal_idx, false)
+	if _dossier_pal_btn != null:
+		var c: Dictionary = FighterRoster.get_palette_colors(info_fighter_id, info_pal_idx)
+		_dossier_pal_btn.text = GameState.t("pal_%d" % clampi(info_pal_idx, 0, 2))
+		_dossier_pal_btn.add_theme_color_override("font_color", c["accent"])
+	if dossier_canvas != null:
+		dossier_canvas.queue_redraw()
+
+
+## Opens the tabbed bio, stat bars, passive traits, and move-list dossier overlay for f_id.
 func _open_dossier(f_id: int, pal_idx: int) -> void:
 	info_fighter_id = clampi(f_id, 0, maxi(roster.size() - 1, 0))
 	info_pal_idx = pal_idx
 	info_open = true
+	if _preview_layer != null:
+		_preview_layer.visible = false
 	SfxPlayer.set_music_muffled(true)
 	if dossier_overlay != null:
 		dossier_overlay.visible = true
-	if dossier_canvas != null:
-		dossier_canvas.queue_redraw()
+	_set_dossier_tab(_dossier_tab)
+	_sync_dossier_fighter()
 	SfxPlayer.play("ui_confirm", 0.04, -5.0)
 
 
@@ -870,6 +1017,8 @@ func _close_dossier() -> void:
 	SfxPlayer.set_music_muffled(false)
 	if dossier_overlay != null:
 		dossier_overlay.visible = false
+	if _preview_layer != null:
+		_preview_layer.visible = true
 	SfxPlayer.play("ui_move", 0.04, -6.0)
 
 
@@ -902,119 +1051,123 @@ class _DossierDrawCanvas extends Control:
 		_draw_fighter_theme_bg(card, style, acc, body_c, cols["shadow"], t)
 		GameState.draw_ocean_card(self, card.grow(-7.0), Color(0, 0, 0, 0), Color(acc.r, acc.g, acc.b, 0.32), 18, 1, 0)
 
-		# 3. Left Artwork Showcase Column
-		var p_rect := Rect2(146.0, 90.0, 316.0, 316.0)
+		# 3. Left Live Animated Fighter Pedestal Column
+		var p_rect := Rect2(146.0, 84.0, 316.0, 294.0)
 		var p_center := p_rect.get_center()
-		var halo_r: float = 166.0 + sin(t * 2.4) * 5.0
+		var halo_r: float = 132.0 + sin(t * 2.4) * 5.0
+		GameState.draw_ocean_card(self, p_rect, Color(0.015, 0.045, 0.11, 0.78), acc, 14, 3, 8)
 		draw_circle(p_center, halo_r, Color(acc.r, acc.g, acc.b, 0.14))
-		draw_circle(p_center, halo_r * 0.86, Color(body_c.r, body_c.g, body_c.b, 0.16))
-		var p_tex: Texture2D = sel.portraits[fid] if fid < sel.portraits.size() else null
-		if p_tex != null:
-			draw_texture_rect(p_tex, p_rect, false)
-		else:
-			draw_rect(p_rect, cols["shadow"])
-		GameState.draw_ocean_card(self, p_rect, Color(0, 0, 0, 0), acc, 14, 3, 8)
+		draw_circle(p_center, halo_r * 0.75, Color(body_c.r, body_c.g, body_c.b, 0.16))
+		draw_set_transform(Vector2(304.0, 344.0), 0.0, Vector2(1.0, 0.24))
+		draw_circle(Vector2.ZERO, 92.0, Color(0.01, 0.02, 0.06, 0.68))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		GameState.draw_ocean_card(self, p_rect.grow(5.0), Color(0, 0, 0, 0), Color(1.0, 0.88, 0.35, 0.42), 16, 1, 0)
 		_draw_corner_brackets(p_rect.grow(9.0), acc, 20.0)
-		var pal_badge := Rect2(p_rect.position.x + 8.0, p_rect.end.y - 28.0, 128.0, 22.0)
-		GameState.draw_ocean_card(self, pal_badge, Color(0.02, 0.06, 0.14, 0.86), acc, 8, 1, 0)
-		GameState.draw_ui_text(self, f_bold, Vector2(pal_badge.position.x + 4.0, pal_badge.position.y + 16.0), GameState.t("pal_%d" % clampi(sel.info_pal_idx, 0, 2)), HORIZONTAL_ALIGNMENT_CENTER, pal_badge.size.x - 8.0, 12, acc)
 
-		# Super Move Gold Emblem Card under portrait
+		# Super Move Gold Emblem Card under pedestal controls
 		var k_sup: String = "super_name_he" if is_he else "super_name_en"
-		var sup_box := Rect2(146.0, 420.0, 316.0, 68.0)
+		var sup_box := Rect2(146.0, 430.0, 316.0, 68.0)
 		GameState.draw_ocean_card(self, sup_box, Color(0.04, 0.08, 0.16, 0.88), Color("#fbbf24"), 12, 2, 6)
 		GameState.draw_ui_text(self, f_bold, Vector2(sup_box.position.x + 10.0, sup_box.position.y + 24.0), GameState.t("dossier_super"), HORIZONTAL_ALIGNMENT_CENTER, sup_box.size.x - 20.0, 13, Color("#fbbf24"))
 		GameState.draw_ui_text(self, f_bold, Vector2(sup_box.position.x + 10.0, sup_box.position.y + 52.0), str(fdata.get(k_sup, "")), HORIZONTAL_ALIGNMENT_CENTER, sup_box.size.x - 20.0, 18, Color.WHITE)
 
 		# Signature Battle Quote Card
 		var k_quote: String = "quote_he" if is_he else "quote_en"
-		var q_box := Rect2(146.0, 500.0, 316.0, 92.0)
+		var q_box := Rect2(146.0, 506.0, 316.0, 86.0)
 		GameState.draw_ocean_card(self, q_box, Color(acc.r, acc.g, acc.b, 0.08), Color(acc.r, acc.g, acc.b, 0.36), 12, 1, 0)
-		GameState.draw_ui_multiline(self, f_reg, Vector2(q_box.position.x + 14.0, q_box.position.y + 28.0), str(fdata.get(k_quote, "")), HORIZONTAL_ALIGNMENT_CENTER, q_box.size.x - 28.0, 15, 3, acc.lightened(0.35))
+		GameState.draw_ui_multiline(self, f_reg, Vector2(q_box.position.x + 14.0, q_box.position.y + 26.0), str(fdata.get(k_quote, "")), HORIZONTAL_ALIGNMENT_CENTER, q_box.size.x - 28.0, 15, 3, acc.lightened(0.35))
 
-		# 4. Right Details Column
+		# 4. Right Details Column (Tabbed for spacious Mobile & Desktop legibility!)
 		var right_x: float = 492.0
 		var right_w: float = 650.0
 		var align := HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT
 		var nm: String = str(fdata["name_he"] if is_he else fdata["name_en"])
 		var rl: String = str(fdata["role_he"] if is_he else fdata["role_en"])
-		GameState.draw_ui_text(self, f_bold, Vector2(right_x, 104.0), nm, align, right_w, 28, Color.WHITE)
-		GameState.draw_ui_text(self, f_bold, Vector2(right_x, 130.0), rl, align, right_w, 15, acc)
+		GameState.draw_ui_text(self, f_bold, Vector2(right_x, 102.0), nm, align, right_w, 28, Color.WHITE)
+		GameState.draw_ui_text(self, f_bold, Vector2(right_x, 128.0), rl, align, right_w, 15, acc)
 
-		# 4a. Backstory Section (1 full paragraph!)
-		var bio_box := Rect2(right_x, 144.0, right_w, 138.0)
-		GameState.draw_ocean_card(self, bio_box, Color(0.02, 0.055, 0.13, 0.72), Color(acc.r, acc.g, acc.b, 0.44), 14, 1, 0)
-		GameState.draw_ui_text(self, f_bold, Vector2(right_x + 14.0, bio_box.position.y + 22.0), GameState.t("dossier_story"), align, right_w - 28.0, 15, Color("#ffd166"))
-		var k_bio: String = "bio_he" if is_he else "bio_en"
-		GameState.draw_ui_multiline(self, f_reg, Vector2(right_x + 14.0, bio_box.position.y + 44.0), str(fdata.get(k_bio, "")), align, right_w - 28.0, 13, 5, Color("#e2e8f0"))
+		if sel._dossier_tab == 0:
+			# TAB 0: Spacious Combat Stats & Trait Badges + Readable Backstory
+			var st_box := Rect2(right_x, 192.0, right_w, 196.0)
+			GameState.draw_ocean_card(self, st_box, Color(0.02, 0.055, 0.13, 0.78), Color(acc.r, acc.g, acc.b, 0.48), 14, 1, 0)
+			GameState.draw_ui_text(self, f_bold, Vector2(right_x + 16.0, st_box.position.y + 28.0), GameState.t("dossier_stats"), align, right_w - 32.0, 16, Color("#ffd166"))
 
-		# 4b. Combat Stats & Trait Badges
-		var st_box := Rect2(right_x, 290.0, right_w, 120.0)
-		GameState.draw_ocean_card(self, st_box, Color(0.02, 0.055, 0.13, 0.72), Color(acc.r, acc.g, acc.b, 0.44), 14, 1, 0)
-		GameState.draw_ui_text(self, f_bold, Vector2(right_x + 14.0, st_box.position.y + 22.0), GameState.t("dossier_stats"), align, right_w - 28.0, 15, Color("#ffd166"))
+			var stats: Dictionary = fdata["stat_bars"]
+			var hp_val: int = int(fdata.get("max_hp", 1000))
+			var stat_items: Array = [
+				["%s (%d)" % [GameState.t("stat_hp"), hp_val], int(stats["hp"]), Color("#4ade80")],
+				[GameState.t("stat_spd"), int(stats["spd"]), Color("#38bdf8")],
+				[GameState.t("stat_pwr"), int(stats["pwr"]), Color("#fb923c")],
+				[GameState.t("stat_rch"), int(stats["rch"]), Color("#c084fc")],
+			]
+			for s_i in range(stat_items.size()):
+				var col_i: int = s_i % 2
+				var row_i: int = s_i / 2
+				var cell_w: float = (right_w - 48.0) * 0.5
+				var cx: float = right_x + 16.0 + float(col_i) * (cell_w + 16.0)
+				var cy: float = st_box.position.y + 50.0 + float(row_i) * 40.0
+				var lbl_str: String = str(stat_items[s_i][0])
+				var sval: int = int(stat_items[s_i][1])
+				var scol: Color = stat_items[s_i][2]
+				var bar_w: float = cell_w - 118.0
+				var fill_w: float = bar_w * (float(sval) / 10.0)
+				if is_he:
+					GameState.draw_ui_text(self, f_bold, Vector2(cx + bar_w + 8.0, cy + 16.0), lbl_str, HORIZONTAL_ALIGNMENT_RIGHT, 110.0, 15, Color("#e2e8f0"))
+					GameState.draw_ocean_card(self, Rect2(cx, cy + 4.0, bar_w, 15.0), Color("#0f172a"), Color(1, 1, 1, 0.16), 6, 1, 0)
+					if fill_w > 2.0:
+						GameState.draw_ocean_card(self, Rect2(cx + bar_w - fill_w, cy + 4.0, fill_w, 15.0), scol, scol.lightened(0.25), 6, 1, 0)
+				else:
+					GameState.draw_ui_text(self, f_bold, Vector2(cx, cy + 16.0), lbl_str, HORIZONTAL_ALIGNMENT_LEFT, 110.0, 15, Color("#e2e8f0"))
+					var bx: float = cx + 114.0
+					GameState.draw_ocean_card(self, Rect2(bx, cy + 4.0, bar_w, 15.0), Color("#0f172a"), Color(1, 1, 1, 0.16), 6, 1, 0)
+					if fill_w > 2.0:
+						GameState.draw_ocean_card(self, Rect2(bx, cy + 4.0, fill_w, 15.0), scol, scol.lightened(0.25), 6, 1, 0)
 
-		var stats: Dictionary = fdata["stat_bars"]
-		var hp_val: int = int(fdata.get("max_hp", 1000))
-		var stat_items: Array = [
-			["%s (%d)" % [GameState.t("stat_hp"), hp_val], int(stats["hp"]), Color("#4ade80")],
-			[GameState.t("stat_spd"), int(stats["spd"]), Color("#38bdf8")],
-			[GameState.t("stat_pwr"), int(stats["pwr"]), Color("#fb923c")],
-			[GameState.t("stat_rch"), int(stats["rch"]), Color("#c084fc")],
-		]
-		for s_i in range(stat_items.size()):
-			var col_i: int = s_i % 2
-			var row_i: int = s_i / 2
-			var cell_w: float = (right_w - 42.0) * 0.5
-			var cx: float = right_x + 14.0 + float(col_i) * (cell_w + 14.0)
-			var cy: float = st_box.position.y + 34.0 + float(row_i) * 23.0
-			var lbl_str: String = str(stat_items[s_i][0])
-			var sval: int = int(stat_items[s_i][1])
-			var scol: Color = stat_items[s_i][2]
-			var bar_w: float = cell_w - 108.0
-			var fill_w: float = bar_w * (float(sval) / 10.0)
-			if is_he:
-				GameState.draw_ui_text(self, f_reg, Vector2(cx + bar_w + 6.0, cy + 13.0), lbl_str, HORIZONTAL_ALIGNMENT_RIGHT, 100.0, 13, Color("#cbd5e1"))
-				GameState.draw_ocean_card(self, Rect2(cx, cy + 2.0, bar_w, 12.0), Color("#0f172a"), Color(1, 1, 1, 0.16), 5, 1, 0)
-				if fill_w > 2.0:
-					GameState.draw_ocean_card(self, Rect2(cx + bar_w - fill_w, cy + 2.0, fill_w, 12.0), scol, scol.lightened(0.25), 5, 1, 0)
-			else:
-				GameState.draw_ui_text(self, f_reg, Vector2(cx, cy + 13.0), lbl_str, HORIZONTAL_ALIGNMENT_LEFT, 100.0, 13, Color("#cbd5e1"))
-				var bx: float = cx + 104.0
-				GameState.draw_ocean_card(self, Rect2(bx, cy + 2.0, bar_w, 12.0), Color("#0f172a"), Color(1, 1, 1, 0.16), 5, 1, 0)
-				if fill_w > 2.0:
-					GameState.draw_ocean_card(self, Rect2(bx, cy + 2.0, fill_w, 12.0), scol, scol.lightened(0.25), 5, 1, 0)
+			var k_tr: String = "traits_he" if is_he else "traits_en"
+			var traits: Array = fdata.get(k_tr, [])
+			var tr_cnt: int = mini(traits.size(), 3)
+			if tr_cnt > 0:
+				var pill_w: float = (right_w - 32.0 - float(tr_cnt - 1) * 10.0) / float(tr_cnt)
+				for t_i in range(tr_cnt):
+					var draw_i: int = (tr_cnt - 1 - t_i) if is_he else t_i
+					var px: float = right_x + 16.0 + float(draw_i) * (pill_w + 10.0)
+					var pr := Rect2(px, st_box.end.y - 46.0, pill_w, 32.0)
+					GameState.draw_ocean_card(self, pr, Color(acc.r, acc.g, acc.b, 0.18), Color(acc.r, acc.g, acc.b, 0.78), 11, 1, 0)
+					GameState.draw_ui_text(self, f_bold, Vector2(px + 6.0, pr.position.y + 22.0), str(traits[t_i]), HORIZONTAL_ALIGNMENT_CENTER, pill_w - 12.0, 14, Color.WHITE)
 
-		# 3 Gameplay Trait Pills inside Stats panel
-		var k_tr: String = "traits_he" if is_he else "traits_en"
-		var traits: Array = fdata.get(k_tr, [])
-		var tr_cnt: int = mini(traits.size(), 3)
-		if tr_cnt > 0:
-			var pill_w: float = (right_w - 28.0 - float(tr_cnt - 1) * 10.0) / float(tr_cnt)
-			for t_i in range(tr_cnt):
-				var draw_i: int = (tr_cnt - 1 - t_i) if is_he else t_i
-				var px: float = right_x + 14.0 + float(draw_i) * (pill_w + 10.0)
-				var pr := Rect2(px, st_box.position.y + 84.0, pill_w, 24.0)
-				GameState.draw_ocean_card(self, pr, Color(acc.r, acc.g, acc.b, 0.16), Color(acc.r, acc.g, acc.b, 0.72), 10, 1, 0)
-				GameState.draw_ui_text(self, f_bold, Vector2(px + 4.0, pr.position.y + 17.0), str(traits[t_i]), HORIZONTAL_ALIGNMENT_CENTER, pill_w - 8.0, 12, Color.WHITE)
-
-		# 4c. Moves & Abilities Panel (wrapped cleanly so long move text never clips!)
-		var mv_box := Rect2(right_x, 418.0, right_w, 174.0)
-		GameState.draw_ocean_card(self, mv_box, Color(0.02, 0.055, 0.13, 0.72), Color(acc.r, acc.g, acc.b, 0.44), 14, 1, 0)
-		GameState.draw_ui_text(self, f_bold, Vector2(right_x + 14.0, mv_box.position.y + 22.0), GameState.t("dossier_moves"), align, right_w - 28.0, 15, Color("#ffd166"))
-		var k_moves: String = "moves_he" if is_he else "moves_en"
-		var moves: Array = fdata.get(k_moves, [])
-		var mv_cnt: int = mini(moves.size(), 5)
-		var mv_step: float = 26.0 if mv_cnt >= 5 else 33.0
-		var mv_lines: int = 1 if mv_cnt >= 5 else 2
-		for m_i in range(mv_cnt):
-			var my: float = mv_box.position.y + 44.0 + float(m_i) * mv_step
-			var m_col: Color = acc.lightened(0.25) if m_i == 3 else (Color("#fde047") if m_i == 4 else Color("#e0f2fe"))
-			GameState.draw_ui_multiline(self, f_reg, Vector2(right_x + 14.0, my), "• " + str(moves[m_i]), align, right_w - 28.0, 13, mv_lines, m_col)
+			var bio_box := Rect2(right_x, 400.0, right_w, 192.0)
+			GameState.draw_ocean_card(self, bio_box, Color(0.02, 0.055, 0.13, 0.78), Color(acc.r, acc.g, acc.b, 0.48), 14, 1, 0)
+			GameState.draw_ui_text(self, f_bold, Vector2(right_x + 16.0, bio_box.position.y + 28.0), GameState.t("dossier_story"), align, right_w - 32.0, 16, Color("#ffd166"))
+			var k_bio: String = "bio_he" if is_he else "bio_en"
+			GameState.draw_ui_multiline(self, f_reg, Vector2(right_x + 16.0, bio_box.position.y + 56.0), str(fdata.get(k_bio, "")), align, right_w - 32.0, 16, 6, Color("#f0f9ff"))
+		else:
+			# TAB 1: Visual Move List Cards with Color-Coded Input Badges
+			var mv_box := Rect2(right_x, 192.0, right_w, 400.0)
+			GameState.draw_ocean_card(self, mv_box, Color(0.02, 0.055, 0.13, 0.78), Color(acc.r, acc.g, acc.b, 0.48), 14, 1, 0)
+			GameState.draw_ui_text(self, f_bold, Vector2(right_x + 16.0, mv_box.position.y + 28.0), GameState.t("dossier_moves"), align, right_w - 32.0, 16, Color("#ffd166"))
+			var k_moves: String = "moves_he" if is_he else "moves_en"
+			var moves: Array = fdata.get(k_moves, [])
+			var mv_cnt: int = mini(moves.size(), 5)
+			var row_gap: float = 10.0
+			var row_h: float = floorf((342.0 - float(maxi(mv_cnt - 1, 0)) * row_gap) / float(maxi(mv_cnt, 1)))
+			for m_i in range(mv_cnt):
+				var mv_txt: String = str(moves[m_i])
+				var meta: Dictionary = GameState.classify_move_card(mv_txt, m_i, is_he)
+				var tcol: Color = meta["color"]
+				var is_sup_row: bool = bool(meta["is_super"])
+				var mr := Rect2(right_x + 14.0, mv_box.position.y + 44.0 + float(m_i) * (row_h + row_gap), right_w - 28.0, row_h)
+				GameState.draw_ocean_card(self, mr, Color(0.014, 0.042, 0.10, 0.90), Color(tcol.r, tcol.g, tcol.b, 0.50), 11, 1, 0)
+				var bx: float = (mr.end.x - 94.0) if is_he else (mr.position.x + 10.0)
+				var br := Rect2(bx, mr.position.y + (row_h - 34.0) * 0.5, 84.0, 34.0)
+				GameState.draw_ocean_card(self, br, Color(tcol.r * 0.22, tcol.g * 0.22, tcol.b * 0.22, 0.95), tcol, 8, 1, 0)
+				GameState.draw_ui_text(self, f_bold, Vector2(br.position.x + 4.0, br.position.y + 23.0), str(meta["label"]), HORIZONTAL_ALIGNMENT_CENTER, br.size.x - 8.0, 12, tcol.lightened(0.3))
+				var tx: float = (mr.position.x + 14.0) if is_he else (br.end.x + 14.0)
+				var tw: float = mr.size.x - 120.0
+				GameState.draw_ui_multiline(self, f_reg, Vector2(tx, mr.position.y + 28.0), mv_txt, align, tw, 15, 3, Color("#fef9c3") if is_sup_row else Color("#f0f9ff"))
 
 		# Bottom Palette & Navigation hint below card (hidden on touch devices)
 		if not GameState.is_touch_active():
-			var pal_hint: String = "X ערכת צבע לכרטיס  |  ◄ / ► (או LB / RB) החלפת תמנון  |  A / B / ESC סגירה" if is_he else "Press X for Card Theme  |  ◄ / ► (or LB / RB) Switch Fighter  |  A / B / ESC Close"
+			var pal_hint: String = "X ערכת צבע לכרטיס  |  ▲/▼ החלפת לשונית  |  ◄ / ► החלפת תמנון  |  B / ESC סגירה" if is_he else "X: Color  |  Up/Down: Tab  |  Left/Right: Fighter  |  B / ESC: Close"
 			GameState.draw_ui_text(self, f_reg, Vector2(0.0, 694.0), pal_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 14, Color(0.86, 0.96, 1.0, 0.90))
 
 
