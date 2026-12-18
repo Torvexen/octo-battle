@@ -66,6 +66,7 @@ var _last_vp: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
+	layout_direction = Control.LAYOUT_DIRECTION_LTR
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	size = Vector2(1280.0, 720.0)
 	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
@@ -866,6 +867,7 @@ func _draw_arcade_ladder_panel(r: Rect2, f_bold: Font, _f_reg: Font, is_he: bool
 
 func _build_dossier_overlay() -> void:
 	dossier_overlay = Control.new()
+	dossier_overlay.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	dossier_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	dossier_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	dossier_overlay.visible = false
@@ -878,6 +880,7 @@ func _build_dossier_overlay() -> void:
 	add_child(dossier_overlay)
 
 	_dossier_inner = Control.new()
+	_dossier_inner.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	_dossier_inner.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_dossier_inner.size = Vector2(1280.0, 720.0)
 	_dossier_inner.mouse_filter = Control.MOUSE_FILTER_IGNORE

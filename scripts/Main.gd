@@ -14,6 +14,7 @@ func _ready() -> void:
 	add_child(_trans_layer)
 
 	_curtain = _TransitionCurtain.new()
+	_curtain.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	_curtain.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_curtain.visible = false

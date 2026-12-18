@@ -606,8 +606,19 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 
+## Returns horizontal world bounds (min_x, max_x) wide enough to cover even ultra-wide Safari viewports.
+func _get_world_x_bounds() -> Vector2:
+	var vp_w: float = maxf(1280.0, get_viewport_rect().size.x)
+	var pad_x: float = maxf(640.0, vp_w * 0.72)
+	return Vector2(-pad_x, 1280.0 + pad_x)
+
+
 func _draw() -> void:
 	var px: float = cam_x - 640.0
+	var wb: Vector2 = _get_world_x_bounds()
+	var min_x: float = wb.x
+	var max_x: float = wb.y
+	var span_w: float = max_x - min_x
 	# 1. Painted high-res anime underwater background with subtle Parallax depth!
 	if bg_tex != null:
 		var is_throne: bool = (stage_id == GameState.StageId.KRAKEN_THRONE)
@@ -619,15 +630,44 @@ func _draw() -> void:
 			GameState.StageId.SUNKEN_TEMPLE: bot_fill = Color("#1d3c47")
 			GameState.StageId.ABYSSAL_TRENCH: bot_fill = Color("#091528")
 			GameState.StageId.KRAKEN_THRONE: bot_fill = Color("#1a0c2e")
-		draw_rect(Rect2(-480.0, bg_y - 240.0, 2240.0, 246.0), top_fill)
-		draw_rect(Rect2(-480.0, bg_y + bg_h - 4.0, 2240.0, 420.0), bot_fill)
-		draw_texture_rect(bg_tex, Rect2(-360.0 - px * 0.08, bg_y, 2000.0, bg_h), false)
+		draw_rect(Rect2(min_x, bg_y - 240.0, span_w, 246.0), top_fill)
+		draw_rect(Rect2(min_x, bg_y + bg_h - 4.0, span_w, 420.0), bot_fill)
+		var bg_w: float = 2000.0
+		var bg_left: float = -360.0 - px * 0.08
+		var bg_right: float = bg_left + bg_w
+		draw_texture_rect(bg_tex, Rect2(bg_left, bg_y, bg_w, bg_h), false)
+		# Seamlessly mirror background outward on ultra-wide viewports (e.g. mobile Safari with tab bar)
+		if min_x < bg_left:
+			var lx: float = bg_left
+			var flip_l: bool = true
+			while lx > min_x:
+				var seg_x: float = lx - bg_w
+				if flip_l:
+					draw_set_transform(Vector2(lx, 0.0), 0.0, Vector2(-1.0, 1.0))
+					draw_texture_rect(bg_tex, Rect2(0.0, bg_y, bg_w, bg_h), false, Color(0.84, 0.90, 0.95, 1.0))
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				else:
+					draw_texture_rect(bg_tex, Rect2(seg_x, bg_y, bg_w, bg_h), false, Color(0.84, 0.90, 0.95, 1.0))
+				lx = seg_x
+				flip_l = not flip_l
+		if max_x > bg_right:
+			var rx: float = bg_right
+			var flip_r: bool = true
+			while rx < max_x:
+				if flip_r:
+					draw_set_transform(Vector2(rx + bg_w, 0.0), 0.0, Vector2(-1.0, 1.0))
+					draw_texture_rect(bg_tex, Rect2(0.0, bg_y, bg_w, bg_h), false, Color(0.84, 0.90, 0.95, 1.0))
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				else:
+					draw_texture_rect(bg_tex, Rect2(rx, bg_y, bg_w, bg_h), false, Color(0.84, 0.90, 0.95, 1.0))
+				rx += bg_w
+				flip_r = not flip_r
 		# Soft diagonal volumetric underwater sunlit god-rays!
 		var ray_col := Color(0.55, 0.98, 1.0, 0.065) if stage_id == GameState.StageId.CORAL_REEF else (Color(0.28, 0.95, 0.85, 0.055) if stage_id == GameState.StageId.SUNKEN_TEMPLE else Color(0.45, 0.68, 1.0, 0.045))
 		if stage_id == GameState.StageId.KRAKEN_THRONE:
 			ray_col = Color(0.96, 0.36, 0.42, 0.075) if boss_phase2_active else Color(0.68, 0.48, 1.0, 0.055)
 		if stage_id == GameState.StageId.KRAKEN_THRONE and boss_phase2_active:
-			draw_rect(Rect2(-360.0, -120.0, 2000.0, 980.0), Color(0.32, 0.04, 0.10, 0.24))
+			draw_rect(Rect2(min_x, -120.0, span_w, 980.0), Color(0.32, 0.04, 0.10, 0.24))
 		# On Web, tile the pre-baked seamless caustic texture across the stage (fast manual tiling without texture_repeat seams!)
 		if _is_web and GameState.tex_caustics != null:
 			var c_tint := Color(ray_col.r, ray_col.g, ray_col.b, 0.65)
@@ -635,8 +675,8 @@ func _draw() -> void:
 			var th: float = 512.0
 			var ox: float = fposmod(-(time * 24.0 - px * 0.12), tw) - tw
 			var oy: float = fposmod(time * 16.0, th) - th
-			var x_cur: float = -360.0 + ox
-			while x_cur < 1640.0:
+			var x_cur: float = min_x + ox
+			while x_cur < max_x:
 				var y_cur: float = -120.0 + oy
 				while y_cur < 860.0:
 					draw_texture_rect(GameState.tex_caustics, Rect2(x_cur, y_cur, tw, th), false, c_tint)
@@ -655,9 +695,9 @@ func _draw() -> void:
 			draw_colored_polygon(ray_poly, ray_col)
 
 		# Soft, seamless bottom contrast fade near the lower HUD edge without any hard horizon seam
-		draw_rect(Rect2(-360.0, 638.0, 2000.0, 240.0), Color(0.02, 0.06, 0.14, 0.06))
-		draw_rect(Rect2(-360.0, 668.0, 2000.0, 210.0), Color(0.02, 0.06, 0.14, 0.08))
-		draw_rect(Rect2(-360.0, 696.0, 2000.0, 182.0), Color(0.02, 0.06, 0.14, 0.10))
+		draw_rect(Rect2(min_x, 638.0, span_w, 240.0), Color(0.02, 0.06, 0.14, 0.06))
+		draw_rect(Rect2(min_x, 668.0, span_w, 210.0), Color(0.02, 0.06, 0.14, 0.08))
+		draw_rect(Rect2(min_x, 696.0, span_w, 182.0), Color(0.02, 0.06, 0.14, 0.10))
 		# Animated caustic light-shimmer patches across the seafloor (desktop only)
 		if not _is_web:
 			for sh_i in range(5):
@@ -668,8 +708,8 @@ func _draw() -> void:
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		# Graceful fallback gradient if texture is unavailable
-		draw_rect(Rect2(-360.0, -120.0, 2000.0, 980.0), Color("#083344"))
-		draw_rect(Rect2(-360.0, Fighter.FLOOR_Y, 2000.0, 260.0), Color("#264653"))
+		draw_rect(Rect2(min_x, -120.0, span_w, 980.0), Color("#083344"))
+		draw_rect(Rect2(min_x, Fighter.FLOOR_Y, span_w, 260.0), Color("#264653"))
 
 	# 1b. Mid-ground Ambient Underwater Wildlife (Fish / Jellyfish / Mantas)
 	for c in critters:
@@ -794,7 +834,7 @@ func _draw() -> void:
 		var k_prog: float = clampf(1.0 - (ko_flash_timer / maxf(ko_flash_dur, 0.01)), 0.0, 1.0)
 		if k_prog < 0.24:
 			var stark_a: float = (1.0 - k_prog / 0.24) * 0.88
-			draw_rect(Rect2(-480.0, -160.0, 2240.0, 1040.0), Color(0.01, 0.03, 0.10, stark_a))
+			draw_rect(Rect2(min_x, -160.0, span_w, 1040.0), Color(0.01, 0.03, 0.10, stark_a))
 		var ko_a: float = 1.0 - pow(k_prog, 1.45)
 		var ray_cnt: int = 16 if not _is_web else 12
 		for r_k in range(ray_cnt):
@@ -809,7 +849,7 @@ func _draw() -> void:
 
 	# 3. Dramatic anime radial speed-lines backdrop during 8-Arm Super!
 	if super_flash_alpha > 0.01:
-		draw_rect(Rect2(-360.0, -120.0, 2000.0, 980.0), Color(0.01, 0.02, 0.08, super_flash_alpha * 0.85))
+		draw_rect(Rect2(min_x, -120.0, span_w, 980.0), Color(0.01, 0.02, 0.08, super_flash_alpha * 0.85))
 		var center := Vector2(640.0, 360.0)
 		for i in range(24):
 			var a: float = float(i) * (TAU / 24.0) + time * 3.0
@@ -836,6 +876,11 @@ func _draw_arena_walls(aa: bool) -> void:
 		draw_w = draw_h * (float(wall_tex.get_width()) / float(wall_tex.get_height()))
 	var acc_col: Color = _get_stage_wall_accent()
 
+	var wb: Vector2 = _get_world_x_bounds()
+	var outer_left: float = wb.x - 120.0
+	var outer_right: float = wb.y + 120.0
+	var outer_rock_col: Color = wall_fill.darkened(0.35)
+
 	for side_idx in range(2):
 		if wall_hidden[side_idx]:
 			continue
@@ -858,9 +903,25 @@ func _draw_arena_walls(aa: bool) -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		if side_idx == 0:
-			var left_ext_w: float = maxf(0.0, (x_sh - draw_w) + 520.0)
-			if left_ext_w > 1.0:
-				draw_rect(Rect2(-520.0, y_top - 40.0, left_ext_w + 18.0, draw_h + 300.0), wall_fill)
+			var left_ext_edge: float = x_sh - draw_w + 18.0
+			if left_ext_edge > outer_left:
+				draw_rect(Rect2(outer_left, y_top - 40.0, left_ext_edge - outer_left, draw_h + 40.0), outer_rock_col)
+				if wall_tex != null:
+					var tx_l: float = x_sh - draw_w + 14.0
+					var step_i: int = 0
+					while tx_l > outer_left:
+						var seg_w: float = draw_w
+						var seg_x: float = tx_l - seg_w
+						var shade: float = maxf(0.32, 0.66 - float(step_i) * 0.14)
+						var tint := Color(shade * 0.90, shade * 0.98, minf(1.0, shade * 1.08), 1.0)
+						if step_i % 2 == 0:
+							draw_set_transform(Vector2(tx_l, 0.0), 0.0, Vector2(-1.0, 1.0))
+							draw_texture_rect(wall_tex, Rect2(0.0, y_top, seg_w, draw_h), false, tint)
+							draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+						else:
+							draw_texture_rect(wall_tex, Rect2(seg_x, y_top, seg_w, draw_h), false, tint)
+						tx_l = seg_x + 14.0
+						step_i += 1
 			var w_rect_l := Rect2(x_sh - draw_w, y_top, draw_w, draw_h)
 			if wall_tex != null:
 				draw_texture_rect(wall_tex, w_rect_l, false)
@@ -869,8 +930,24 @@ func _draw_arena_walls(aa: bool) -> void:
 				if imp_f > 0.01:
 					draw_texture_rect(wall_cracked_tex, w_rect_l, false, Color(1.0, 0.96, 0.85, imp_f * 0.42))
 		else:
-			var right_start: float = x_sh + draw_w - 14.0
-			draw_rect(Rect2(right_start, y_top - 40.0, 620.0, draw_h + 300.0), wall_fill)
+			var right_start: float = x_sh + draw_w - 18.0
+			if right_start < outer_right:
+				draw_rect(Rect2(right_start, y_top - 40.0, outer_right - right_start, draw_h + 40.0), outer_rock_col)
+				if wall_tex != null:
+					var tx_r: float = x_sh + draw_w - 14.0
+					var step_i: int = 0
+					while tx_r < outer_right:
+						var seg_w: float = draw_w
+						var shade: float = maxf(0.32, 0.66 - float(step_i) * 0.14)
+						var tint := Color(shade * 0.90, shade * 0.98, minf(1.0, shade * 1.08), 1.0)
+						if step_i % 2 == 0:
+							draw_texture_rect(wall_tex, Rect2(tx_r, y_top, seg_w, draw_h), false, tint)
+						else:
+							draw_set_transform(Vector2(tx_r + seg_w, 0.0), 0.0, Vector2(-1.0, 1.0))
+							draw_texture_rect(wall_tex, Rect2(0.0, y_top, seg_w, draw_h), false, tint)
+							draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+						tx_r += seg_w - 14.0
+						step_i += 1
 			var w_rect_r := Rect2(-draw_w, y_top, draw_w, draw_h)
 			draw_set_transform(Vector2(x_sh, 0.0), 0.0, Vector2(-1.0, 1.0))
 			if wall_tex != null:
@@ -962,9 +1039,11 @@ func _draw_wall_crumbs(aa: bool) -> void:
 
 
 func _draw_foreground_depth(_px: float) -> void:
-	draw_rect(Rect2(-480.0, 636.0, 2240.0, 60.0), Color(0.01, 0.03, 0.08, 0.10))
-	draw_rect(Rect2(-480.0, 696.0, 2240.0, 84.0), Color(0.01, 0.03, 0.08, 0.16))
-	draw_rect(Rect2(-480.0, 780.0, 2240.0, 200.0), Color(0.01, 0.03, 0.08, 0.24))
+	var wb: Vector2 = _get_world_x_bounds()
+	var span_w: float = wb.y - wb.x
+	draw_rect(Rect2(wb.x, 636.0, span_w, 60.0), Color(0.01, 0.03, 0.08, 0.10))
+	draw_rect(Rect2(wb.x, 696.0, span_w, 84.0), Color(0.01, 0.03, 0.08, 0.16))
+	draw_rect(Rect2(wb.x, 780.0, span_w, 200.0), Color(0.01, 0.03, 0.08, 0.24))
 
 
 func _draw_transition_visual(aa: bool) -> void:
@@ -976,12 +1055,14 @@ func _draw_transition_visual(aa: bool) -> void:
 	var dir_x: float = float(transition_state.get("dir", 1.0))
 	var tun_a: float = sin(clampf((prog - 0.14) / 0.76, 0.0, 1.0) * PI)
 	var acc: Color = transition_state.get("col", Color("#38bdf8"))
+	var wb: Vector2 = _get_world_x_bounds()
+	var span_w: float = wb.y - wb.x
 
 	# Layered deep-to-bright underwater pressure current gradient
-	draw_rect(Rect2(-480.0, -140.0, 2240.0, 1020.0), Color(0.02, 0.09, 0.20, 0.80 * tun_a))
-	draw_rect(Rect2(-480.0, -140.0, 2240.0, 240.0), Color(0.01, 0.04, 0.10, 0.42 * tun_a))
-	draw_rect(Rect2(-480.0, 520.0, 2240.0, 320.0), Color(0.01, 0.04, 0.10, 0.42 * tun_a))
-	draw_rect(Rect2(-480.0, 195.0, 2240.0, 310.0), Color(acc.r * 0.38, acc.g * 0.52, acc.b * 0.72, 0.44 * tun_a))
+	draw_rect(Rect2(wb.x, -140.0, span_w, 1020.0), Color(0.02, 0.09, 0.20, 0.80 * tun_a))
+	draw_rect(Rect2(wb.x, -140.0, span_w, 240.0), Color(0.01, 0.04, 0.10, 0.42 * tun_a))
+	draw_rect(Rect2(wb.x, 520.0, span_w, 320.0), Color(0.01, 0.04, 0.10, 0.42 * tun_a))
+	draw_rect(Rect2(wb.x, 195.0, span_w, 310.0), Color(acc.r * 0.38, acc.g * 0.52, acc.b * 0.72, 0.44 * tun_a))
 
 	# Parallax Layer A: 6 wide undulating sinusoidal water-stream ribbons
 	for r_i in range(6):
