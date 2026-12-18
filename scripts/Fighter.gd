@@ -205,6 +205,14 @@ var blink_timer: float = 3.2
 var blink_duration: float = 0.0
 var _cached_bob_y: float = 0.0
 var _cached_tilt: float = 0.0
+# Purely visual neck-pivot spring states (never mutate simulation/hitbox/replay state)
+var _vis_head_off: Vector2 = Vector2.ZERO
+var _vis_head_tilt: float = 0.0
+var _vis_turn_sx: float = 1.0
+var _vis_wobble: float = 0.0
+var _vis_shear_x: float = 0.0
+var _vis_prev_facing: int = 1
+var _vis_prev_grounded: bool = true
 var _vfx_accum_rage: float = 0.0
 var _vfx_accum_dash: float = 0.0
 var _vfx_accum_trait: float = 0.0
@@ -425,10 +433,19 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	overwhelm_timer = 0.0
 	throw_dir_choice = 0
 	buf_forward = false
+	_cached_bob_y = 0.0
+	_cached_tilt = 0.0
+	_vis_head_off = Vector2.ZERO
+	_vis_head_tilt = 0.0
+	_vis_turn_sx = 1.0
+	_vis_wobble = 0.0
+	_vis_shear_x = 0.0
+	_vis_prev_facing = start_facing
+	_vis_prev_grounded = true
 	_reset_trait_for_round()
 	arm_system = ArmSystem.new()
 	_ensure_render_layers()
-	_update_cached_posture()
+	_update_cached_posture(0.0)
 	_update_body_shader_uniforms()
 	_queue_all_redraws()
 
@@ -942,12 +959,16 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		grp_local = Vector2(float(facing) * 95.0, -52.0)
 		grp_arms = 3
 
-	_update_cached_posture()
+	var landed_this_tick: bool = (not _vis_prev_grounded and grounded)
+	_vis_prev_grounded = grounded
+	if landed_this_tick:
+		_vis_wobble = maxf(_vis_wobble, 0.65)
+	_update_cached_posture(dt)
 
 	arm_system.update_arms(
 		dt,
 		facing,
-		Vector2(0.0, _cached_bob_y),
+		Vector2(_vis_head_off.x, _cached_bob_y + _vis_head_off.y),
 		velocity,
 		grounded,
 		maxf(0.0, FLOOR_Y - position.y),
@@ -964,13 +985,14 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		state == State.TAUNT,
 		str(data["style"]),
 		position,
-		_cached_tilt,
+		_vis_head_tilt,
 		squash,
 		state == State.JET_DASH,
 		dash_dir,
 		entangled_arms,
 		state == State.WALL_CLING,
-		wall_cling_side
+		wall_cling_side,
+		FighterRenderer.get_collar_half_width(data)
 	)
 	for step_pos in arm_system.step_dust_events:
 		spawn_vfx.emit("foot_dust", step_pos, data["colors"]["accent"], "")
@@ -1031,11 +1053,11 @@ func step_intro_visual(dt: float) -> void:
 		grounded = true
 		velocity = Vector2.ZERO
 		state = State.IDLE
-	_update_cached_posture()
+	_update_cached_posture(dt)
 	arm_system.update_arms(
 		dt,
 		facing,
-		Vector2(0.0, _cached_bob_y),
+		Vector2(_vis_head_off.x, _cached_bob_y + _vis_head_off.y),
 		velocity,
 		grounded,
 		maxf(0.0, FLOOR_Y - position.y),
@@ -1052,13 +1074,14 @@ func step_intro_visual(dt: float) -> void:
 		state == State.TAUNT,
 		str(data["style"]),
 		position,
-		_cached_tilt,
+		_vis_head_tilt,
 		squash,
 		false,
 		facing,
 		0,
 		false,
-		0
+		0,
+		FighterRenderer.get_collar_half_width(data)
 	)
 	_update_body_shader_uniforms()
 	_queue_all_redraws()
@@ -1088,11 +1111,11 @@ func step_cutscene_visual(dt: float) -> void:
 	anim_time += dt
 	flash_timer = maxf(0.0, flash_timer - dt)
 	squash = squash.lerp(Vector2.ONE, minf(1.0, dt * 12.0))
-	_update_cached_posture()
+	_update_cached_posture(dt)
 	arm_system.update_arms(
 		dt,
 		facing,
-		Vector2(0.0, _cached_bob_y),
+		Vector2(_vis_head_off.x, _cached_bob_y + _vis_head_off.y),
 		velocity,
 		grounded,
 		maxf(0.0, FLOOR_Y - position.y),
@@ -1109,13 +1132,14 @@ func step_cutscene_visual(dt: float) -> void:
 		false,
 		str(data["style"]),
 		position,
-		_cached_tilt,
+		_vis_head_tilt,
 		squash,
 		false,
 		facing,
 		entangled_arms,
 		false,
-		0
+		0,
+		FighterRenderer.get_collar_half_width(data)
 	)
 	_update_body_shader_uniforms()
 	_queue_all_redraws()
@@ -3070,6 +3094,7 @@ func apply_direct_throw_damage(raw_damage: float, kb: Vector2, attacker: Fighter
 	attacker.register_combo_hit(dmg)
 	flash_timer = 0.14
 	flash_color = Color.WHITE
+	_vis_wobble = maxf(_vis_wobble, 1.0)
 	velocity = kb / float(data["weight"])
 	grounded = false
 	if hp <= 0.0:
@@ -3167,6 +3192,7 @@ func receive_hit(
 				velocity.x = kb_dir_x * 260.0
 				flash_timer = 0.16
 				flash_color = Color("#fbbf24")
+				_vis_wobble = maxf(_vis_wobble, 0.90)
 				SfxPlayer.play("wall_bounce", 0.05, -4.0)
 				spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
 				spawn_vfx.emit("callout", position + Vector2(0.0, -140.0), Color("#fbbf24"), GameState.t("call_crush"))
@@ -3186,6 +3212,7 @@ func receive_hit(
 				velocity.x = kb_dir_x * 290.0
 				flash_timer = 0.16
 				flash_color = Color("#fbbf24")
+				_vis_wobble = maxf(_vis_wobble, 0.90)
 				SfxPlayer.play("wall_bounce", 0.05, -3.0)
 				spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
 				spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#fbbf24"), GameState.t("guard_break"))
@@ -3194,6 +3221,7 @@ func receive_hit(
 			state_timer = blockstun_dur
 			velocity.x = kb_dir_x * kb_vec.x * (0.28 if is_anchored() else 0.45) / float(data["weight"])
 			squash = Vector2(0.88, 1.12)
+			_vis_wobble = maxf(_vis_wobble, 0.45)
 			flash_timer = 0.08
 			flash_color = Color("#7ef7ff")
 			SfxPlayer.play("block", 0.08, -6.0)
@@ -3214,6 +3242,7 @@ func receive_hit(
 		hp = maxf(1.0, hp - float(armor_dmg))
 		flash_timer = 0.14
 		flash_color = Color("#ffd700")
+		_vis_wobble = maxf(_vis_wobble, 0.80)
 		SfxPlayer.play("block", 0.05, -5.0)
 		spawn_vfx.emit("callout", position + Vector2(0.0, -135.0), Color("#ffd700"), GameState.t("armor"))
 		return {"result": "armor", "damage": armor_dmg}
@@ -3290,6 +3319,7 @@ func receive_hit(
 	flash_timer = 0.14
 	flash_color = Color.WHITE
 	squash = Vector2(0.78, 1.24)
+	_vis_wobble = maxf(_vis_wobble, 1.0)
 	current_move = {}
 	super_armor_hits = 0
 	round_armor_hits = 0
@@ -3353,10 +3383,11 @@ func _get_body_posture() -> Dictionary:
 	return _get_renderer().get_body_posture(self)
 
 
-func _update_cached_posture() -> void:
+func _update_cached_posture(dt: float = 0.0) -> void:
 	var p: Dictionary = _get_body_posture()
 	_cached_bob_y = float(p["bob_y"])
 	_cached_tilt = float(p["tilt"])
+	_get_renderer().step_visual_springs(self, dt)
 
 
 func _draw() -> void:
