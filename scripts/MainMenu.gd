@@ -60,6 +60,7 @@ var _guide_center: CenterContainer
 
 
 func _ready() -> void:
+	layout_direction = Control.LAYOUT_DIRECTION_LTR
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	size = Vector2(1280.0, 720.0)
 	_intro_t = 0.0

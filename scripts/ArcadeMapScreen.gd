@@ -54,6 +54,7 @@ var _last_vp: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
+	layout_direction = Control.LAYOUT_DIRECTION_LTR
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	size = Vector2(1280.0, 720.0)
 	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
@@ -91,6 +92,7 @@ func _is_run_in_progress() -> bool:
 
 func _build_confirm_modal() -> void:
 	_confirm_overlay = ColorRect.new()
+	_confirm_overlay.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	_confirm_overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_confirm_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_confirm_overlay.color = Color(0.005, 0.02, 0.06, 0.86)

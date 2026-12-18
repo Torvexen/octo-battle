@@ -108,6 +108,7 @@ var paused: bool = false
 func _ready() -> void:
 	_cached_has_pad = not Input.get_connected_joypads().is_empty()
 	hud_root = Control.new()
+	hud_root.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	hud_root.size = Vector2(1280.0, 720.0)
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hud_root)
@@ -116,6 +117,7 @@ func _ready() -> void:
 	_build_ink_shader_bars()
 
 	hud_canvas = _HudDrawCanvas.new()
+	hud_canvas.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	hud_canvas.position = Vector2.ZERO
 	hud_canvas.size = Vector2(1280.0, 720.0)
 	hud_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -635,6 +637,7 @@ func _build_training_tip_card() -> void:
 
 func _build_pause_overlay() -> void:
 	pause_overlay = ColorRect.new()
+	pause_overlay.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pause_overlay.color = Color(0.01, 0.04, 0.10, 0.85)
 	pause_overlay.visible = false
@@ -781,6 +784,7 @@ func _build_pause_overlay() -> void:
 
 func _build_match_over_overlay() -> void:
 	match_over_overlay = ColorRect.new()
+	match_over_overlay.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	match_over_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	match_over_overlay.color = Color(0.01, 0.03, 0.09, 0.76)
 	match_over_overlay.visible = false
@@ -878,6 +882,7 @@ func _build_match_over_overlay() -> void:
 
 func _build_confirm_overlay() -> void:
 	confirm_overlay = ColorRect.new()
+	confirm_overlay.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	confirm_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	confirm_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	confirm_overlay.color = Color(0.005, 0.02, 0.06, 0.86)

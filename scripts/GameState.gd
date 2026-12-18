@@ -581,6 +581,10 @@ const STRINGS: Dictionary = {
 
 
 func _ready() -> void:
+	# Keep Godot's internal Control coordinate system strictly LTR regardless of OS/browser locale
+	# (e.g. Hebrew/Arabic iOS/Android). Octo Battle manages RTL explicitly via GameState.language,
+	# apply_row_dir(), apply_font(), and draw_ui_text().
+	TranslationServer.set_locale("en")
 	load_save()
 	sync_web_language()
 	_setup_fonts()

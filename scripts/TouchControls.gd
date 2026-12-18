@@ -33,7 +33,8 @@ var _last_draw_sig: String = ""
 
 func _ready() -> void:
 	_is_web = OS.has_feature("web")
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	layout_direction = Control.LAYOUT_DIRECTION_LTR
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not get_viewport().size_changed.is_connected(_update_layout):
 		get_viewport().size_changed.connect(_update_layout)
@@ -48,6 +49,9 @@ func _update_layout() -> void:
 	if vp.x < 100.0 or vp.y < 100.0:
 		vp = Vector2(1280.0, 720.0)
 	_last_vp = vp
+	layout_direction = Control.LAYOUT_DIRECTION_LTR
+	position = Vector2.ZERO
+	size = vp
 	# Safe-area padding clears iPhone Dynamic Island, Home Indicator, and Android display cutouts
 	var insets: Vector4 = GameState.get_safe_insets(vp)
 	var side_pad: float = clampf(vp.x * 0.036, 36.0, 74.0)
@@ -75,6 +79,7 @@ func _update_layout() -> void:
 		{"act": "grapple", "side": "right", "pos": Vector2(rx - 168.0 * sc, by - 186.0 * sc), "r": 42.0 * sc, "col": Color("#f43f5e"), "lbl": "t_grab", "contextual": false},
 		{"act": "ink_act", "side": "right", "pos": Vector2(rx - 268.0 * sc, by - 168.0 * sc), "r": 46.0 * sc, "col": Color("#fbbf24"), "lbl": "t_ink_ex", "contextual": false},
 	]
+	queue_redraw()
 
 
 func bind_fighter(f: Fighter) -> void:
