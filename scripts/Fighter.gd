@@ -196,7 +196,11 @@ var _use_web_fast_render: bool = false
 var _body_canvas: Node2D = null
 var _mantle_sprite: Sprite2D = null
 var _mantle_mat: ShaderMaterial = null
+var _expr_canvas: Node2D = null
 var _front_arms_canvas: Node2D = null
+var _tentacle_mat: ShaderMaterial = null
+var _tentacle_tex: Texture2D = null
+var _has_painted_tentacles: bool = false
 var _overlay_canvas: Node2D = null
 var _renderer: FighterRenderer = null
 var fighter_palette: int = 0
@@ -992,7 +996,8 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		entangled_arms,
 		state == State.WALL_CLING,
 		wall_cling_side,
-		FighterRenderer.get_collar_half_width(data)
+		FighterRenderer.get_collar_half_width(data),
+		FighterRenderer.get_neck_height(data)
 	)
 	for step_pos in arm_system.step_dust_events:
 		spawn_vfx.emit("foot_dust", step_pos, data["colors"]["accent"], "")
@@ -1081,7 +1086,8 @@ func step_intro_visual(dt: float) -> void:
 		0,
 		false,
 		0,
-		FighterRenderer.get_collar_half_width(data)
+		FighterRenderer.get_collar_half_width(data),
+		FighterRenderer.get_neck_height(data)
 	)
 	_update_body_shader_uniforms()
 	_queue_all_redraws()
@@ -1139,7 +1145,8 @@ func step_cutscene_visual(dt: float) -> void:
 		entangled_arms,
 		false,
 		0,
-		FighterRenderer.get_collar_half_width(data)
+		FighterRenderer.get_collar_half_width(data),
+		FighterRenderer.get_neck_height(data)
 	)
 	_update_body_shader_uniforms()
 	_queue_all_redraws()
@@ -3402,6 +3409,10 @@ func _draw_front_arms_layer(canvas: CanvasItem) -> void:
 	_get_renderer().draw_front_arms_layer(self, canvas)
 
 
+func _draw_expr_layer(canvas: CanvasItem) -> void:
+	_get_renderer().draw_painted_expressions(self, canvas)
+
+
 func _draw_overlay_layer(canvas: CanvasItem) -> void:
 	_get_renderer().draw_overlay_layer(self, canvas)
 
@@ -3412,6 +3423,14 @@ class _FighterBodyCanvas extends Node2D:
 	func _draw() -> void:
 		if owner_fighter != null:
 			owner_fighter._draw_body_inside_group(self)
+
+
+class _FighterExprCanvas extends Node2D:
+	var owner_fighter: Fighter = null
+
+	func _draw() -> void:
+		if owner_fighter != null:
+			owner_fighter._draw_expr_layer(self)
 
 
 class _FighterFrontArmsCanvas extends Node2D:

@@ -10,9 +10,9 @@ https://torvexen.github.io/octo-battle/
 
 ## Features
 
-- **Real-time 8-arm combat:** Each fighter dynamically allocates 8 cel-shaded comic arms across collar-anchored locomotion, swimming/idle reserve, strikes, guard, and grapples, with Tentacle Clash triggers on simultaneous hits.
+- **Real-time 8-arm combat & locomotion:** Each fighter dynamically allocates 8 UV-skinned hand-painted tentacles across metachronal 4-leg diagonal walking, idle martial-arts guards, asymmetrical converging strikes, shield guard, and grapples, with Tentacle Clash triggers on simultaneous hits.
 - **OCTO-FLOW combat depth:** Directional normals (`6L`, `6H` Overhead, `2H` Low), Air Throws, character-unique `6S` and `Air S` signature specials (Free + EX primed via Ink Action), Ink Surge combo cancels, Ink Veil clouds, and Wall Cling mobility.
-- **8 playable fighters + 2-phase boss:** Distinct species traits, alternate palettes (Original, Neon, Champion Gold), and animated hand-painted fighter mantles featuring hydrostatic breathing, secondary motion, spring neck physics, and reactive facial expressions (blink, glint, wince, KO).
+- **8 playable fighters + 2-phase boss:** Distinct species traits, alternate palettes (Original, Neon, Champion Gold), unified `CanvasGroup` compositing, and athletic animated hand-painted fighter mantles + UV-skinned tentacles featuring hydrostatic breathing, secondary motion, spring neck physics, and reactive facial expressions (blink, glint, wince, KO).
 - **Interactive stages & Wall Break:** Four arenas with active hazards and props (Coral Reef thermal vents, Sunken Temple destructible pillars, Abyssal Trench directional currents, Kraken's Throne volatile crystals) plus cracked-wall damage and cinematic arena-to-arena Wall Break transitions.
 - **8-stage Arcade campaign & adaptive AI:** Randomized gauntlet facing all 7 rivals and Abyssos across 3 difficulty presets (Easy, Medium, Hard), featuring opponent-habit adaptation, Abyssal Blessings at milestone stages, pre-fight dialogue, character epilogues, and S/A/B/C ranking.
 - **Game modes & deterministic replays:** 1P vs CPU, 2P Local (shared keyboard or gamepads), Training Mode (dummy behaviors, live input history, combo trials), Arcade Campaign, and deterministic 60Hz input replays (`user://octo_replay.dat`).
@@ -85,8 +85,8 @@ powershell -ExecutionPolicy Bypass -File .\tools\export_web.ps1
 ## Project Structure
 
 - `scenes/` - Main entry scene (`Main.tscn`).
-- `scripts/` - Core simulation, fighter state/traits/rendering (`Fighter.gd`, `FighterTraits.gd`, `FighterRenderer.gd`), directional move builders (`MoveData.gd`), procedural 8-arm IK (`ArmSystem.gd`), adaptive AI (`AIController.gd`), replay system (`ReplaySystem.gd`), stage/VFX/HUD layers, audio engine, and Arcade campaign logic.
-- `shaders/` - GLSL shaders for fighter silhouettes (`fighter_unified.gdshader`), painted mantle palette tinting (`mantle_tint.gdshader`), liquid ink meters (`ink_meter.gdshader`), and underwater caustics (`underwater_caustics.gdshader`).
-- `assets/` - Painted stage backgrounds, fighter portraits, fighter mantle sprites (`assets/fighters/`), stage props and cracked walls (`assets/props/`), announcer voice cues (`assets/sfx/`), UI fonts (`assets/fonts/`), and soundtrack WAV tracks (`assets/music/`).
+- `scripts/` - Core simulation, fighter state/traits/rendering (`Fighter.gd`, `FighterTraits.gd`, `FighterRenderer.gd`), directional move builders (`MoveData.gd`), 8-arm metachronal gait and UV-skinned tentacle IK (`ArmSystem.gd`), adaptive AI (`AIController.gd`), replay system (`ReplaySystem.gd`), stage/VFX/HUD layers, audio engine, and Arcade campaign logic.
+- `shaders/` - GLSL shaders for fighter silhouettes (`fighter_unified.gdshader`), painted mantle palette tinting (`mantle_tint.gdshader`), UV-skinned tentacle palette tinting (`tentacle_tint.gdshader`), liquid ink meters (`ink_meter.gdshader`), and underwater caustics (`underwater_caustics.gdshader`).
+- `assets/` - Painted stage backgrounds, fighter portraits, fighter mantle and tentacle sprites (`assets/fighters/`), stage props and cracked walls (`assets/props/`), announcer voice cues (`assets/sfx/`), UI fonts (`assets/fonts/`), and soundtrack WAV tracks (`assets/music/`).
 - `tools/` - Soundtrack synthesis script (`generate_soundtrack.mjs`) and Web export helper (`export_web.ps1`).
 - `docs/` - Compiled HTML5 / WebAssembly build served via GitHub Pages.

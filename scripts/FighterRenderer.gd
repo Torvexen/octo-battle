@@ -1,27 +1,29 @@
 class_name FighterRenderer
 extends RefCounted
 
-## Handles the 3-layer fighter render stack: back/passive arms -> painted mantle sprite (with
-## mantle_tint.gdshader) or procedural fallback -> active front arms, plus Desktop unified outline
-## vs WebGL fast rendering, posture offsets, expressive eyes, and combat status overlays.
+## Handles the unified 4-child CanvasGroup fighter render stack (all children at z_index = 0 on
+## Desktop for uniform Ink Veil/flash/rim compositing; fast Node2D on Web): back arms + body core ->
+## passive legs + Mantle-Crown Sandwich attack arms -> painted mantle (`mantle_tint.gdshader`) ->
+## reactive eyes/expressions -> guard shield arms (`tentacle_tint.gdshader`), plus posture & HUD badges.
 
 const MANTLE_SHADER_PATH: String = "res://shaders/mantle_tint.gdshader"
+const TENTACLE_SHADER_PATH: String = "res://shaders/tentacle_tint.gdshader"
 
 const MANTLE_LAYOUT: Dictionary = {
-	"titan":  {"scale": 0.46, "collar_cx": 34.5, "collar_off_y": -100.0, "collar_hw": 40.5, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.0,  0.022, 0.0)},
-	"spark":  {"scale": 0.40, "collar_cx": 53.0, "collar_off_y": -100.0, "collar_hw": 37.0, "breath_amp": 0.016, "sway_zone": Vector4(0.0,  0.34, 0.008, 3.0)},
-	"mirage": {"scale": 0.45, "collar_cx": 77.0, "collar_off_y": -100.0, "collar_hw": 34.0, "breath_amp": 0.013, "sway_zone": Vector4(0.46, 0.0,  0.022, 0.0)},
-	"cloud":  {"scale": 0.47, "collar_cx": 24.5, "collar_off_y": -100.0, "collar_hw": 47.5, "breath_amp": 0.018, "sway_zone": Vector4(0.34, 0.0,  0.020, 2.0)},
-	"zephyr": {"scale": 0.46, "collar_cx": 69.5, "collar_off_y": -100.0, "collar_hw": 37.5, "breath_amp": 0.014, "sway_zone": Vector4(0.42, 0.0,  0.024, 0.0)},
-	"terra":  {"scale": 0.46, "collar_cx": 21.5, "collar_off_y": -100.0, "collar_hw": 42.5, "breath_amp": 0.007, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
-	"blaze":  {"scale": 0.45, "collar_cx": 64.5, "collar_off_y": -100.0, "collar_hw": 45.5, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.36, 0.022, 1.0)},
-	"aqua":   {"scale": 0.45, "collar_cx": 62.0, "collar_off_y": -100.0, "collar_hw": 47.0, "breath_amp": 0.016, "sway_zone": Vector4(0.36, 0.34, 0.020, 1.0)},
-	"kraken": {"scale": 0.45, "collar_cx": 30.0, "collar_off_y": -100.0, "collar_hw": 33.0, "breath_amp": 0.011, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
+	"titan":  {"scale": 0.34, "collar_cx": 20.0, "collar_off_y": -86.0, "collar_hw": 46.0, "neck_h": 74.0, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.0,  0.022, 0.0)},
+	"spark":  {"scale": 0.34, "collar_cx": 53.0, "collar_off_y": -84.0, "collar_hw": 36.0, "neck_h": 78.0, "breath_amp": 0.016, "sway_zone": Vector4(0.0,  0.34, 0.008, 3.0)},
+	"mirage": {"scale": 0.32, "collar_cx": 74.0, "collar_off_y": -84.0, "collar_hw": 36.0, "neck_h": 82.0, "breath_amp": 0.013, "sway_zone": Vector4(0.46, 0.0,  0.022, 0.0)},
+	"cloud":  {"scale": 0.36, "collar_cx": 24.5, "collar_off_y": -80.0, "collar_hw": 42.0, "neck_h": 72.0, "breath_amp": 0.018, "sway_zone": Vector4(0.34, 0.0,  0.020, 2.0)},
+	"zephyr": {"scale": 0.33, "collar_cx": 66.0, "collar_off_y": -78.0, "collar_hw": 38.0, "neck_h": 78.0, "breath_amp": 0.014, "sway_zone": Vector4(0.42, 0.0,  0.024, 0.0)},
+	"terra":  {"scale": 0.35, "collar_cx": 22.0, "collar_off_y": -80.0, "collar_hw": 44.0, "neck_h": 72.0, "breath_amp": 0.007, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
+	"blaze":  {"scale": 0.31, "collar_cx": 64.5, "collar_off_y": -86.0, "collar_hw": 40.0, "neck_h": 80.0, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.36, 0.022, 1.0)},
+	"aqua":   {"scale": 0.33, "collar_cx": 58.0, "collar_off_y": -78.0, "collar_hw": 40.0, "neck_h": 80.0, "breath_amp": 0.016, "sway_zone": Vector4(0.36, 0.34, 0.020, 1.0)},
+	"kraken": {"scale": 0.36, "collar_cx": 30.0, "collar_off_y": -84.0, "collar_hw": 44.0, "neck_h": 86.0, "breath_amp": 0.011, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
 }
 
 # Verified 256x256 sprite-space eye ellipses (x, y, rx, ry) used for dynamic blink, wince, glint, and KO overlays.
 const EYE_ANCHORS: Dictionary = {
-	"titan":  {"near": Vector4(165.0, 134.0, 14.0, 9.0),  "far": Vector4(224.0, 134.0, 8.0, 7.0)},
+	"titan":  {"near": Vector4(170.0, 129.0, 13.5, 8.5),  "far": Vector4(227.5, 130.5, 7.5, 6.5)},
 	"spark":  {"near": Vector4(164.0, 152.0, 12.0, 10.0)},
 	"mirage": {"near": Vector4(181.0, 165.0, 13.0, 11.0)},
 	"cloud":  {"near": Vector4(135.0, 174.0, 14.0, 15.0), "far": Vector4(211.0, 169.0, 9.0, 14.0)},
@@ -45,6 +47,7 @@ const PALETTE1_SHADER_PARAMS: Dictionary = {
 
 static var _mantle_unit_cache: Dictionary = {}
 static var _mantle_tex_cache: Dictionary = {}
+static var _tentacle_tex_cache: Dictionary = {}
 static var _unit_ellipse_poly: PackedVector2Array = PackedVector2Array()
 
 var _work_mantle_poly: PackedVector2Array = PackedVector2Array()
@@ -77,6 +80,13 @@ func ensure_render_layers(f: Fighter) -> void:
 		f._body_group = cg
 	f.add_child(f._body_group)
 
+	var t_mat := ShaderMaterial.new()
+	var t_sh: Shader = load(TENTACLE_SHADER_PATH) as Shader
+	if t_sh != null:
+		t_mat.shader = t_sh
+	f._tentacle_mat = t_mat
+
+	# All CanvasGroup children MUST keep z_index = 0 so Godot 4 composites head, eyes, and arms as one unified layer.
 	var body_c := Fighter._FighterBodyCanvas.new()
 	body_c.name = "BodyCanvas"
 	body_c.owner_fighter = f
@@ -86,7 +96,7 @@ func ensure_render_layers(f: Fighter) -> void:
 
 	var m_spr := Sprite2D.new()
 	m_spr.name = "MantleSprite"
-	m_spr.z_index = 1
+	m_spr.z_index = 0
 	m_spr.centered = true
 	m_spr.visible = false
 	var m_mat := ShaderMaterial.new()
@@ -98,10 +108,17 @@ func ensure_render_layers(f: Fighter) -> void:
 	f._mantle_sprite = m_spr
 	f._mantle_mat = m_mat
 
+	var expr_c := Fighter._FighterExprCanvas.new()
+	expr_c.name = "ExprCanvas"
+	expr_c.owner_fighter = f
+	expr_c.z_index = 0
+	f._body_group.add_child(expr_c)
+	f._expr_canvas = expr_c
+
 	var front_c := Fighter._FighterFrontArmsCanvas.new()
 	front_c.name = "FrontArmsCanvas"
 	front_c.owner_fighter = f
-	front_c.z_index = 2
+	front_c.z_index = 0
 	f._body_group.add_child(front_c)
 	f._front_arms_canvas = front_c
 
@@ -113,7 +130,7 @@ func ensure_render_layers(f: Fighter) -> void:
 	f._overlay_canvas = over_c
 
 
-## Attaches the fighter's painted mantle Sprite2D (if available in assets/fighters/) with palette shader uniforms.
+## Attaches the fighter's painted mantle Sprite2D and optional UV-skinned tentacle texture with palette uniforms.
 func configure_mantle_sprite(f: Fighter) -> void:
 	ensure_render_layers(f)
 	var codename: String = str(f.data.get("codename", ""))
@@ -126,26 +143,44 @@ func configure_mantle_sprite(f: Fighter) -> void:
 		if tex != null:
 			_mantle_tex_cache[tex_path] = tex
 
+	var tent_path: String = "res://assets/fighters/tentacle_%s.png" % codename
+	var tent_tex: Texture2D = null
+	if _tentacle_tex_cache.has(tent_path):
+		tent_tex = _tentacle_tex_cache[tent_path]
+	elif ResourceLoader.exists(tent_path):
+		tent_tex = load(tent_path) as Texture2D
+		if tent_tex != null:
+			_tentacle_tex_cache[tent_path] = tent_tex
+
 	f._has_painted_mantle = (tex != null)
+	f._tentacle_tex = tent_tex
+	f._has_painted_tentacles = (tent_tex != null)
+	if f._body_canvas != null:
+		f._body_canvas.material = f._tentacle_mat if f._has_painted_tentacles else null
+	if f._front_arms_canvas != null:
+		f._front_arms_canvas.material = f._tentacle_mat if f._has_painted_tentacles else null
+
 	if f._mantle_sprite == null:
 		return
 	f._mantle_sprite.texture = tex
 	f._mantle_sprite.visible = f._has_painted_mantle
-	if f._mantle_mat != null:
-		var pal_mode: int = clampi(f.fighter_palette, 0, 2)
-		f._mantle_mat.set_shader_parameter("palette_mode", pal_mode)
+	var pal_mode: int = clampi(f.fighter_palette, 0, 2)
+	for sh_mat in [f._mantle_mat, f._tentacle_mat]:
+		if sh_mat == null:
+			continue
+		sh_mat.set_shader_parameter("palette_mode", pal_mode)
 		if pal_mode == 1 and PALETTE1_SHADER_PARAMS.has(codename):
 			var sp: Dictionary = PALETTE1_SHADER_PARAMS[codename]
-			f._mantle_mat.set_shader_parameter("hue_shift", float(sp["hue"]))
-			f._mantle_mat.set_shader_parameter("sat_mult", float(sp["sat"]))
-			f._mantle_mat.set_shader_parameter("val_mult", float(sp["val"]))
-			f._mantle_mat.set_shader_parameter("alt_tint_color", sp["tint"])
-			f._mantle_mat.set_shader_parameter("alt_tint_mix", float(sp["mix"]))
+			sh_mat.set_shader_parameter("hue_shift", float(sp["hue"]))
+			sh_mat.set_shader_parameter("sat_mult", float(sp["sat"]))
+			sh_mat.set_shader_parameter("val_mult", float(sp["val"]))
+			sh_mat.set_shader_parameter("alt_tint_color", sp["tint"])
+			sh_mat.set_shader_parameter("alt_tint_mix", float(sp["mix"]))
 		else:
-			f._mantle_mat.set_shader_parameter("hue_shift", 0.0)
-			f._mantle_mat.set_shader_parameter("sat_mult", 1.0)
-			f._mantle_mat.set_shader_parameter("val_mult", 1.0)
-			f._mantle_mat.set_shader_parameter("alt_tint_mix", 0.0)
+			sh_mat.set_shader_parameter("hue_shift", 0.0)
+			sh_mat.set_shader_parameter("sat_mult", 1.0)
+			sh_mat.set_shader_parameter("val_mult", 1.0)
+			sh_mat.set_shader_parameter("alt_tint_mix", 0.0)
 	update_body_shader_uniforms(f)
 	queue_all_redraws(f)
 
@@ -155,6 +190,8 @@ func queue_all_redraws(f: Fighter) -> void:
 	f.queue_redraw()
 	if f._body_canvas != null:
 		f._body_canvas.queue_redraw()
+	if f._expr_canvas != null:
+		f._expr_canvas.queue_redraw()
 	if f._front_arms_canvas != null:
 		f._front_arms_canvas.queue_redraw()
 	if f._overlay_canvas != null:
@@ -178,6 +215,13 @@ static func get_collar_half_width(data: Dictionary) -> float:
 	var codename: String = str(data.get("codename", ""))
 	var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "collar_hw": 40.0})
 	return float(lay["scale"]) * float(lay.get("collar_hw", 40.0))
+
+
+## Returns the calibrated neck/shoulder pivot height above floor (in body_scale = 1.0 units).
+static func get_neck_height(data: Dictionary) -> float:
+	var codename: String = str(data.get("codename", ""))
+	var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"neck_h": 35.0})
+	return float(lay.get("neck_h", 35.0))
 
 
 ## Advances purely visual spring-damper head offset, neck tilt, turn squash, shear, and impact wobble.
@@ -225,6 +269,19 @@ func step_visual_springs(f: Fighter, dt: float) -> void:
 				target_off = Vector2(dir_f * 8.5 * s, 1.5 * s)
 				target_tilt = dir_f * 0.16
 				target_shear = 0.018
+		Fighter.State.AIRBORNE:
+			if f.velocity.y < -95.0:
+				target_off = Vector2(dir_f * 3.5 * s, -4.0 * s)
+				target_tilt = dir_f * 0.14 + clampf(f.velocity.x * 0.00048, -0.20, 0.20)
+				target_shear = 0.010
+			elif absf(f.velocity.y) <= 95.0:
+				target_off = Vector2(0.0, -2.0 * s)
+				target_tilt = clampf(f.velocity.x * 0.00032, -0.14, 0.14)
+				target_shear = 0.0
+			else:
+				target_off = Vector2(dir_f * 2.5 * s, 2.0 * s)
+				target_tilt = dir_f * 0.09 + clampf(f.velocity.x * 0.00028, -0.12, 0.12)
+				target_shear = 0.006
 		Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN:
 			target_off = Vector2(-dir_f * 7.0 * s, -3.0 * s)
 			target_tilt = -dir_f * 0.24
@@ -261,12 +318,13 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	if f._mantle_sprite != null and f._has_painted_mantle:
 		f._mantle_sprite.visible = true
 		var codename: String = str(f.data.get("codename", ""))
-		var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "collar_cx": 40.0, "collar_off_y": -100.0, "collar_hw": 40.0, "breath_amp": 0.014, "sway_zone": Vector4(0.36, 0.0, 0.016, 0.0)})
+		var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "collar_cx": 40.0, "collar_off_y": -100.0, "collar_hw": 40.0, "neck_h": 35.0, "breath_amp": 0.014, "sway_zone": Vector4(0.36, 0.0, 0.016, 0.0)})
 		var l_scale: float = float(lay["scale"])
 		var collar_cx: float = float(lay.get("collar_cx", 40.0))
 		var collar_off_y: float = float(lay.get("collar_off_y", -100.0))
+		var neck_h: float = float(lay.get("neck_h", 35.0))
 		var dir_f: float = 1.0 if f.facing >= 0 else -1.0
-		var neck_pos := Vector2(f._vis_head_off.x, -35.0 * s + f._cached_bob_y + f._vis_head_off.y)
+		var neck_pos := Vector2(f._vis_head_off.x, -neck_h * s + f._cached_bob_y + f._vis_head_off.y)
 		f._mantle_sprite.flip_h = false
 		f._mantle_sprite.offset = Vector2(-collar_cx, collar_off_y)
 		f._mantle_sprite.position = neck_pos
@@ -297,6 +355,19 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	elif f._mantle_sprite != null:
 		f._mantle_sprite.visible = false
 
+	if f._tentacle_mat != null and f._has_painted_tentacles:
+		if f._use_web_fast_render:
+			f._tentacle_mat.set_shader_parameter("flash_color", f.flash_color)
+			f._tentacle_mat.set_shader_parameter("flash_amount", flash_amt)
+			f._tentacle_mat.set_shader_parameter("armor_amount", armor_amt)
+			f._tentacle_mat.set_shader_parameter("rage_amount", rage_amt)
+			f._tentacle_mat.set_shader_parameter("body_alpha", f.camo_alpha)
+		else:
+			f._tentacle_mat.set_shader_parameter("flash_amount", 0.0)
+			f._tentacle_mat.set_shader_parameter("armor_amount", 0.0)
+			f._tentacle_mat.set_shader_parameter("rage_amount", 0.0)
+			f._tentacle_mat.set_shader_parameter("body_alpha", 1.0)
+
 	if f._use_web_fast_render:
 		if f._body_group != null:
 			var mod_c := Color(1.0, 1.0, 1.0, f.camo_alpha)
@@ -308,12 +379,13 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 				var fc := Color(f.flash_color.r, f.flash_color.g, f.flash_color.b, f.camo_alpha)
 				mod_c = mod_c.lerp(fc, clampf(flash_amt * 0.85, 0.0, 0.85))
 			if f._has_painted_mantle:
-				# On Web, mantle shader applies flash/armor/rage/alpha directly; modulate arm canvases only to prevent double tinting.
+				# On Web, mantle/tentacle shaders apply flash/armor/rage/alpha directly; modulate arm canvases only for vector fallbacks.
 				f._body_group.modulate = Color.WHITE
+				var arm_mod: Color = Color.WHITE if f._has_painted_tentacles else mod_c
 				if f._body_canvas != null:
-					f._body_canvas.modulate = mod_c
+					f._body_canvas.modulate = arm_mod
 				if f._front_arms_canvas != null:
-					f._front_arms_canvas.modulate = mod_c
+					f._front_arms_canvas.modulate = arm_mod
 			else:
 				f._body_group.modulate = mod_c
 				if f._body_canvas != null:
@@ -328,10 +400,12 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	var acc_col: Color = colors["accent"]
 	var outline_col: Color = sh_col.darkened(0.56)
 	var rim_col: Color = get_stage_rim_color(f.active_stage_id).lerp(acc_col.lightened(0.35), 0.28)
+	var out_px: float = (1.55 if f._has_painted_tentacles else 2.8) * clampf(s, 0.92, 1.25)
+	var rim_str: float = 0.12 if f._has_painted_tentacles else 0.42
 	f._body_mat.set_shader_parameter("outline_color", outline_col)
-	f._body_mat.set_shader_parameter("outline_px", 2.8 * clampf(s, 0.92, 1.25))
+	f._body_mat.set_shader_parameter("outline_px", out_px)
 	f._body_mat.set_shader_parameter("rim_color", rim_col)
-	f._body_mat.set_shader_parameter("rim_strength", 0.42)
+	f._body_mat.set_shader_parameter("rim_strength", rim_str)
 	f._body_mat.set_shader_parameter("flash_color", f.flash_color)
 	f._body_mat.set_shader_parameter("flash_amount", flash_amt)
 	f._body_mat.set_shader_parameter("rage_amount", rage_amt)
@@ -375,6 +449,8 @@ func get_body_posture(f: Fighter) -> Dictionary:
 			_:
 				bob_y += sin(f.anim_time * 4.2) * 3.0
 	elif f.state == Fighter.State.WALK:
+		var walk_bob: float = sin(f.arm_system.gait_phase * 2.0) * 3.5 if f.arm_system != null else 0.0
+		bob_y += walk_bob
 		if st == "fire":
 			bob_y += -absf(sin(f.anim_time * 12.0)) * 5.0
 			base_tilt = dir_f * 0.10
@@ -385,6 +461,8 @@ func get_body_posture(f: Fighter) -> Dictionary:
 		elif st == "water":
 			bob_y += sin(f.anim_time * 6.0) * 3.2
 			base_tilt = clampf(f.velocity.x * 0.00050, -0.22, 0.22)
+		elif st == "titan":
+			base_tilt = dir_f * 0.05 + clampf(f.velocity.x * 0.00032, -0.16, 0.16)
 
 	if f.state == Fighter.State.CROUCH_ANCHOR:
 		bob_y = 14.0 + hover_off_y * 0.4
@@ -430,7 +508,8 @@ func draw_base_aura(f: Fighter) -> void:
 	f.draw_circle(Vector2.ZERO, 62.0, Color(0.0, 0.04, 0.10, 0.42 * sh_scale))
 	f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	var mantle_pos := Vector2(0.0, -58.0 * s + f._cached_bob_y)
+	var neck_h: float = get_neck_height(f.data)
+	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 23.0) * s + f._cached_bob_y + f._vis_head_off.y)
 
 	# Abyssal Rage / Gatekeeper Void / Phase 2 Boss Aura
 	if f.is_sub_boss and f.state != Fighter.State.KO:
@@ -482,20 +561,26 @@ func draw_body_inside_group(f: Fighter, canvas: CanvasItem) -> void:
 	var arm_thick: float = float(f.data.get("arm_thickness", 1.0))
 	var active_atk: bool = (f.state == Fighter.State.ATTACK_ACTIVE)
 
-	# 1. Back 4 arms (indices 0..3) behind the mantle
-	f.arm_system.draw_arm_layer(canvas, 0, colors, style, s, active_atk, arm_thick, 1.0)
-	# 2. Passive front arms (LOCOMOTION/IDLE) tucked cleanly beneath the sculpted mantle rim
-	f.arm_system.draw_arm_layer(canvas, 1, colors, style, s, active_atk, arm_thick, 1.0)
+	# 1. Back 4 arms (indices 0..3) behind the body core & mantle
+	var t_tex: Texture2D = f._tentacle_tex
+	f.arm_system.draw_arm_layer(canvas, 0, colors, style, s, active_atk, arm_thick, 1.0, t_tex)
+	# 2. Passive front arms (LOCOMOTION/IDLE) tucked cleanly beneath the sculpted mantle base
+	f.arm_system.draw_arm_layer(canvas, 1, colors, style, s, active_atk, arm_thick, 1.0, t_tex)
 
-	# When using the painted Sprite2D (rendered at z_index = 1), active front arms render at z_index = 2 in draw_front_arms_layer().
-	if not f._has_painted_mantle:
+	# When using the painted Sprite2D (rendered at z_index = 1):
+	# - Fighters with UV-skinned painted tentacles draw ATTACK/GRAPPLE behind the jaw/crown (pass_mode = 3) for seamless roots,
+	#   while GUARD stays in FrontArmsCanvas (pass_mode = 4) at z_index = 3.
+	if f._has_painted_mantle:
+		if f._has_painted_tentacles:
+			f.arm_system.draw_arm_layer(canvas, 3, colors, style, s, active_atk, arm_thick, 1.0, t_tex)
+	else:
 		# 3. Procedural octopus mantle/head fallback when painted sprite is unavailable
 		var mantle_pos := Vector2(0.0, -58.0 * s + f._cached_bob_y)
 		canvas.draw_set_transform(mantle_pos, f._cached_tilt, f.squash)
 		draw_mantle(f, canvas, colors, style, s, 1.0)
 		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		# 4. Active combat front arms
-		f.arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, arm_thick, 1.0)
+		f.arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, arm_thick, 1.0, t_tex)
 
 
 ## Renders dynamic blink eyelids, hit wince chevrons, KO X_X eyes, and power glints directly over painted eye anchors.
@@ -508,12 +593,13 @@ func draw_painted_expressions(f: Fighter, canvas: CanvasItem) -> void:
 		return
 	var s: float = float(f.data.get("body_scale", 1.0))
 	var colors: Dictionary = f.data["colors"]
-	var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "collar_cx": 40.0, "collar_off_y": -100.0})
+	var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "collar_cx": 40.0, "collar_off_y": -100.0, "neck_h": 35.0})
 	var l_scale: float = float(lay["scale"])
 	var collar_cx: float = float(lay.get("collar_cx", 40.0))
 	var collar_off_y: float = float(lay.get("collar_off_y", -100.0))
+	var neck_h: float = float(lay.get("neck_h", 35.0))
 	var dir_f: float = 1.0 if f.facing >= 0 else -1.0
-	var neck_pos := Vector2(f._vis_head_off.x, -35.0 * s + f._cached_bob_y + f._vis_head_off.y)
+	var neck_pos := Vector2(f._vis_head_off.x, -neck_h * s + f._cached_bob_y + f._vis_head_off.y)
 	var spr_scale := Vector2(dir_f * l_scale * s * f.squash.x * f._vis_turn_sx, l_scale * s * f.squash.y)
 	var aa: bool = not f._use_web_fast_render
 	var alpha_m: float = f.camo_alpha if f._use_web_fast_render else 1.0
@@ -603,7 +689,7 @@ func _build_ellipse_poly(center: Vector2, rx: float, ry: float) -> PackedVector2
 	return pts
 
 
-## Renders foreground attacking/guarding/grappling arms, dynamic facial expressions, and suction-cup/elemental smears in front of the mantle.
+## Renders foreground attacking/guarding/grappling arms and suction-cup/elemental overlays in front of the mantle.
 func draw_front_arms_layer(f: Fighter, canvas: CanvasItem) -> void:
 	if f.data.is_empty() or not f._has_painted_mantle:
 		return
@@ -613,15 +699,14 @@ func draw_front_arms_layer(f: Fighter, canvas: CanvasItem) -> void:
 	var arm_thick: float = float(f.data.get("arm_thickness", 1.0))
 	var active_atk: bool = (f.state == Fighter.State.ATTACK_ACTIVE)
 
-	# 4a. Expressive eye overlays directly on top of painted mantle (behind front attack arms)
-	draw_painted_expressions(f, canvas)
-
-	# 4b. Active combat front arms crossing cleanly in front of the painted mantle Sprite2D
-	f.arm_system.draw_arm_layer(canvas, 2, colors, style, s, active_atk, arm_thick, 1.0)
+	# Guard arms (or all active combat arms on unmigrated fighters) render in front of the mantle.
+	var front_pass: int = 4 if f._has_painted_tentacles else 2
+	f.arm_system.draw_arm_layer(canvas, front_pass, colors, style, s, active_atk, arm_thick, 1.0, f._tentacle_tex)
 
 	# Subtle state reaction overlays for painted sprites (KO dizzy halo / victory gleam)
 	var aa: bool = not f._use_web_fast_render
-	var mantle_pos := Vector2(f._vis_head_off.x, -68.0 * s + f._cached_bob_y + f._vis_head_off.y)
+	var neck_h: float = get_neck_height(f.data)
+	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 33.0) * s + f._cached_bob_y + f._vis_head_off.y)
 	if f.state == Fighter.State.KO:
 		var halo_c: Color = Color(1.0, 0.90, 0.35, 0.92)
 		for si in range(3):
@@ -652,7 +737,8 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 	f.arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, f.is_anchored(), is_all_free_air, clampf(f.guard_hp / 100.0, 0.0, 1.0), str(f.data.get("style", "")), is_heavy_or_sup)
 
 	var bob_y: float = f._cached_bob_y + f._vis_head_off.y
-	var mantle_pos := Vector2(f._vis_head_off.x, -64.0 * s + bob_y)
+	var neck_h: float = get_neck_height(f.data)
+	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 29.0) * s + bob_y)
 
 	# Transient elemental hit reaction overlay on struck defender
 	if f.elem_react_timer > 0.0:
@@ -718,7 +804,7 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 		canvas.draw_circle(b_center + Vector2(-22.0 * s, -22.0 * s), 12.0 * s, Color(1.0, 1.0, 1.0, 0.72))
 
 	# Player tag badge above head (P1 / P2 / CPU)
-	var tag_y: float = (-138.0 if f._has_painted_mantle else -126.0) * s + bob_y
+	var tag_y: float = (-(neck_h + 78.0) if f._has_painted_tentacles else (-(neck_h + 100.0) if f._has_painted_mantle else -126.0)) * s + bob_y
 	var badge_col: Color = Color("#38bdf8") if f.player_idx == 0 else (Color("#f43f5e") if not f.is_ai else Color("#fb923c"))
 	var tri_out := PackedVector2Array([
 		Vector2(0.0, tag_y + 12.0),
