@@ -46,6 +46,9 @@ var ko_flash_timer: float = 0.0
 var ko_flash_dur: float = 0.46
 var ko_flash_pos: Vector2 = Vector2(640.0, 360.0)
 var ko_flash_color: Color = Color("#ffd166")
+var climax_heat: float = 0.0
+var _giant_sil: Dictionary = {}
+var _fg_motes: Array[Dictionary] = []
 
 
 ## Sets the current crack stage (0=intact, 1=cracked, 2=broken) for left and right arena walls.
@@ -355,6 +358,58 @@ func setup(p_stage_id: int) -> void:
 	prop_crystal_tex = GameState.load_texture("res://assets/props/prop_throne_crystal.png")
 	ko_flash_timer = 0.0
 	ko_flash_pos = Vector2(640.0, 360.0)
+	climax_heat = 0.0
+	var g_kind: String = "manta"
+	var g_col: Color = Color("#052236")
+	var g_y: float = 152.0
+	var g_sz: float = 78.0
+	var g_spd: float = 24.0
+	match stage_id:
+		GameState.StageId.SUNKEN_TEMPLE:
+			g_kind = "turtle"
+			g_col = Color("#051e26")
+			g_y = 140.0
+			g_sz = 72.0
+			g_spd = 18.0
+		GameState.StageId.ABYSSAL_TRENCH:
+			g_kind = "whale"
+			g_col = Color("#030a18")
+			g_y = 132.0
+			g_sz = 112.0
+			g_spd = 20.0
+		GameState.StageId.KRAKEN_THRONE:
+			g_kind = "kraken"
+			g_col = Color("#0c041a")
+			g_y = 128.0
+			g_sz = 96.0
+			g_spd = 16.0
+	_giant_sil = {
+		"kind": g_kind,
+		"x": randf_range(160.0, 1080.0),
+		"y": g_y,
+		"vx": g_spd * (1.0 if randf() < 0.5 else -1.0),
+		"sz": g_sz,
+		"col": g_col,
+		"phase": randf_range(0.0, TAU),
+	}
+	_fg_motes.clear()
+	var mote_cnt: int = 7 if _is_web else 12
+	var mote_col: Color = Color("#7dd3fc")
+	match stage_id:
+		GameState.StageId.SUNKEN_TEMPLE: mote_col = Color("#5eead4")
+		GameState.StageId.ABYSSAL_TRENCH: mote_col = Color("#818cf8")
+		GameState.StageId.KRAKEN_THRONE: mote_col = Color("#c084fc")
+	for m_i in range(mote_cnt):
+		_fg_motes.append({
+			"x": randf_range(-260.0, 1540.0),
+			"y": randf_range(90.0, 690.0),
+			"r": randf_range(6.0, 14.0),
+			"vx": randf_range(-18.0, 18.0),
+			"vy": randf_range(-16.0, -5.0),
+			"col": mote_col,
+			"a": randf_range(0.14, 0.26),
+			"p": randf_range(0.0, TAU),
+		})
 
 	bubbles.clear()
 	critters.clear()
@@ -465,6 +520,70 @@ func trigger_super_flash(col: Color) -> void:
 	super_flash_color = col
 
 
+## Syncs normalized combat intensity (0..1) so ambient arena glow and embers pulse harder near climax.
+func set_climax_heat(heat: float) -> void:
+	climax_heat = clampf(heat, 0.0, 1.0)
+
+
+## Startles nearby background wildlife away from a heavy impact, wall break, super, or KO.
+func scatter_wildlife(origin: Vector2, strength: float = 1.0) -> void:
+	var boost: float = clampf(strength, 0.35, 1.8)
+	for c in critters:
+		var dx: float = float(c["x"]) - origin.x
+		var dy: float = float(c["y"]) - origin.y
+		var d: float = sqrt(dx * dx + dy * dy)
+		if d < 560.0:
+			var dir_x: float = 1.0 if dx >= 0.0 else -1.0
+			var base_vx: float = float(c.get("base_vx", c["vx"]))
+			c["base_vx"] = base_vx
+			c["vx"] = dir_x * (absf(base_vx) + 190.0 * boost * (1.0 - d / 640.0))
+			c["burst_t"] = 1.35
+
+
+## Draws soft 2.5D foreground silhouettes and bioluminescent plankton motes above fighters and VFX.
+func draw_foreground_layer(canvas: CanvasItem, cam_x_val: float) -> void:
+	var px: float = cam_x_val - 640.0
+	var wb: Vector2 = _get_world_x_bounds()
+	var fg_col := Color(0.015, 0.045, 0.095, 0.28)
+	match stage_id:
+		GameState.StageId.SUNKEN_TEMPLE: fg_col = Color(0.012, 0.040, 0.068, 0.30)
+		GameState.StageId.ABYSSAL_TRENCH: fg_col = Color(0.008, 0.018, 0.048, 0.34)
+		GameState.StageId.KRAKEN_THRONE: fg_col = Color(0.025, 0.008, 0.045, 0.32)
+
+	# Outer corner foreground kelp/coral framing (parallax 1.26x, soft rounded silhouettes tucked low at screen edges)
+	var fg_anchors: Array = [
+		[wb.x + 140.0, 1.0, 96.0],
+		[-115.0, 1.0, 82.0],
+		[1395.0, -1.0, 82.0],
+		[wb.y - 140.0, -1.0, 96.0],
+	]
+	for fa in fg_anchors:
+		var ax: float = float(fa[0]) - px * 0.26
+		var side_s: float = float(fa[1])
+		var fh: float = float(fa[2])
+		var sway: float = sin(time * 1.45 + ax * 0.01) * 8.0
+		var poly := PackedVector2Array([
+			Vector2(ax - side_s * 96.0, 790.0),
+			Vector2(ax - side_s * 74.0 + sway * 0.2, 728.0 - fh * 0.42),
+			Vector2(ax - side_s * 38.0 + sway * 0.5, 724.0 - fh * 0.78),
+			Vector2(ax - side_s * 8.0 + sway * 0.7, 722.0 - fh * 0.90),
+			Vector2(ax + side_s * 24.0 + sway * 0.5, 726.0 - fh * 0.74),
+			Vector2(ax + side_s * 54.0 + sway * 0.3, 732.0 - fh * 0.44),
+			Vector2(ax + side_s * 88.0, 790.0),
+		])
+		canvas.draw_colored_polygon(poly, fg_col)
+
+	# Soft drifting foreground plankton / bioluminescent motes
+	if GameState.tex_glow != null:
+		for m in _fg_motes:
+			var mx: float = float(m["x"]) - px * 0.32 + sin(time * 1.6 + float(m["p"])) * 14.0
+			var my: float = float(m["y"]) + cos(time * 1.2 + float(m["p"])) * 8.0
+			var mr: float = float(m["r"])
+			var mc: Color = m["col"]
+			var ma: float = float(m["a"]) * (0.72 + 0.28 * sin(time * 2.4 + float(m["p"]))) * (1.0 + climax_heat * 0.32)
+			canvas.draw_texture_rect(GameState.tex_glow, Rect2(mx - mr, my - mr, mr * 2.0, mr * 2.0), false, Color(mc.r, mc.g, mc.b, minf(0.40, ma)))
+
+
 func _process(dt: float) -> void:
 	if paused:
 		return
@@ -479,11 +598,32 @@ func _process(dt: float) -> void:
 			b["y"] = Fighter.FLOOR_Y + 25.0
 			b["x"] = randf_range(-160.0, 1440.0)
 	for c in critters:
+		if float(c.get("burst_t", 0.0)) > 0.0:
+			c["burst_t"] = maxf(0.0, float(c["burst_t"]) - dt)
+			var bvx: float = float(c.get("base_vx", c["vx"]))
+			c["vx"] = lerpf(float(c["vx"]), bvx, clampf(dt * 2.6, 0.0, 1.0))
 		c["x"] = float(c["x"]) + float(c["vx"]) * dt
-		if float(c["x"]) < -220.0:
-			c["x"] = 1500.0
-		elif float(c["x"]) > 1500.0:
-			c["x"] = -220.0
+		if float(c["x"]) < -260.0:
+			c["x"] = 1540.0
+		elif float(c["x"]) > 1540.0:
+			c["x"] = -260.0
+	if not _giant_sil.is_empty():
+		var g_wb: Vector2 = _get_world_x_bounds()
+		_giant_sil["x"] = float(_giant_sil["x"]) + float(_giant_sil["vx"]) * dt
+		if float(_giant_sil["vx"]) > 0.0 and float(_giant_sil["x"]) > g_wb.y + 180.0:
+			_giant_sil["x"] = g_wb.x - 180.0
+		elif float(_giant_sil["vx"]) < 0.0 and float(_giant_sil["x"]) < g_wb.x - 180.0:
+			_giant_sil["x"] = g_wb.y + 180.0
+	for m in _fg_motes:
+		m["x"] = float(m["x"]) + float(m["vx"]) * dt
+		m["y"] = float(m["y"]) + float(m["vy"]) * dt
+		if float(m["y"]) < 40.0:
+			m["y"] = 720.0
+			m["x"] = randf_range(-260.0, 1540.0)
+		if float(m["x"]) < -340.0:
+			m["x"] = 1620.0
+		elif float(m["x"]) > 1620.0:
+			m["x"] = -340.0
 	for em in _embers:
 		em["y"] = float(em["y"]) - float(em["spd"]) * (1.45 if boss_phase2_active else 1.0) * dt
 		if float(em["y"]) < -20.0:
@@ -710,6 +850,73 @@ func _draw() -> void:
 		# Graceful fallback gradient if texture is unavailable
 		draw_rect(Rect2(min_x, -120.0, span_w, 980.0), Color("#083344"))
 		draw_rect(Rect2(min_x, Fighter.FLOOR_Y, span_w, 260.0), Color("#264653"))
+
+		# Soft climax ambient pulse near deep arena floor as battle heat peaks
+		if climax_heat > 0.20 and GameState.tex_glow != null:
+			var heat_k: float = (climax_heat - 0.20) / 0.80
+			var pulse_h: float = 0.72 + 0.28 * sin(time * 4.2)
+			var h_col: Color = Color("#f43f5e") if (stage_id == GameState.StageId.KRAKEN_THRONE or boss_phase2_active) else (Color("#38bdf8") if stage_id == GameState.StageId.CORAL_REEF else Color("#a855f7"))
+			draw_texture_rect(GameState.tex_glow, Rect2(200.0 - px * 0.1, 220.0, 880.0, 480.0), false, Color(h_col.r, h_col.g, h_col.b, 0.11 * heat_k * pulse_h))
+
+	# 1a. Distant Deep-Water Giant Silhouette (manta / turtle / whale / colossal kraken shadow)
+	if not _giant_sil.is_empty():
+		var gx: float = float(_giant_sil["x"]) - px * 0.10
+		var gy: float = float(_giant_sil["y"]) + sin(time * 0.65 + float(_giant_sil["phase"])) * 14.0
+		var gsz: float = float(_giant_sil["sz"])
+		var gdir: float = 1.0 if float(_giant_sil["vx"]) >= 0.0 else -1.0
+		var gcol_b: Color = _giant_sil["col"]
+		var gc := Color(gcol_b.r, gcol_b.g, gcol_b.b, 0.16 if stage_id == GameState.StageId.CORAL_REEF else 0.24)
+		var flap: float = sin(time * 1.4 + float(_giant_sil["phase"])) * gsz * 0.18
+		var gkind: String = str(_giant_sil["kind"])
+		if gkind == "manta":
+			var mp := PackedVector2Array([
+				Vector2(gx + gdir * gsz * 0.88, gy),
+				Vector2(gx + gdir * gsz * 0.58, gy - gsz * 0.20 + flap * 0.35),
+				Vector2(gx + gdir * gsz * 0.22, gy - gsz * 0.48 + flap * 0.85),
+				Vector2(gx - gdir * gsz * 0.12, gy - gsz * 0.34 + flap),
+				Vector2(gx - gdir * gsz * 0.42, gy - gsz * 0.14),
+				Vector2(gx - gdir * gsz * 1.55, gy + flap * 0.38),
+				Vector2(gx - gdir * gsz * 0.42, gy + gsz * 0.14),
+				Vector2(gx - gdir * gsz * 0.12, gy + gsz * 0.34 - flap),
+				Vector2(gx + gdir * gsz * 0.22, gy + gsz * 0.48 - flap * 0.85),
+				Vector2(gx + gdir * gsz * 0.58, gy + gsz * 0.20 - flap * 0.35),
+			])
+			draw_colored_polygon(mp, gc)
+		elif gkind == "turtle":
+			var tp := PackedVector2Array([
+				Vector2(gx + gdir * gsz * 0.85, gy - gsz * 0.05),
+				Vector2(gx + gdir * gsz * 0.35, gy - gsz * 0.38),
+				Vector2(gx - gdir * gsz * 0.35, gy - gsz * 0.36),
+				Vector2(gx - gdir * gsz * 0.72, gy),
+				Vector2(gx - gdir * gsz * 0.32, gy + gsz * 0.28),
+				Vector2(gx + gdir * gsz * 0.25, gy + gsz * 0.52 - flap * 0.8),
+				Vector2(gx + gdir * gsz * 0.52, gy + gsz * 0.18),
+			])
+			draw_colored_polygon(tp, gc)
+		elif gkind == "whale":
+			var wp := PackedVector2Array([
+				Vector2(gx + gdir * gsz * 1.15, gy + gsz * 0.04),
+				Vector2(gx + gdir * gsz * 0.55, gy - gsz * 0.34),
+				Vector2(gx - gdir * gsz * 0.45, gy - gsz * 0.24),
+				Vector2(gx - gdir * gsz * 1.35, gy - gsz * 0.06 + flap * 0.4),
+				Vector2(gx - gdir * gsz * 1.62, gy - gsz * 0.38 + flap * 0.6),
+				Vector2(gx - gdir * gsz * 1.48, gy + gsz * 0.04 + flap * 0.4),
+				Vector2(gx - gdir * gsz * 1.62, gy + gsz * 0.36 + flap * 0.6),
+				Vector2(gx - gdir * gsz * 1.15, gy + gsz * 0.14),
+				Vector2(gx + gdir * gsz * 0.25, gy + gsz * 0.28),
+			])
+			draw_colored_polygon(wp, gc)
+		else:
+			draw_circle(Vector2(gx, gy - gsz * 0.12), gsz * 0.46, gc)
+			for kt_i in range(-2, 3):
+				var sw_k: float = sin(time * 1.8 + float(kt_i) * 1.1) * gsz * 0.22
+				draw_line(
+					Vector2(gx + float(kt_i) * gsz * 0.18, gy + gsz * 0.12),
+					Vector2(gx + float(kt_i) * gsz * 0.34 + sw_k, gy + gsz * 1.25),
+					gc,
+					gsz * 0.10,
+					false
+				)
 
 	# 1b. Mid-ground Ambient Underwater Wildlife (Fish / Jellyfish / Mantas)
 	for c in critters:

@@ -4,11 +4,16 @@ extends Node2D
 ## glowing shockwaves, glossy ink splatters, volumetric bubble pops, and styled callouts.
 
 const MAX_PARTICLES: int = 180
+const MAX_SLASHES: int = 18
+const MAX_LIGHT_PULSES: int = 12
 
 var particles: Array[Dictionary] = []
 var rings: Array[Dictionary] = []
 var starbursts: Array[Dictionary] = []
 var crescents: Array[Dictionary] = []
+var slashes: Array[Dictionary] = []
+var light_pulses: Array[Dictionary] = []
+var dynamic_lights: Array[Dictionary] = []
 var callouts: Array[Dictionary] = []
 var ink_veils: Array[Dictionary] = []
 var transition_tunnel: Dictionary = {}
@@ -38,19 +43,88 @@ func set_transition_tunnel(st: Dictionary) -> void:
 	queue_redraw()
 
 
+## Updates active dynamic elemental light pools (projectiles and charged fighters) from BattleArena.
+func set_dynamic_lights(lights: Array[Dictionary]) -> void:
+	dynamic_lights = lights
+	if not dynamic_lights.is_empty():
+		_was_non_empty = true
+		queue_redraw()
+
+
+## Spawns a calligraphy brush-slash arc rendered with GameState.tex_slash_arc.
+func _spawn_slash(pos: Vector2, col: Color, length: float, thickness: float, angle: float, life: float = 0.20, flip_y: bool = false) -> void:
+	slashes.append({
+		"pos": pos,
+		"col": col,
+		"len": length,
+		"thick": thickness,
+		"ang": angle,
+		"life": life,
+		"age": 0.0,
+		"flip_y": flip_y,
+	})
+	if slashes.size() > MAX_SLASHES:
+		slashes = slashes.slice(slashes.size() - MAX_SLASHES)
+
+
+## Spawns a brief colored underwater light flash pool with optional ground reflection.
+func _spawn_light_pulse(pos: Vector2, col: Color, radius: float, alpha: float, life: float = 0.24) -> void:
+	light_pulses.append({
+		"pos": pos,
+		"col": col,
+		"r": radius,
+		"alpha": alpha,
+		"life": life,
+		"age": 0.0,
+	})
+	if light_pulses.size() > MAX_LIGHT_PULSES:
+		light_pulses = light_pulses.slice(light_pulses.size() - MAX_LIGHT_PULSES)
+
+
 ## Spawns a named VFX burst, ring, streak cluster, elemental explosion, or styled combat callout at pos.
 func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 	match kind:
 		"hit_light":
 			_spawn_streaks(pos, col, 9, 340.0)
+			_spawn_slash(pos, col, 118.0, 30.0, randf_range(-0.85, 0.85), 0.16, randf() < 0.5)
+			_spawn_light_pulse(pos, col, 96.0, 0.28, 0.18)
 			starbursts.append({"pos": pos, "r": 36.0, "col": col, "life": 0.14, "age": 0.0, "rot": randf() * TAU, "pts": 6})
 			rings.append({"pos": pos, "r": 10.0, "max_r": 62.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 4.5})
 		"hit_heavy":
 			_spawn_streaks(pos, col, 16, 520.0)
 			_spawn_streaks(pos, Color.WHITE, 9, 410.0)
+			var base_a: float = randf_range(-0.65, 0.65)
+			_spawn_slash(pos, col, 178.0, 46.0, base_a, 0.22, false)
+			_spawn_slash(pos, col.lightened(0.35), 146.0, 32.0, base_a + 1.05, 0.18, true)
+			_spawn_light_pulse(pos, col, 165.0, 0.42, 0.26)
 			starbursts.append({"pos": pos, "r": 64.0, "col": col, "life": 0.20, "age": 0.0, "rot": randf() * TAU, "pts": 8})
 			rings.append({"pos": pos, "r": 16.0, "max_r": 115.0, "col": col, "life": 0.25, "age": 0.0, "w": 7.0})
 			rings.append({"pos": pos, "r": 10.0, "max_r": 78.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 4.0})
+		"counter_flash":
+			_spawn_streaks(pos, Color("#fde047"), 14, 540.0)
+			_spawn_slash(pos, Color("#fde047"), 215.0, 44.0, -0.58, 0.26, false)
+			_spawn_slash(pos, Color.WHITE, 215.0, 38.0, 0.62, 0.24, true)
+			_spawn_light_pulse(pos, Color("#fde047"), 210.0, 0.50, 0.28)
+			starbursts.append({"pos": pos, "r": 84.0, "col": Color("#fde047"), "life": 0.24, "age": 0.0, "rot": randf() * TAU, "pts": 8})
+			rings.append({"pos": pos, "r": 14.0, "max_r": 145.0, "col": Color("#fde047"), "life": 0.28, "age": 0.0, "w": 7.5})
+		"guard_crush_burst":
+			_spawn_slash(pos, Color("#fb7185"), 198.0, 48.0, -0.35, 0.26, false)
+			_spawn_slash(pos, Color("#fbbf24"), 172.0, 36.0, 0.78, 0.22, true)
+			_spawn_light_pulse(pos, Color("#fb7185"), 190.0, 0.48, 0.30)
+			for gc_i in range(10):
+				var ga: float = randf() * TAU
+				particles.append({
+					"pos": pos,
+					"vel": Vector2(cos(ga), sin(ga)) * randf_range(180.0, 440.0),
+					"r": randf_range(7.0, 14.0),
+					"col": Color("#fbbf24") if gc_i % 2 == 0 else Color("#fb7185"),
+					"life": randf_range(0.28, 0.48),
+					"age": 0.0,
+					"mode": "shard",
+					"rot": randf() * TAU,
+				})
+			rings.append({"pos": pos, "r": 16.0, "max_r": 152.0, "col": Color("#fb7185"), "life": 0.30, "age": 0.0, "w": 8.0})
+			rings.append({"pos": pos, "r": 10.0, "max_r": 102.0, "col": Color("#fef08a"), "life": 0.22, "age": 0.0, "w": 4.5})
 		"block":
 			rings.append({"pos": pos, "r": 14.0, "max_r": 72.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.5})
 			starbursts.append({"pos": pos, "r": 32.0, "col": col, "life": 0.14, "age": 0.0, "rot": 0.0, "pts": 4})
@@ -80,6 +154,7 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 					"life": randf_range(0.32, 0.58),
 					"age": 0.0,
 					"mode": "ink",
+					"rot": randf() * TAU,
 				})
 		"bubble_pop":
 			for i in range(6):
@@ -173,6 +248,7 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 					"life": randf_range(0.22, 0.36),
 					"age": 0.0,
 					"mode": "ink",
+					"rot": randf() * TAU,
 				})
 		"cast_bubble":
 			rings.append({"pos": pos, "r": 8.0, "max_r": 40.0, "col": col, "life": 0.16, "age": 0.0, "w": 3.5})
@@ -208,6 +284,8 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			_spawn_streaks(pos, Color(0.88, 0.99, 1.0), 8, 380.0)
 			rings.append({"pos": pos, "r": 12.0, "max_r": 76.0, "col": Color(0.85, 0.99, 1.0), "life": 0.20, "age": 0.0, "w": 4.0})
 		"hit_earth":
+			_spawn_slash(pos, Color("#22c55e").lerp(col, 0.4), 142.0, 36.0, randf_range(-0.5, 0.5), 0.20, false)
+			_spawn_light_pulse(pos, col, 130.0, 0.34, 0.24)
 			for sh_i in range(9):
 				var sa: float = randf_range(-PI * 0.95, -PI * 0.05) if sh_i < 6 else randf() * TAU
 				var spd: float = randf_range(160.0, 390.0)
@@ -223,6 +301,8 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 				})
 			rings.append({"pos": pos, "r": 14.0, "max_r": 92.0, "col": col, "life": 0.24, "age": 0.0, "w": 6.5})
 		"hit_fire":
+			_spawn_slash(pos, Color("#fb923c"), 154.0, 38.0, randf_range(-0.7, 0.7), 0.20, randf() < 0.5)
+			_spawn_light_pulse(pos, Color("#fb923c"), 165.0, 0.42, 0.26)
 			for fl_i in range(11):
 				var fa: float = randf() * TAU
 				var f_spd: float = randf_range(90.0, 310.0)
@@ -238,6 +318,8 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			starbursts.append({"pos": pos, "r": 48.0, "col": Color("#fb923c"), "life": 0.16, "age": 0.0, "rot": randf() * TAU, "pts": 7})
 			rings.append({"pos": pos, "r": 14.0, "max_r": 86.0, "col": Color("#fb923c"), "life": 0.22, "age": 0.0, "w": 5.5})
 		"hit_water":
+			_spawn_slash(pos, Color("#38bdf8"), 148.0, 36.0, randf_range(-0.6, 0.6), 0.20, randf() < 0.5)
+			_spawn_light_pulse(pos, Color("#38bdf8"), 140.0, 0.36, 0.24)
 			for dr_i in range(11):
 				var da: float = randf_range(-PI * 0.96, -PI * 0.04) if dr_i < 7 else randf() * TAU
 				var d_spd: float = randf_range(150.0, 380.0)
@@ -254,6 +336,9 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			rings.append({"pos": pos, "r": 12.0, "max_r": 88.0, "col": Color("#38bdf8"), "life": 0.25, "age": 0.0, "w": 5.0})
 			rings.append({"pos": pos, "r": 8.0, "max_r": 58.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 3.0})
 		"hit_electric":
+			_spawn_slash(pos, Color("#38bdf8"), 152.0, 32.0, randf_range(-0.9, 0.9), 0.17, false)
+			_spawn_slash(pos, Color("#fde047"), 124.0, 22.0, randf_range(-0.9, 0.9), 0.14, true)
+			_spawn_light_pulse(pos, Color("#38bdf8"), 155.0, 0.44, 0.22)
 			_spawn_streaks(pos, Color("#38bdf8"), 12, 460.0)
 			_spawn_streaks(pos, Color("#fde047"), 7, 360.0)
 			starbursts.append({"pos": pos, "r": 54.0, "col": Color("#38bdf8"), "life": 0.17, "age": 0.0, "rot": randf() * TAU, "pts": 8})
@@ -270,9 +355,12 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 					"life": randf_range(0.28, 0.48),
 					"age": 0.0,
 					"mode": "ink",
+					"rot": randf() * TAU,
 				})
 			rings.append({"pos": pos, "r": 12.0, "max_r": 82.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.0})
 		"hit_void":
+			_spawn_slash(pos, Color("#c084fc"), 168.0, 42.0, randf_range(-0.8, 0.8), 0.22, randf() < 0.5)
+			_spawn_light_pulse(pos, Color("#a855f7"), 175.0, 0.44, 0.28)
 			for vd_i in range(8):
 				var va: float = randf() * TAU
 				particles.append({
@@ -390,6 +478,22 @@ func _process(dt: float) -> void:
 			starbursts.remove_at(s_idx)
 		s_idx -= 1
 
+	var sl_idx: int = slashes.size() - 1
+	while sl_idx >= 0:
+		var sl: Dictionary = slashes[sl_idx]
+		sl["age"] = float(sl["age"]) + dt
+		if float(sl["age"]) >= float(sl["life"]):
+			slashes.remove_at(sl_idx)
+		sl_idx -= 1
+
+	var lp_idx: int = light_pulses.size() - 1
+	while lp_idx >= 0:
+		var lp: Dictionary = light_pulses[lp_idx]
+		lp["age"] = float(lp["age"]) + dt
+		if float(lp["age"]) >= float(lp["life"]):
+			light_pulses.remove_at(lp_idx)
+		lp_idx -= 1
+
 	var c_idx: int = callouts.size() - 1
 	while c_idx >= 0:
 		var c: Dictionary = callouts[c_idx]
@@ -399,7 +503,7 @@ func _process(dt: float) -> void:
 			callouts.remove_at(c_idx)
 		c_idx -= 1
 
-	var has_any: bool = not (particles.is_empty() and rings.is_empty() and starbursts.is_empty() and crescents.is_empty() and callouts.is_empty() and ink_veils.is_empty() and not bool(transition_tunnel.get("active", false)))
+	var has_any: bool = not (particles.is_empty() and rings.is_empty() and starbursts.is_empty() and crescents.is_empty() and slashes.is_empty() and light_pulses.is_empty() and dynamic_lights.is_empty() and callouts.is_empty() and ink_veils.is_empty() and not bool(transition_tunnel.get("active", false)))
 	if has_any or _was_non_empty:
 		queue_redraw()
 		_was_non_empty = has_any
@@ -410,6 +514,28 @@ func _draw() -> void:
 	var ring_segs: int = 18 if _is_web else 28
 	var arc_segs: int = 10 if _is_web else 16
 	var arc_inner_segs: int = 8 if _is_web else 14
+
+	# 0a. Soft Dynamic Underwater Light Pools & Ground Reflections (projectiles + active attacks + impact flashes)
+	if GameState.tex_glow != null:
+		for dl in dynamic_lights:
+			var dl_p: Vector2 = Vector2(dl.get("pos", Vector2.ZERO))
+			var dl_r: float = float(dl.get("r", 90.0))
+			var dl_c: Color = dl.get("col", Color.WHITE)
+			var dl_a: float = float(dl.get("alpha", 0.24))
+			draw_texture_rect(GameState.tex_glow, Rect2(dl_p.x - dl_r, dl_p.y - dl_r, dl_r * 2.0, dl_r * 2.0), false, Color(dl_c.r, dl_c.g, dl_c.b, dl_a))
+			var floor_d: float = Fighter.FLOOR_Y - dl_p.y
+			if floor_d >= -30.0 and floor_d <= 220.0:
+				var refl_k: float = clampf(1.0 - maxf(0.0, floor_d) / 220.0, 0.0, 1.0)
+				var rx: float = dl_r * 0.92
+				var ry: float = dl_r * 0.22
+				draw_texture_rect(GameState.tex_glow, Rect2(dl_p.x - rx, Fighter.FLOOR_Y - ry * 0.65, rx * 2.0, ry * 2.0), false, Color(dl_c.r, dl_c.g, dl_c.b, dl_a * 0.68 * refl_k))
+		for lp in light_pulses:
+			var lpt: float = clampf(float(lp["age"]) / float(lp["life"]), 0.0, 1.0)
+			var lpp: Vector2 = Vector2(lp["pos"])
+			var lpr: float = float(lp["r"]) * lerpf(0.75, 1.35, pow(lpt, 0.45))
+			var lpc: Color = lp["col"]
+			var lpa: float = float(lp["alpha"]) * (1.0 - lpt)
+			draw_texture_rect(GameState.tex_glow, Rect2(lpp.x - lpr, lpp.y - lpr, lpr * 2.0, lpr * 2.0), false, Color(lpc.r, lpc.g, lpc.b, lpa))
 
 	# 0. Foreground Billowing Ink Veil Shroud & Stage-Transition Foam Tunnel
 	for v in ink_veils:
@@ -458,7 +584,26 @@ func _draw() -> void:
 				draw_line(Vector2(ex_top - 140.0, ey_top), Vector2(ex_top + 140.0, ey_top), Color(1.0, 1.0, 1.0, 0.40 * tfade), 3.2, aa)
 				draw_line(Vector2(ex_top - 140.0, ey_bot), Vector2(ex_top + 140.0, ey_bot), Color(tcol.r, tcol.g, tcol.b, 0.45 * tfade), 3.2, aa)
 
-	# 1. Spiky Anime Impact Starbursts!
+	# 1. Spiky Anime Impact Starbursts & Calligraphy Ink-Brush Slashes!
+	if GameState.tex_slash_arc != null:
+		for sl in slashes:
+			var st: float = clampf(float(sl["age"]) / float(sl["life"]), 0.0, 1.0)
+			var sa: float = 1.0 - pow(st, 1.35)
+			var sp: Vector2 = Vector2(sl["pos"])
+			var sl_len: float = float(sl["len"]) * lerpf(0.72, 1.24, pow(st, 0.45))
+			var sl_th: float = float(sl["thick"]) * lerpf(1.18, 0.42, st)
+			var s_col: Color = sl["col"]
+			var fy: float = -1.0 if bool(sl.get("flip_y", false)) else 1.0
+			draw_set_transform(sp, float(sl["ang"]), Vector2(1.0, fy))
+			# Dark ink outer border for crisp anime contrast
+			draw_texture_rect(GameState.tex_slash_arc, Rect2(-sl_len * 0.5, -sl_th * 0.62, sl_len, sl_th * 1.24), false, Color(0.03, 0.04, 0.10, sa * 0.62))
+			# Main elemental brush stroke
+			draw_texture_rect(GameState.tex_slash_arc, Rect2(-sl_len * 0.48, -sl_th * 0.48, sl_len * 0.96, sl_th * 0.96), false, Color(s_col.r, s_col.g, s_col.b, sa * 0.92))
+			# Hot white core flash in first 38% of lifetime
+			if st < 0.38:
+				var wk: float = (1.0 - st / 0.38) * 0.92
+				draw_texture_rect(GameState.tex_slash_arc, Rect2(-sl_len * 0.38, -sl_th * 0.24, sl_len * 0.76, sl_th * 0.48), false, Color(1.0, 1.0, 1.0, wk))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	for sb in starbursts:
 		var t: float = clampf(float(sb["age"]) / float(sb["life"]), 0.0, 1.0)
 		var pos: Vector2 = Vector2(sb["pos"])
@@ -506,8 +651,14 @@ func _draw() -> void:
 				draw_circle(pos + Vector2(-rad * 0.3, -rad * 0.3), rad * 0.25, Color(1.0, 1.0, 1.0, a))
 		elif mode == "ink":
 			var a: float = 1.0 - t
-			draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.92))
-			draw_circle(pos + Vector2(-rad * 0.28, -rad * 0.28), rad * 0.26, Color(0.75, 0.85, 1.0, a * 0.5))
+			if GameState.tex_ink_blot != null:
+				var br: float = rad * 1.45
+				draw_set_transform(pos, float(p.get("rot", 0.0)), Vector2.ONE)
+				draw_texture_rect(GameState.tex_ink_blot, Rect2(-br, -br, br * 2.0, br * 2.0), false, Color(c.r, c.g, c.b, a * 0.95))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			else:
+				draw_circle(pos, rad, Color(c.r, c.g, c.b, a * 0.92))
+				draw_circle(pos + Vector2(-rad * 0.28, -rad * 0.28), rad * 0.26, Color(0.75, 0.85, 1.0, a * 0.5))
 		elif mode == "coin":
 			var a: float = 1.0 - t
 			draw_circle(pos, rad, Color(c.r, c.g, c.b, a))

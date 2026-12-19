@@ -106,6 +106,7 @@ var paused: bool = false
 
 
 func _ready() -> void:
+	layer = 10
 	_cached_has_pad = not Input.get_connected_joypads().is_empty()
 	hud_root = Control.new()
 	hud_root.layout_direction = Control.LAYOUT_DIRECTION_LTR

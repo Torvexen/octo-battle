@@ -314,6 +314,9 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	var rage_amt: float = (0.65 + 0.35 * sin(f.anim_time * 12.0)) if (f.rage_active and f.state != Fighter.State.KO) else 0.0
 	var has_armor: bool = (f.round_armor_hits > 0 and f.state != Fighter.State.KO) or (f.super_armor_hits > 0 and f.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE, Fighter.State.JET_DASH])
 	var armor_amt: float = (0.78 + 0.22 * sin(f.anim_time * 18.0)) if has_armor else 0.0
+	var eff_alpha: float = clampf(f.camo_alpha * f._intro_alpha, 0.0, 1.0)
+	if f._body_group != null:
+		f._body_group.position = Vector2(f.hitstop_shake_x, 0.0)
 
 	if f._mantle_sprite != null and f._has_painted_mantle:
 		f._mantle_sprite.visible = true
@@ -346,7 +349,7 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 				f._mantle_mat.set_shader_parameter("flash_amount", flash_amt)
 				f._mantle_mat.set_shader_parameter("armor_amount", armor_amt)
 				f._mantle_mat.set_shader_parameter("rage_amount", rage_amt)
-				f._mantle_mat.set_shader_parameter("body_alpha", f.camo_alpha)
+				f._mantle_mat.set_shader_parameter("body_alpha", eff_alpha)
 			else:
 				f._mantle_mat.set_shader_parameter("flash_amount", 0.0)
 				f._mantle_mat.set_shader_parameter("armor_amount", 0.0)
@@ -361,7 +364,7 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 			f._tentacle_mat.set_shader_parameter("flash_amount", flash_amt)
 			f._tentacle_mat.set_shader_parameter("armor_amount", armor_amt)
 			f._tentacle_mat.set_shader_parameter("rage_amount", rage_amt)
-			f._tentacle_mat.set_shader_parameter("body_alpha", f.camo_alpha)
+			f._tentacle_mat.set_shader_parameter("body_alpha", eff_alpha)
 		else:
 			f._tentacle_mat.set_shader_parameter("flash_amount", 0.0)
 			f._tentacle_mat.set_shader_parameter("armor_amount", 0.0)
@@ -370,13 +373,13 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 
 	if f._use_web_fast_render:
 		if f._body_group != null:
-			var mod_c := Color(1.0, 1.0, 1.0, f.camo_alpha)
+			var mod_c := Color(1.0, 1.0, 1.0, eff_alpha)
 			if armor_amt > 0.01:
-				mod_c = mod_c.lerp(Color(1.0, 0.88, 0.36, f.camo_alpha), armor_amt * 0.45)
+				mod_c = mod_c.lerp(Color(1.0, 0.88, 0.36, eff_alpha), armor_amt * 0.45)
 			elif rage_amt > 0.01:
-				mod_c = mod_c.lerp(Color(1.0, 0.58, 0.42, f.camo_alpha), rage_amt * 0.35)
+				mod_c = mod_c.lerp(Color(1.0, 0.58, 0.42, eff_alpha), rage_amt * 0.35)
 			if flash_amt > 0.01:
-				var fc := Color(f.flash_color.r, f.flash_color.g, f.flash_color.b, f.camo_alpha)
+				var fc := Color(f.flash_color.r, f.flash_color.g, f.flash_color.b, eff_alpha)
 				mod_c = mod_c.lerp(fc, clampf(flash_amt * 0.85, 0.0, 0.85))
 			if f._has_painted_mantle:
 				# On Web, mantle/tentacle shaders apply flash/armor/rage/alpha directly; modulate arm canvases only for vector fallbacks.
@@ -410,7 +413,7 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	f._body_mat.set_shader_parameter("flash_amount", flash_amt)
 	f._body_mat.set_shader_parameter("rage_amount", rage_amt)
 	f._body_mat.set_shader_parameter("armor_amount", armor_amt)
-	f._body_mat.set_shader_parameter("body_alpha", f.camo_alpha)
+	f._body_mat.set_shader_parameter("body_alpha", eff_alpha)
 
 
 ## Computes per-frame head bob and body tilt based on current locomotion/attack state.

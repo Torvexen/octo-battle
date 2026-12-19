@@ -66,6 +66,8 @@ var tex_bubble: ImageTexture = null
 var tex_sucker: ImageTexture = null
 var tex_glow: ImageTexture = null
 var tex_caustics: ImageTexture = null
+var tex_ink_blot: ImageTexture = null
+var tex_slash_arc: ImageTexture = null
 
 # Mobile / Multi-Touch input state
 var touch_mode: int = TouchMode.AUTO
@@ -612,6 +614,8 @@ func _exit_tree() -> void:
 	tex_sucker = null
 	tex_glow = null
 	tex_caustics = null
+	tex_ink_blot = null
+	tex_slash_arc = null
 
 
 func _build_baked_textures() -> void:
@@ -697,6 +701,63 @@ func _build_baked_textures() -> void:
 				var alpha: float = clampf((web1 * 0.65 + web2 * 0.45) * 0.34, 0.0, 0.40)
 				c_img.set_pixel(x, y, Color(0.86, 0.99, 1.0, alpha))
 		tex_caustics = ImageTexture.create_from_image(c_img)
+
+	# 5. Organic white-tintable ink blot sprite with ragged lobes and satellite drops (64x64 RGBA8)
+	var ib_sz: int = 64
+	var ib_img := Image.create(ib_sz, ib_sz, false, Image.FORMAT_RGBA8)
+	var ib_half: float = (float(ib_sz) - 1.0) * 0.5
+	var sat_drops: Array = [
+		[Vector2(0.76, -0.34), 0.14],
+		[Vector2(-0.74, 0.28), 0.12],
+		[Vector2(0.32, 0.78), 0.11],
+		[Vector2(-0.28, -0.78), 0.10],
+	]
+	for y in range(ib_sz):
+		for x in range(ib_sz):
+			var dx: float = (float(x) - ib_half) / ib_half
+			var dy: float = (float(y) - ib_half) / ib_half
+			var r: float = sqrt(dx * dx + dy * dy)
+			var ang: float = atan2(dy, dx)
+			var lobe: float = 0.60 + 0.14 * sin(ang * 5.0) + 0.09 * cos(ang * 8.0 + 1.2)
+			var a: float = clampf((lobe - r) * 14.0, 0.0, 1.0)
+			for sd in sat_drops:
+				var sd_p: Vector2 = sd[0]
+				var sd_r: float = float(sd[1])
+				var sd_d: float = Vector2(dx, dy).distance_to(sd_p)
+				a = maxf(a, clampf((sd_r - sd_d) * 18.0, 0.0, 1.0))
+			if a <= 0.01:
+				ib_img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var hi_d: float = Vector2(dx + 0.20, dy + 0.22).length()
+			var hi_k: float = clampf(1.0 - hi_d / 0.30, 0.0, 1.0) * 0.28
+			var lum: float = minf(1.0, 0.86 + hi_k)
+			ib_img.set_pixel(x, y, Color(lum, lum, lum, a))
+	tex_ink_blot = ImageTexture.create_from_image(ib_img)
+
+	# 6. Sweeping tapered calligraphy brush-slash arc (128x48 RGBA8, white-tintable)
+	var sl_w: int = 128
+	var sl_h: int = 48
+	var sl_img := Image.create(sl_w, sl_h, false, Image.FORMAT_RGBA8)
+	for y in range(sl_h):
+		var v: float = float(y) / float(sl_h - 1)
+		for x in range(sl_w):
+			var u: float = float(x) / float(sl_w - 1)
+			var curve_y: float = 0.72 - sin(u * PI) * 0.42
+			var half_thick: float = pow(sin(u * PI), 1.15) * 0.34
+			var dy: float = v - curve_y
+			var dist: float = absf(dy)
+			if dist > half_thick + 0.05:
+				sl_img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var edge: float = clampf((half_thick - dist) / maxf(half_thick * 0.38, 0.025), 0.0, 1.0)
+			# Subtle dry-brush bristle streaks along the trailing edge
+			if dy > 0.0:
+				var bristle: float = 0.76 + 0.24 * sin(v * 68.0 + u * 5.0)
+				edge *= lerpf(1.0, bristle, clampf(dy / maxf(half_thick, 0.01), 0.0, 1.0))
+			var core: float = clampf(1.0 - dist / maxf(half_thick * 0.48, 0.02), 0.0, 1.0)
+			var lum: float = lerpf(0.84, 1.0, core)
+			sl_img.set_pixel(x, y, Color(lum, lum, lum, clampf(edge, 0.0, 1.0)))
+	tex_slash_arc = ImageTexture.create_from_image(sl_img)
 
 
 ## Loads settings and player records from SAVE_PATH with strict type/range validation.
