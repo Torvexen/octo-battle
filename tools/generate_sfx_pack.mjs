@@ -1,0 +1,1087 @@
+#!/usr/bin/env node
+// Offline layered Foley, vocalization, underwater ambience, and stinger generator for Octo Battle.
+// Outputs 22050 Hz 16-bit mono PCM WAV files into assets/sfx/ for Godot QOA compression (compress/mode=2).
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const OUT_DIR = path.resolve(__dirname, "..", "assets", "sfx");
+const SR = 22050;
+const TAU = Math.PI * 2;
+const PEAK_TARGET = Math.pow(10, -0.8 / 20); // -0.8 dBFS
+
+// Deterministic PRNG (mulberry32) so regenerated packs are bit-identical.
+function makeRng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function makeBuf(seconds) {
+  return new Float32Array(Math.max(128, Math.round(seconds * SR)));
+}
+
+function softClip(x, drive = 1.0) {
+  return Math.tanh(x * drive) / Math.tanh(drive);
+}
+
+function normalize(buf, targetPeak = PEAK_TARGET) {
+  let maxAbs = 1e-6;
+  for (let i = 0; i < buf.length; i++) {
+    const a = Math.abs(buf[i]);
+    if (a > maxAbs) maxAbs = a;
+  }
+  const g = targetPeak / maxAbs;
+  for (let i = 0; i < buf.length; i++) {
+    buf[i] = clamp(buf[i] * g, -0.999, 0.999);
+  }
+  return buf;
+}
+
+function applyFade(buf, fadeInSec = 0.003, fadeOutSec = 0.015) {
+  const nIn = Math.min(buf.length, Math.round(fadeInSec * SR));
+  const nOut = Math.min(buf.length, Math.round(fadeOutSec * SR));
+  for (let i = 0; i < nIn; i++) buf[i] *= i / nIn;
+  for (let i = 0; i < nOut; i++) buf[buf.length - 1 - i] *= i / nOut;
+  return buf;
+}
+
+function writeWav(fileName, samples) {
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const pcmLen = samples.length * 2;
+  const buf = Buffer.alloc(44 + pcmLen);
+  buf.write("RIFF", 0, "ascii");
+  buf.writeUInt32LE(36 + pcmLen, 4);
+  buf.write("WAVE", 8, "ascii");
+  buf.write("fmt ", 12, "ascii");
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(1, 22); // mono
+  buf.writeUInt32LE(SR, 24);
+  buf.writeUInt32LE(SR * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36, "ascii");
+  buf.writeUInt32LE(pcmLen, 40);
+  for (let i = 0; i < samples.length; i++) {
+    const s = clamp(Math.round(samples[i] * 32767), -32768, 32767);
+    buf.writeInt16LE(s, 44 + i * 2);
+  }
+  const outPath = path.join(OUT_DIR, fileName);
+  fs.writeFileSync(outPath, buf);
+  return { fileName, bytes: buf.length, sec: (samples.length / SR).toFixed(2) };
+}
+
+// Biquad filter helper supporting lowpass, highpass, bandpass.
+class Biquad {
+  constructor() {
+    this.b0 = 1;
+    this.b1 = 0;
+    this.b2 = 0;
+    this.a1 = 0;
+    this.a2 = 0;
+    this.x1 = 0;
+    this.x2 = 0;
+    this.y1 = 0;
+    this.y2 = 0;
+  }
+  set(type, freq, q = 0.707) {
+    const f = clamp(freq, 25, SR * 0.45);
+    const w0 = (TAU * f) / SR;
+    const cs = Math.cos(w0);
+    const sn = Math.sin(w0);
+    const alpha = sn / (2 * Math.max(0.15, q));
+    let b0, b1, b2, a0, a1, a2;
+    if (type === "lowpass") {
+      b0 = (1 - cs) * 0.5;
+      b1 = 1 - cs;
+      b2 = (1 - cs) * 0.5;
+      a0 = 1 + alpha;
+      a1 = -2 * cs;
+      a2 = 1 - alpha;
+    } else if (type === "highpass") {
+      b0 = (1 + cs) * 0.5;
+      b1 = -(1 + cs);
+      b2 = (1 + cs) * 0.5;
+      a0 = 1 + alpha;
+      a1 = -2 * cs;
+      a2 = 1 - alpha;
+    } else {
+      b0 = alpha;
+      b1 = 0;
+      b2 = -alpha;
+      a0 = 1 + alpha;
+      a1 = -2 * cs;
+      a2 = 1 - alpha;
+    }
+    this.b0 = b0 / a0;
+    this.b1 = b1 / a0;
+    this.b2 = b2 / a0;
+    this.a1 = a1 / a0;
+    this.a2 = a2 / a0;
+  }
+  process(x) {
+    const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
+    this.x2 = this.x1;
+    this.x1 = x;
+    this.y2 = this.y1;
+    this.y1 = y;
+    return y;
+  }
+}
+
+// Short underwater comb/slapback room reflection.
+function addUnderwaterBody(buf, delayMs = 28, feedback = 0.24, mix = 0.22) {
+  const d1 = Math.max(8, Math.round((delayMs * 0.001) * SR));
+  const d2 = Math.max(12, Math.round((delayMs * 1.73 * 0.001) * SR));
+  const out = new Float32Array(buf.length);
+  const lp = new Biquad();
+  lp.set("lowpass", 2400, 0.7);
+  for (let i = 0; i < buf.length; i++) {
+    const dry = buf[i];
+    const t1 = i >= d1 ? out[i - d1] : 0;
+    const t2 = i >= d2 ? out[i - d2] : 0;
+    const wet = lp.process(t1 * feedback + t2 * (feedback * 0.55));
+    out[i] = dry + wet * mix;
+  }
+  return out;
+}
+
+// Circular equal-power crossfade to produce a seamless ambience loop.
+function makeSeamlessLoop(raw, fadeSec = 0.65) {
+  const fadeN = Math.min(Math.floor(raw.length / 4), Math.round(fadeSec * SR));
+  const outLen = raw.length - fadeN;
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    if (i < fadeN) {
+      const t = i / fadeN;
+      const gA = Math.sin(t * Math.PI * 0.5);
+      const gB = Math.cos(t * Math.PI * 0.5);
+      out[i] = raw[i] * gA + raw[outLen + i] * gB;
+    } else {
+      out[i] = raw[i];
+    }
+  }
+  return out;
+}
+
+// =========================================================================
+// 1. MULTI-VARIANT CORE COMBAT FOLEY
+// =========================================================================
+
+function genLightHit(seed, fMul, snapFreq) {
+  const rng = makeRng(seed);
+  const dur = 0.145;
+  const buf = makeBuf(dur);
+  const bpSnap = new Biquad();
+  bpSnap.set("bandpass", snapFreq, 2.0);
+  const lpBody = new Biquad();
+  lpBody.set("lowpass", 920 * fMul, 0.9);
+  let phase = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    const f = lerp(240 * fMul, 78 * fMul, Math.pow(p, 0.42));
+    phase += (TAU * f) / SR;
+    const thump = Math.sin(phase) * Math.exp(-t * 28.0) * 0.72;
+    const noise = rng() * 2 - 1;
+    const wetSlap = bpSnap.process(noise) * Math.exp(-t * 48.0) * 1.45;
+    const waterPop = lpBody.process(noise) * Math.sin(Math.min(1, p * 4.5) * Math.PI) * Math.exp(-t * 18.0) * 0.42;
+    const click = Math.sin(TAU * (1150 * fMul) * t) * Math.exp(-t * 120.0) * 0.35;
+    buf[i] = softClip(thump + wetSlap + waterPop + click, 1.8);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 19, 0.18, 0.16), 0.001, 0.015));
+}
+
+function genHeavyHit(seed, fMul, crackFreq) {
+  const rng = makeRng(seed);
+  const dur = 0.295;
+  const buf = makeBuf(dur);
+  const bpCrack = new Biquad();
+  bpCrack.set("bandpass", crackFreq, 1.6);
+  const lpSplash = new Biquad();
+  lpSplash.set("lowpass", 1650 * fMul, 0.85);
+  let subPh = 0;
+  let midPh = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    const subF = lerp(155 * fMul, 42 * fMul, Math.pow(p, 0.36));
+    const midF = lerp(340 * fMul, 86 * fMul, Math.pow(p, 0.45));
+    subPh += (TAU * subF) / SR;
+    midPh += (TAU * midF) / SR;
+    const sub = Math.sin(subPh) * Math.exp(-t * 11.5) * 0.92;
+    const punch = Math.sin(midPh) * Math.exp(-t * 20.0) * 0.56;
+    const noise = rng() * 2 - 1;
+    const crack = bpCrack.process(noise) * Math.exp(-t * 36.0) * 1.55;
+    const splash = lpSplash.process(noise) * Math.exp(-t * 14.0) * 0.46;
+    const boomTail = Math.sin(subPh * 0.5) * Math.exp(-t * 7.5) * 0.28;
+    buf[i] = softClip(sub + punch + crack + splash + boomTail, 2.2);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 31, 0.26, 0.22), 0.001, 0.03));
+}
+
+function genBlock(seed, fMul) {
+  const rng = makeRng(seed);
+  const dur = 0.135;
+  const buf = makeBuf(dur);
+  const bpShell = new Biquad();
+  bpShell.set("bandpass", 680 * fMul, 2.8);
+  const hp = new Biquad();
+  hp.set("highpass", 180, 0.7);
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const f = lerp(340 * fMul, 145 * fMul, Math.min(1, t * 9.0));
+    ph += (TAU * f) / SR;
+    const thud = (Math.sin(ph) + Math.sin(ph * 1.98) * 0.35) * Math.exp(-t * 29.0) * 0.65;
+    const shell = bpShell.process(rng() * 2 - 1) * Math.exp(-t * 42.0) * 1.2;
+    const ping = Math.sin(TAU * 920 * fMul * t) * Math.exp(-t * 60.0) * 0.28;
+    buf[i] = softClip(hp.process(thud + shell + ping), 1.6);
+  }
+  return normalize(applyFade(buf, 0.001, 0.015));
+}
+
+function genWhiff(seed, fStart, fEnd) {
+  const rng = makeRng(seed);
+  const dur = 0.135;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  for (let i = 0; i < buf.length; i++) {
+    const p = i / buf.length;
+    bp.set("bandpass", lerp(fStart, fEnd, p), 1.8);
+    const env = Math.sin(p * Math.PI);
+    buf[i] = bp.process(rng() * 2 - 1) * env * 1.1;
+  }
+  return normalize(applyFade(buf, 0.004, 0.015), 0.78);
+}
+
+// =========================================================================
+// 2. SIGNATURE OCTOPUS & FIGHTING-GAME FOLEY
+// =========================================================================
+
+function genGrapple() {
+  const rng = makeRng(1001);
+  const dur = 0.21;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    // Double suction-cup pop + low grip rumble
+    const pop1 = t < 0.08 ? Math.sin(TAU * lerp(180, 520, t / 0.08) * t) * Math.exp(-t * 36.0) : 0;
+    const t2 = t - 0.055;
+    const pop2 = t2 >= 0 ? Math.sin(TAU * lerp(240, 660, clamp(t2 / 0.07, 0, 1)) * t2) * Math.exp(-t2 * 30.0) * 0.85 : 0;
+    ph += (TAU * lerp(130, 72, t / dur)) / SR;
+    const grip = Math.sin(ph) * Math.exp(-t * 14.0) * 0.45;
+    bp.set("bandpass", lerp(600, 1400, t / dur), 2.5);
+    const wet = bp.process(rng() * 2 - 1) * Math.exp(-t * 24.0) * 0.55;
+    buf[i] = softClip(pop1 + pop2 + grip + wet, 1.7);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 22, 0.20, 0.18), 0.001, 0.02));
+}
+
+function genSuctionPummel() {
+  const rng = makeRng(1002);
+  const dur = 0.185;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  bp.set("bandpass", 1250, 2.2);
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const f = lerp(260, 68, Math.pow(t / dur, 0.42));
+    ph += (TAU * f) / SR;
+    const punch = Math.sin(ph) * Math.exp(-t * 20.0) * 0.85;
+    const suction = Math.sin(TAU * lerp(190, 610, Math.min(1, t / 0.065)) * t) * Math.exp(-t * 34.0) * 0.7;
+    const slap = bp.process(rng() * 2 - 1) * Math.exp(-t * 44.0) * 1.3;
+    buf[i] = softClip(punch + suction + slap, 2.0);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 20, 0.20, 0.18), 0.001, 0.018));
+}
+
+function genJetDash() {
+  const rng = makeRng(1003);
+  const dur = 0.22;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  const lp = new Biquad();
+  lp.set("lowpass", 1800, 0.7);
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    bp.set("bandpass", lerp(240, 1180, Math.pow(p, 0.65)), 1.4);
+    const n = rng() * 2 - 1;
+    const env = Math.pow(Math.sin(p * Math.PI), 0.75);
+    const jet = bp.process(n) * env * 1.15 + lp.process(n) * Math.exp(-t * 14.0) * 0.42;
+    const bubble = Math.sin(TAU * (380 + p * 420 + Math.sin(t * 95) * 45) * t) * env * 0.18;
+    buf[i] = softClip(jet + bubble, 1.5);
+  }
+  return normalize(applyFade(buf, 0.003, 0.02));
+}
+
+function genInkSplat() {
+  const rng = makeRng(1004);
+  const dur = 0.23;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    ph += (TAU * lerp(195, 58, Math.pow(p, 0.5))) / SR;
+    bp.set("bandpass", lerp(980, 320, p), 2.1);
+    const squelch = bp.process(rng() * 2 - 1) * (1 + 0.5 * Math.sin(t * 68)) * Math.exp(-t * 12.0) * 1.1;
+    const body = Math.sin(ph) * Math.exp(-t * 16.0) * 0.62;
+    buf[i] = softClip(squelch + body, 1.9);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 26, 0.24, 0.22), 0.002, 0.025));
+}
+
+function genInkSynergy() {
+  const rng = makeRng(1005);
+  const dur = 0.31;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    ph += (TAU * lerp(140, 480, Math.pow(p, 0.65))) / SR;
+    bp.set("bandpass", lerp(420, 1800, p), 2.2);
+    const surge = bp.process(rng() * 2 - 1) * Math.sin(p * Math.PI) * 0.9;
+    const tone = (Math.sin(ph) * 0.5 + Math.sin(ph * 1.5) * 0.35 + Math.sin(ph * 2.0) * 0.2) * Math.exp(-t * 6.5);
+    const sub = Math.sin(TAU * lerp(110, 48, p) * t) * Math.exp(-t * 10.0) * 0.65;
+    buf[i] = softClip(surge + tone + sub, 1.8);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 34, 0.26, 0.24), 0.002, 0.03));
+}
+
+function genBubble() {
+  const dur = 0.165;
+  const buf = makeBuf(dur);
+  const pops = [
+    { t0: 0.0, f0: 290, f1: 740, amp: 0.72 },
+    { t0: 0.045, f0: 410, f1: 980, amp: 0.55 },
+    { t0: 0.085, f0: 520, f1: 1220, amp: 0.40 },
+  ];
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    let s = 0;
+    for (const pop of pops) {
+      const dt = t - pop.t0;
+      if (dt >= 0 && dt < 0.075) {
+        const p = dt / 0.075;
+        const f = lerp(pop.f0, pop.f1, p * p);
+        s += Math.sin(TAU * f * dt) * Math.sin(p * Math.PI) * pop.amp;
+      }
+    }
+    buf[i] = softClip(s, 1.3);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 22, 0.20, 0.18), 0.002, 0.02));
+}
+
+function genParry() {
+  const dur = 0.29;
+  const buf = makeBuf(dur);
+  const freqs = [784.0, 1174.66, 1567.98, 2349.32];
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    let ring = 0;
+    for (let k = 0; k < freqs.length; k++) {
+      ring += Math.sin(TAU * freqs[k] * t) * Math.exp(-t * (6.5 + k * 2.2)) * (0.45 / (k + 1));
+    }
+    const lock = Math.sin(TAU * lerp(360, 120, Math.min(1, t * 14)) * t) * Math.exp(-t * 24.0) * 0.58;
+    buf[i] = softClip(ring * 1.4 + lock, 1.7);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 28, 0.28, 0.22), 0.001, 0.04));
+}
+
+function genClash() {
+  const rng = makeRng(1008);
+  const dur = 0.33;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  bp.set("bandpass", 1800, 2.0);
+  let subPh = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    subPh += (TAU * lerp(220, 52, Math.pow(t / dur, 0.4))) / SR;
+    const sub = Math.sin(subPh) * Math.exp(-t * 10.0) * 0.85;
+    const clang = (Math.sin(TAU * 620 * t) + Math.sin(TAU * 945 * t) * 0.8 + Math.sin(TAU * 1480 * t) * 0.55) * Math.exp(-t * 8.0) * 0.42;
+    const burst = bp.process(rng() * 2 - 1) * Math.exp(-t * 22.0) * 1.35;
+    buf[i] = softClip(sub + clang + burst, 2.2);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 34, 0.28, 0.25), 0.001, 0.04));
+}
+
+function genGuardCrush() {
+  const rng = makeRng(1009);
+  const dur = 0.36;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  bp.set("bandpass", 1350, 1.3);
+  const lp = new Biquad();
+  lp.set("lowpass", 650, 0.8);
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    ph += (TAU * lerp(280, 38, Math.pow(t / dur, 0.38))) / SR;
+    const n = rng() * 2 - 1;
+    // Glassy/coral shatter crack bursts
+    const burstEnv = Math.exp(-t * 11.0) * (0.7 + 0.5 * Math.max(0, Math.sin(t * 78)));
+    const crack = bp.process(n) * burstEnv * 1.4;
+    const drop = Math.sin(ph) * Math.exp(-t * 7.2) * 0.88;
+    const rumble = lp.process(n) * Math.exp(-t * 8.5) * 0.55;
+    buf[i] = softClip(crack + drop + rumble, 2.3);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 40, 0.30, 0.25), 0.001, 0.05));
+}
+
+function genWallBounce() {
+  const rng = makeRng(1010);
+  const dur = 0.25;
+  const buf = makeBuf(dur);
+  const lp = new Biquad();
+  lp.set("lowpass", 520, 0.9);
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    ph += (TAU * lerp(138, 38, Math.pow(t / dur, 0.42))) / SR;
+    const slam = Math.sin(ph) * Math.exp(-t * 12.0) * 0.92;
+    const crumble = lp.process(rng() * 2 - 1) * Math.exp(-t * 10.5) * 0.85;
+    buf[i] = softClip(slam + crumble, 2.1);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 36, 0.26, 0.24), 0.001, 0.03));
+}
+
+function genWallBreakBoom() {
+  const rng = makeRng(1011);
+  const dur = 0.62;
+  const buf = makeBuf(dur);
+  const lpRumble = new Biquad();
+  lpRumble.set("lowpass", 360, 0.8);
+  const bpShatter = new Biquad();
+  bpShatter.set("bandpass", 1150, 1.0);
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    ph += (TAU * lerp(128, 30, Math.pow(p, 0.32))) / SR;
+    const n = rng() * 2 - 1;
+    const sub = Math.sin(ph) * Math.exp(-t * 4.6) * 0.98;
+    const shatter = bpShatter.process(n) * Math.exp(-t * 8.5) * 1.15;
+    const torrent = lpRumble.process(n) * Math.sin(clamp(p * 1.8, 0, 1) * Math.PI) * 0.85;
+    const rocks = Math.sin(TAU * 420 * t) * Math.exp(-t * 16.0) * 0.32;
+    buf[i] = softClip(sub + shatter + torrent + rocks, 2.4);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 52, 0.34, 0.30), 0.001, 0.08));
+}
+
+function genPillarShatter() {
+  const rng = makeRng(1012);
+  const dur = 0.42;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  bp.set("bandpass", 880, 1.2);
+  const lp = new Biquad();
+  lp.set("lowpass", 420, 0.9);
+  const hits = [0.0, 0.065, 0.135, 0.21];
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const n = rng() * 2 - 1;
+    let env = 0;
+    for (let k = 0; k < hits.length; k++) {
+      const dt = t - hits[k];
+      if (dt >= 0) env += Math.exp(-dt * (20 + k * 4)) * (1.0 - k * 0.18);
+    }
+    const stone = bp.process(n) * env * 0.9 + lp.process(n) * Math.exp(-t * 6.0) * 0.6;
+    const thud = Math.sin(TAU * lerp(140, 42, t / dur) * t) * Math.exp(-t * 7.5) * 0.55;
+    buf[i] = softClip(stone + thud, 2.0);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 38, 0.28, 0.24), 0.001, 0.05));
+}
+
+function genSuperBurst() {
+  const rng = makeRng(1013);
+  const dur = 0.52;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  let subPh = 0;
+  let leadPh = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    subPh += (TAU * lerp(190, 38, Math.pow(p, 0.45))) / SR;
+    leadPh += (TAU * lerp(220, 660, Math.pow(p, 0.72))) / SR;
+    bp.set("bandpass", lerp(320, 2200, p), 1.6);
+    const subDrop = Math.sin(subPh) * Math.exp(-t * 5.2) * 0.88;
+    const sweep = bp.process(rng() * 2 - 1) * Math.sin(p * Math.PI) * 0.75;
+    const chord = (Math.sin(leadPh) + Math.sin(leadPh * 1.25) * 0.6 + Math.sin(leadPh * 1.5) * 0.5) * Math.exp(-t * 4.5) * 0.36;
+    buf[i] = softClip(subDrop + sweep + chord, 2.1);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 44, 0.32, 0.28), 0.002, 0.06));
+}
+
+function genKoFinish() {
+  const rng = makeRng(1014);
+  const dur = 0.76;
+  const buf = makeBuf(dur);
+  const lp = new Biquad();
+  lp.set("lowpass", 520, 0.75);
+  const bp = new Biquad();
+  bp.set("bandpass", 1500, 1.3);
+  let subPh = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    subPh += (TAU * lerp(175, 28, Math.pow(p, 0.30))) / SR;
+    const n = rng() * 2 - 1;
+    const impact = Math.sin(subPh) * Math.exp(-t * 3.8) * 1.05;
+    const crack = bp.process(n) * Math.exp(-t * 20.0) * 1.35;
+    const boom = lp.process(n) * Math.exp(-t * 4.5) * 0.75;
+    const bell = (Math.sin(TAU * 220 * t) + Math.sin(TAU * 330 * t) * 0.5) * Math.exp(-t * 5.2) * 0.24;
+    buf[i] = softClip(impact + crack + boom + bell, 2.4);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 62, 0.36, 0.30), 0.001, 0.10));
+}
+
+function genCounterHit() {
+  const rng = makeRng(1015);
+  const dur = 0.24;
+  const buf = makeBuf(dur);
+  const hp = new Biquad();
+  hp.set("highpass", 1200, 0.9);
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const ping = (Math.sin(TAU * 1046.5 * t) * 0.55 + Math.sin(TAU * 1396.9 * t) * 0.45 + Math.sin(TAU * 2093 * t) * 0.3) * Math.exp(-t * 11.5);
+    const snap = hp.process(rng() * 2 - 1) * Math.exp(-t * 55.0) * 1.2;
+    const punch = Math.sin(TAU * lerp(260, 82, Math.min(1, t * 10)) * t) * Math.exp(-t * 22.0) * 0.65;
+    buf[i] = softClip(ping + snap + punch, 1.9);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 24, 0.22, 0.18), 0.001, 0.03));
+}
+
+function genLand() {
+  const rng = makeRng(1016);
+  const dur = 0.14;
+  const buf = makeBuf(dur);
+  const lp = new Biquad();
+  lp.set("lowpass", 420, 0.8);
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    ph += (TAU * lerp(112, 42, Math.pow(t / dur, 0.45))) / SR;
+    const thud = Math.sin(ph) * Math.exp(-t * 24.0) * 0.78;
+    const silt = lp.process(rng() * 2 - 1) * Math.exp(-t * 18.0) * 0.55;
+    buf[i] = softClip(thud + silt, 1.6);
+  }
+  return normalize(applyFade(buf, 0.002, 0.02), 0.82);
+}
+
+function genFightGong() {
+  const dur = 0.50;
+  const buf = makeBuf(dur);
+  const partials = [
+    { f: 110, a: 0.7, d: 3.4 },
+    { f: 164.8, a: 0.5, d: 4.1 },
+    { f: 229.0, a: 0.42, d: 5.0 },
+    { f: 349.0, a: 0.30, d: 6.2 },
+    { f: 521.0, a: 0.22, d: 8.5 },
+  ];
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    let s = 0;
+    for (const p of partials) {
+      s += Math.sin(TAU * p.f * t) * Math.exp(-t * p.d) * p.a;
+    }
+    const swell = Math.min(1, t / 0.012);
+    buf[i] = softClip(s * swell, 1.8);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 48, 0.30, 0.26), 0.002, 0.08));
+}
+
+function genRoundBell() {
+  const dur = 0.46;
+  const buf = makeBuf(dur);
+  const partials = [
+    { f: 523.25, a: 0.65, d: 4.5 },
+    { f: 1046.5, a: 0.45, d: 6.0 },
+    { f: 1567.98, a: 0.32, d: 7.5 },
+    { f: 2093.0, a: 0.22, d: 10.0 },
+  ];
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    let s = 0;
+    for (const p of partials) {
+      s += Math.sin(TAU * p.f * t) * Math.exp(-t * p.d) * p.a;
+    }
+    buf[i] = softClip(s * Math.min(1, t / 0.004), 1.5);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 36, 0.26, 0.22), 0.001, 0.08));
+}
+
+function genRage() {
+  const rng = makeRng(1019);
+  const dur = 0.38;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    ph += (TAU * lerp(88, 280, Math.pow(p, 0.7))) / SR;
+    bp.set("bandpass", lerp(240, 1400, p), 1.6);
+    const roar = bp.process(rng() * 2 - 1) * Math.sin(p * Math.PI) * 0.95;
+    const tone = (Math.sin(ph) + Math.sin(ph * 1.5) * 0.45) * Math.sin(p * Math.PI) * 0.55;
+    buf[i] = softClip(roar + tone, 2.2);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 38, 0.28, 0.24), 0.003, 0.04));
+}
+
+function genBurst() {
+  const rng = makeRng(1020);
+  const dur = 0.36;
+  const buf = makeBuf(dur);
+  const lp = new Biquad();
+  lp.set("lowpass", 1200, 0.7);
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    ph += (TAU * lerp(240, 46, Math.pow(p, 0.38))) / SR;
+    const shock = Math.sin(ph) * Math.exp(-t * 8.5) * 0.92;
+    const splash = lp.process(rng() * 2 - 1) * Math.exp(-t * 9.5) * 0.85;
+    const ring = Math.sin(TAU * lerp(580, 1480, p) * t) * Math.exp(-t * 10.0) * 0.35;
+    buf[i] = softClip(shock + splash + ring, 2.2);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 34, 0.26, 0.24), 0.001, 0.04));
+}
+
+function genTaunt() {
+  const dur = 0.19;
+  const buf = makeBuf(dur);
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const pop1 = t < 0.07 ? Math.sin(TAU * lerp(280, 680, t / 0.07) * t) * Math.sin((t / 0.07) * Math.PI) * 0.7 : 0;
+    const dt = t - 0.08;
+    const pop2 = dt >= 0 && dt < 0.08 ? Math.sin(TAU * lerp(360, 880, dt / 0.08) * dt) * Math.sin((dt / 0.08) * Math.PI) * 0.8 : 0;
+    buf[i] = softClip(pop1 + pop2, 1.3);
+  }
+  return normalize(applyFade(buf, 0.002, 0.02), 0.84);
+}
+
+// =========================================================================
+// 3. SEVEN LAYERED ELEMENTAL IMPACT LAYERS
+// =========================================================================
+
+function genElemElectric() {
+  const rng = makeRng(2001);
+  const dur = 0.18;
+  const buf = makeBuf(dur);
+  const hp = new Biquad();
+  hp.set("highpass", 1400, 1.1);
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const fm = Math.sin(TAU * 420 * t + Math.sin(TAU * 110 * t) * 4.5) * Math.exp(-t * 16.0) * 0.55;
+    const crackle = (rng() > 0.86 ? (rng() * 2 - 1) * 1.4 : 0) + hp.process(rng() * 2 - 1) * 0.55;
+    buf[i] = softClip(fm + crackle * Math.exp(-t * 13.0), 2.1);
+  }
+  return normalize(applyFade(buf, 0.001, 0.02), 0.88);
+}
+
+function genElemFire() {
+  const rng = makeRng(2002);
+  const dur = 0.22;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  const lp = new Biquad();
+  lp.set("lowpass", 650, 0.7);
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    bp.set("bandpass", lerp(900, 320, p), 1.0);
+    const n = rng() * 2 - 1;
+    const env = Math.sin(Math.min(1, p * 1.15) * Math.PI);
+    const whoosh = bp.process(n) * env * 1.1 + lp.process(n) * Math.exp(-t * 9.0) * 0.65;
+    buf[i] = softClip(whoosh, 1.9);
+  }
+  return normalize(applyFade(buf, 0.002, 0.025), 0.88);
+}
+
+function genElemWater() {
+  const rng = makeRng(2003);
+  const dur = 0.20;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    bp.set("bandpass", lerp(620, 1750, p), 1.8);
+    const splash = bp.process(rng() * 2 - 1) * Math.exp(-t * 12.0) * 1.15;
+    const drop = Math.sin(TAU * lerp(280, 620, p) * t) * Math.exp(-t * 18.0) * 0.42;
+    buf[i] = softClip(splash + drop, 1.6);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 22, 0.22, 0.20), 0.002, 0.02));
+}
+
+function genElemEarth() {
+  const rng = makeRng(2004);
+  const dur = 0.24;
+  const buf = makeBuf(dur);
+  const lp = new Biquad();
+  lp.set("lowpass", 440, 1.0);
+  const bp = new Biquad();
+  bp.set("bandpass", 920, 1.8);
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const n = rng() * 2 - 1;
+    const crunch = lp.process(n) * Math.exp(-t * 10.0) * 1.2 + bp.process(n) * Math.exp(-t * 18.0) * 0.7;
+    const thud = Math.sin(TAU * lerp(120, 42, t / dur) * t) * Math.exp(-t * 14.0) * 0.7;
+    buf[i] = softClip(crunch + thud, 2.0);
+  }
+  return normalize(applyFade(buf, 0.001, 0.03), 0.88);
+}
+
+function genElemAir() {
+  const rng = makeRng(2005);
+  const dur = 0.18;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    bp.set("bandpass", lerp(1800, 560, p), 2.8);
+    const slice = bp.process(rng() * 2 - 1) * Math.sin(p * Math.PI) * 1.25;
+    const whistle = Math.sin(TAU * lerp(1250, 620, p) * t) * Math.sin(p * Math.PI) * 0.18;
+    buf[i] = softClip(slice + whistle, 1.5);
+  }
+  return normalize(applyFade(buf, 0.002, 0.02), 0.82);
+}
+
+function genElemInk() {
+  const rng = makeRng(2006);
+  const dur = 0.21;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    bp.set("bandpass", lerp(740, 260, p), 2.4);
+    const vis = bp.process(rng() * 2 - 1) * Math.exp(-t * 11.5) * 1.2;
+    const sub = Math.sin(TAU * lerp(135, 52, p) * t) * Math.exp(-t * 13.0) * 0.55;
+    buf[i] = softClip(vis + sub, 1.9);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 28, 0.24, 0.22), 0.002, 0.025));
+}
+
+function genElemVoid() {
+  const rng = makeRng(2007);
+  const dur = 0.27;
+  const buf = makeBuf(dur);
+  const bp = new Biquad();
+  bp.set("bandpass", 520, 3.0);
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    const drone = (Math.sin(TAU * 72 * t) + Math.sin(TAU * 108.5 * t) * 0.65) * Math.sin(p * Math.PI) * 0.65;
+    const shimmer = Math.sin(TAU * lerp(620, 310, p) * t + Math.sin(TAU * 14 * t) * 1.8) * Math.exp(-t * 6.5) * 0.35;
+    const haze = bp.process(rng() * 2 - 1) * Math.exp(-t * 9.0) * 0.55;
+    buf[i] = softClip(drone + shimmer + haze, 1.9);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 44, 0.32, 0.28), 0.003, 0.04));
+}
+
+// =========================================================================
+// 4. STYLIZED AQUATIC FIGHTER VOCALIZATIONS (3 Archetypes x 4 Actions)
+// =========================================================================
+
+function genVocal(seed, baseF0, f1Mult, dur, formants, vibratoHz, breathAmt, kind) {
+  const rng = makeRng(seed);
+  const buf = makeBuf(dur);
+  const b1 = new Biquad();
+  const b2 = new Biquad();
+  const bBreath = new Biquad();
+  bBreath.set("bandpass", formants[1] * 1.2, 1.5);
+  let ph = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const p = t / dur;
+    let pitchCurve;
+    let env;
+    if (kind === "attack") {
+      pitchCurve = lerp(baseF0 * 1.15, baseF0 * f1Mult, Math.pow(p, 0.55));
+      env = Math.min(1, p / 0.08) * Math.pow(1 - p, 1.25);
+    } else if (kind === "super") {
+      pitchCurve = lerp(baseF0 * 0.92, baseF0 * f1Mult * 1.32, Math.sin(p * Math.PI * 0.85));
+      env = Math.min(1, p / 0.07) * Math.pow(1 - Math.max(0, (p - 0.55) / 0.45), 1.15);
+    } else if (kind === "hurt") {
+      pitchCurve = lerp(baseF0 * 1.22, baseF0 * 0.68, Math.pow(p, 0.5));
+      env = Math.min(1, p / 0.06) * Math.pow(1 - p, 1.55);
+    } else {
+      // victory call
+      pitchCurve = lerp(baseF0 * 0.95, baseF0 * f1Mult * 1.25, Math.min(1, p * 1.4));
+      env = Math.min(1, p / 0.09) * Math.pow(1 - Math.max(0, (p - 0.58) / 0.42), 1.1);
+    }
+    const vib = Math.sin(TAU * vibratoHz * t) * baseF0 * 0.025;
+    ph += (TAU * (pitchCurve + vib)) / SR;
+    // Soft harmonic-rich glottal source (never harsh square waves)
+    const src =
+      Math.sin(ph) * 0.55 +
+      Math.sin(ph * 2) * 0.28 +
+      Math.sin(ph * 3) * 0.14 +
+      Math.sin(ph * 4) * 0.07 +
+      bBreath.process(rng() * 2 - 1) * breathAmt;
+    b1.set("bandpass", formants[0] * (0.94 + 0.12 * Math.sin(p * Math.PI)), 3.2);
+    b2.set("bandpass", formants[1] * (0.92 + 0.16 * p), 3.6);
+    const voiced = b1.process(src) * 1.4 + b2.process(src) * 0.85 + src * 0.18;
+    buf[i] = softClip(voiced * env, 1.65);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 26, 0.20, 0.18), 0.004, 0.03), 0.84);
+}
+
+// =========================================================================
+// 5. FOUR SEAMLESS UNDERWATER STAGE AMBIENCE LOOPS (~5.5s)
+// =========================================================================
+
+function genAmbience(stageId) {
+  const rng = makeRng(4000 + stageId * 77);
+  const rawSec = 6.15; // minus 0.65s circular crossfade => 5.50s seamless loop
+  const buf = makeBuf(rawSec);
+  const lpBed = new Biquad();
+  const bpCurrent = new Biquad();
+  const bpAccent = new Biquad();
+
+  if (stageId === 0) {
+    // Coral Reef: warm sunlit current murmur + gentle micro-bubbles
+    lpBed.set("lowpass", 340, 0.7);
+    bpAccent.set("bandpass", 1450, 4.0);
+    for (let i = 0; i < buf.length; i++) {
+      const t = i / SR;
+      const swell = 0.72 + 0.28 * Math.sin(TAU * (t / 5.5) * 2.0);
+      bpCurrent.set("bandpass", 280 + 110 * Math.sin(TAU * (t / 5.5)), 1.4);
+      const n = rng() * 2 - 1;
+      const bed = lpBed.process(n) * 0.48 + bpCurrent.process(n) * 0.34 * swell;
+      const shimmer = Math.sin(TAU * 220 * t) * 0.025 + Math.sin(TAU * 330 * t) * 0.015;
+      const bProb = rng() < 0.0005 ? (rng() * 0.4 + 0.2) : 0;
+      const bub = bpAccent.process(bProb) * 0.45;
+      buf[i] = softClip(bed + shimmer + bub, 1.2);
+    }
+  } else if (stageId === 1) {
+    // Sunken Temple: cavernous stone resonance + soft ancient low hum
+    lpBed.set("lowpass", 260, 0.8);
+    bpAccent.set("bandpass", 920, 5.5);
+    for (let i = 0; i < buf.length; i++) {
+      const t = i / SR;
+      const n = rng() * 2 - 1;
+      const swell = 0.65 + 0.35 * Math.sin(TAU * (t / 5.5));
+      bpCurrent.set("bandpass", 190 + 60 * Math.cos(TAU * (t / 5.5) * 2.0), 2.2);
+      const bed = lpBed.process(n) * 0.52 + bpCurrent.process(n) * 0.30 * swell;
+      const drone = (Math.sin(TAU * 82.4 * t) * 0.06 + Math.sin(TAU * 123.5 * t) * 0.035) * swell;
+      const drip = (Math.abs((t % 1.85) - 0.5) < 0.03) ? Math.sin(TAU * lerp(720, 1280, ((t % 1.85) - 0.47) / 0.06) * t) * 0.06 : 0;
+      buf[i] = softClip(bed + drone + drip, 1.2);
+    }
+  } else if (stageId === 2) {
+    // Abyssal Trench: deep ocean pressure + distant whale-like harmonic
+    lpBed.set("lowpass", 180, 0.9);
+    for (let i = 0; i < buf.length; i++) {
+      const t = i / SR;
+      const p = t / 5.5;
+      const n = rng() * 2 - 1;
+      const swell = 0.68 + 0.32 * Math.sin(TAU * p);
+      bpCurrent.set("bandpass", 130 + 45 * Math.sin(TAU * p), 1.8);
+      const bed = lpBed.process(n) * 0.64 + bpCurrent.process(n) * 0.25 * swell;
+      const sub = Math.sin(TAU * 55 * t) * 0.09 * swell;
+      // Soft distant whale-song glide between 1.6s..3.6s
+      let whale = 0;
+      const wt = t - 1.5;
+      if (wt > 0 && wt < 2.1) {
+        const wp = wt / 2.1;
+        whale = Math.sin(TAU * lerp(195, 138, wp) * wt) * Math.sin(wp * Math.PI) * 0.07;
+      }
+      buf[i] = softClip(bed + sub + whale, 1.25);
+    }
+  } else {
+    // Kraken's Throne: ominous sub-rumble + pulsing hydrothermal draft
+    lpBed.set("lowpass", 220, 0.95);
+    for (let i = 0; i < buf.length; i++) {
+      const t = i / SR;
+      const p = t / 5.5;
+      const n = rng() * 2 - 1;
+      const pulse = 0.60 + 0.40 * Math.sin(TAU * p * 2.0);
+      bpCurrent.set("bandpass", 160 + 80 * Math.sin(TAU * p), 1.6);
+      const bed = lpBed.process(n) * 0.60 + bpCurrent.process(n) * 0.34 * pulse;
+      const sub = (Math.sin(TAU * 46.25 * t) * 0.11 + Math.sin(TAU * 69.3 * t) * 0.06) * pulse;
+      buf[i] = softClip(bed + sub, 1.35);
+    }
+  }
+
+  return normalize(makeSeamlessLoop(buf, 0.65), 0.72);
+}
+
+// =========================================================================
+// 6. THREE MUSICAL STINGERS
+// =========================================================================
+
+function genStingerSuper() {
+  const dur = 0.62;
+  const buf = makeBuf(dur);
+  const chord = [146.83, 220.0, 293.66, 369.99, 440.0]; // D major power brass stab
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const att = Math.min(1, t / 0.015);
+    const dec = Math.exp(-t * 3.8);
+    let s = 0;
+    for (let k = 0; k < chord.length; k++) {
+      const f = chord[k];
+      s += (Math.sin(TAU * f * t) * 0.55 + Math.sin(TAU * f * 2 * t) * 0.25) / chord.length;
+    }
+    const sub = Math.sin(TAU * lerp(110, 42, Math.min(1, t * 3.2)) * t) * Math.exp(-t * 5.0) * 0.72;
+    buf[i] = softClip((s * 1.45 + sub) * att * dec, 1.9);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 42, 0.28, 0.26), 0.002, 0.08));
+}
+
+function genStingerWallBreak() {
+  const rng = makeRng(5002);
+  const dur = 0.58;
+  const buf = makeBuf(dur);
+  const lp = new Biquad();
+  lp.set("lowpass", 650, 0.8);
+  const notes = [
+    { t0: 0.0, f: 196.0 },
+    { t0: 0.09, f: 293.66 },
+    { t0: 0.17, f: 392.0 },
+  ];
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    let s = 0;
+    for (const n of notes) {
+      const dt = t - n.t0;
+      if (dt >= 0) {
+        s += (Math.sin(TAU * n.f * dt) + Math.sin(TAU * n.f * 2 * dt) * 0.35) * Math.exp(-dt * 4.5) * 0.42;
+      }
+    }
+    const boom = lp.process(rng() * 2 - 1) * Math.exp(-t * 8.0) * 0.55;
+    buf[i] = softClip(s + boom, 1.9);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 46, 0.30, 0.26), 0.001, 0.08));
+}
+
+function genStingerKo() {
+  const dur = 0.84;
+  const buf = makeBuf(dur);
+  const chord = [73.42, 110.0, 146.83, 220.0]; // Dramatic deep D minor/fifth cadence
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SR;
+    const att = Math.min(1, t / 0.008);
+    const dec = Math.exp(-t * 2.6);
+    let s = 0;
+    for (const f of chord) {
+      s += (Math.sin(TAU * f * t) * 0.6 + Math.sin(TAU * f * 2 * t) * 0.22) * 0.32;
+    }
+    const sub = Math.sin(TAU * lerp(130, 32, Math.min(1, t * 2.0)) * t) * Math.exp(-t * 3.4) * 0.78;
+    const chime = Math.sin(TAU * 440 * t) * Math.exp(-t * 4.2) * 0.16;
+    buf[i] = softClip((s + sub + chime) * att * dec, 2.0);
+  }
+  return normalize(applyFade(addUnderwaterBody(buf, 60, 0.34, 0.30), 0.001, 0.12));
+}
+
+// =========================================================================
+// BUILD ALL ASSETS
+// =========================================================================
+
+const jobs = [
+  // Multi-variant core combat
+  ["light_hit_1.wav", () => genLightHit(11, 1.00, 1450)],
+  ["light_hit_2.wav", () => genLightHit(12, 1.08, 1680)],
+  ["light_hit_3.wav", () => genLightHit(13, 0.93, 1280)],
+  ["heavy_hit_1.wav", () => genHeavyHit(21, 1.00, 1180)],
+  ["heavy_hit_2.wav", () => genHeavyHit(22, 1.07, 1340)],
+  ["heavy_hit_3.wav", () => genHeavyHit(23, 0.94, 1020)],
+  ["block_1.wav", () => genBlock(31, 1.00)],
+  ["block_2.wav", () => genBlock(32, 1.10)],
+  ["block_3.wav", () => genBlock(33, 0.92)],
+  ["whiff_1.wav", () => genWhiff(41, 640, 210)],
+  ["whiff_2.wav", () => genWhiff(42, 760, 260)],
+
+  // Signature octopus & fighting-game foley
+  ["grapple.wav", genGrapple],
+  ["suction_pummel.wav", genSuctionPummel],
+  ["jet_dash.wav", genJetDash],
+  ["ink_splat.wav", genInkSplat],
+  ["ink_synergy.wav", genInkSynergy],
+  ["bubble.wav", genBubble],
+  ["parry.wav", genParry],
+  ["clash.wav", genClash],
+  ["guard_crush.wav", genGuardCrush],
+  ["wall_bounce.wav", genWallBounce],
+  ["wall_break_boom.wav", genWallBreakBoom],
+  ["pillar_shatter.wav", genPillarShatter],
+  ["super_burst.wav", genSuperBurst],
+  ["ko_finish.wav", genKoFinish],
+  ["counter_hit.wav", genCounterHit],
+  ["land.wav", genLand],
+  ["fight_gong.wav", genFightGong],
+  ["round_bell.wav", genRoundBell],
+  ["rage.wav", genRage],
+  ["burst.wav", genBurst],
+  ["taunt.wav", genTaunt],
+
+  // Elemental layers
+  ["elem_electric.wav", genElemElectric],
+  ["elem_fire.wav", genElemFire],
+  ["elem_water.wav", genElemWater],
+  ["elem_earth.wav", genElemEarth],
+  ["elem_air.wav", genElemAir],
+  ["elem_ink.wav", genElemInk],
+  ["elem_void.wav", genElemVoid],
+
+  // Fighter vocalizations (heavy / agile / ethereal)
+  ["voc_heavy_attack.wav", () => genVocal(301, 108, 0.78, 0.24, [380, 920], 5.5, 0.32, "attack")],
+  ["voc_heavy_super.wav", () => genVocal(302, 98, 1.08, 0.44, [420, 980], 6.5, 0.38, "super")],
+  ["voc_heavy_hurt.wav", () => genVocal(303, 120, 0.70, 0.22, [340, 860], 4.5, 0.28, "hurt")],
+  ["voc_heavy_victory.wav", () => genVocal(304, 106, 1.18, 0.46, [440, 1040], 6.0, 0.22, "victory")],
+
+  ["voc_agile_attack.wav", () => genVocal(311, 210, 0.85, 0.19, [560, 1520], 6.5, 0.28, "attack")],
+  ["voc_agile_super.wav", () => genVocal(312, 195, 1.24, 0.38, [640, 1680], 7.5, 0.32, "super")],
+  ["voc_agile_hurt.wav", () => genVocal(313, 235, 0.72, 0.18, [520, 1340], 5.0, 0.24, "hurt")],
+  ["voc_agile_victory.wav", () => genVocal(314, 215, 1.28, 0.40, [680, 1740], 6.8, 0.18, "victory")],
+
+  ["voc_ethereal_attack.wav", () => genVocal(321, 290, 0.92, 0.22, [680, 1860], 7.5, 0.22, "attack")],
+  ["voc_ethereal_super.wav", () => genVocal(322, 260, 1.32, 0.42, [740, 2020], 8.2, 0.26, "super")],
+  ["voc_ethereal_hurt.wav", () => genVocal(323, 310, 0.74, 0.20, [620, 1640], 6.2, 0.20, "hurt")],
+  ["voc_ethereal_victory.wav", () => genVocal(324, 280, 1.35, 0.44, [760, 2100], 7.8, 0.15, "victory")],
+
+  // Underwater stage ambience loops
+  ["amb_stage_0.wav", () => genAmbience(0)],
+  ["amb_stage_1.wav", () => genAmbience(1)],
+  ["amb_stage_2.wav", () => genAmbience(2)],
+  ["amb_stage_3.wav", () => genAmbience(3)],
+
+  // Musical stingers
+  ["stinger_super.wav", genStingerSuper],
+  ["stinger_wall_break.wav", genStingerWallBreak],
+  ["stinger_ko.wav", genStingerKo],
+];
+
+let totalBytes = 0;
+for (const [name, fn] of jobs) {
+  const res = writeWav(name, fn());
+  totalBytes += res.bytes;
+}
+console.log(`Generated ${jobs.length} WAV files in ${OUT_DIR} (${(totalBytes / 1024 / 1024).toFixed(2)} MB raw PCM before QOA).`);

@@ -78,6 +78,7 @@ var _prev_p1_supers: int = 0
 var is_arcade: bool = false
 var is_boss_fight: bool = false
 var _had_gold_before_match: bool = false
+var _first_strike_awarded: bool = false
 
 # Deterministic Input Replay state
 var _sim_accum: float = 0.0
@@ -241,6 +242,7 @@ func _start_new_match() -> void:
 		SfxPlayer.set_combat_intensity(0.0)
 		var rep_bgm: String = "boss" if r_stage == GameState.StageId.KRAKEN_THRONE else ("stage_%d" % clampi(r_stage, 0, 2))
 		SfxPlayer.play_bgm(rep_bgm)
+		SfxPlayer.play_stage_ambience(r_stage)
 		var rp1_id: int = int(_replay_data.get("p1_id", 0))
 		var rp2_id: int = int(_replay_data.get("p2_id", 1))
 		var rp1_pal: int = int(_replay_data.get("p1_pal", 0))
@@ -301,6 +303,7 @@ func _start_new_match() -> void:
 	SfxPlayer.set_combat_intensity(0.0)
 	var non_arc_bgm: String = "boss" if active_stage == GameState.StageId.KRAKEN_THRONE else ("stage_%d" % clampi(active_stage, 0, 2))
 	SfxPlayer.play_bgm(arc_bgm if is_arcade else non_arc_bgm)
+	SfxPlayer.play_stage_ambience(active_stage)
 
 	p1.setup(0, GameState.p1_fighter_id, false, 360.0, 1, GameState.p1_palette, false)
 	p1.training_dummy_immortal = false
@@ -442,6 +445,7 @@ func _start_round(is_first: bool) -> void:
 	dramatic_zoom = 0.0
 	ko_focus_timer = 0.0
 	ko_focus_pos = Vector2(640.0, 360.0)
+	_first_strike_awarded = false
 	_reset_post_fx()
 	hud.round_num = round_num
 	hud.p1_wins = p1_wins
@@ -487,6 +491,7 @@ func _exit_tree() -> void:
 	GameState.clear_touch_actions()
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_combat_intensity(0.0)
+	SfxPlayer.stop_stage_ambience()
 
 
 ## Toggles pause across arena, stage, VFX, HUD, and audio bus; clears pending inputs when pausing.
@@ -1052,7 +1057,8 @@ func _check_tentacle_clash() -> void:
 		_trigger_impact_frame(0.050, Color("#ffd166"), false, 0.010)
 		_trigger_shockwave(mid, 0.028, 0.56, 0.30)
 		stage.scatter_wildlife(mid, 1.15)
-		SfxPlayer.play("clash", 0.05, -3.0)
+		SfxPlayer.play("clash", 0.05, -3.0, -1.0, mid.x)
+		SfxPlayer.play_announcer("clash")
 		SfxPlayer.rumble(0, 0.5, 0.7, 0.16)
 		SfxPlayer.rumble(1, 0.5, 0.7, 0.16)
 		shake_mag = 12.0
@@ -1150,7 +1156,8 @@ func _on_ink_synergy_requested(fighter: Fighter) -> void:
 	var drk: Color = fighter.data["colors"]["ink"]
 	vfx.spawn("ink_burst", vpos + Vector2(0.0, -34.0), drk)
 	vfx.spawn("callout", vpos + Vector2(0.0, -138.0), acc, GameState.t("ink_syn_" + cname))
-	SfxPlayer.play("ink_splat", 0.04, -3.5, 1.15)
+	SfxPlayer.play("ink_synergy", 0.04, -3.0, 1.0, vpos.x)
+	SfxPlayer.play_elemental_hit(str(fighter.data.get("style", "")), false, 1.05, vpos.x)
 
 	match cname:
 		"titan":
@@ -1290,12 +1297,22 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		var is_super: bool = bool(move_data.get("is_super", false))
 		var combo_pitch: float = 1.0 + minf(float(maxi(attacker.combo_hits - 1, 0)) * 0.06, 0.42)
 		var atk_style: String = str(attacker.data.get("style", ""))
-		SfxPlayer.play(str(move_data.get("sfx", "light_hit")), 0.04, -1.5 if is_heavy else -4.0, combo_pitch)
-		SfxPlayer.play_elemental_hit(atk_style, is_heavy, combo_pitch)
-		if bool(res.get("counter", false)):
-			SfxPlayer.play("counter_hit", 0.03, -4.5)
+		SfxPlayer.play(str(move_data.get("sfx", "light_hit")), 0.04, -1.5 if is_heavy else -4.0, combo_pitch, hit_pt.x)
+		SfxPlayer.play_elemental_hit(atk_style, is_heavy, combo_pitch, hit_pt.x)
 		var is_counter: bool = bool(res.get("counter", false))
 		var is_gc: bool = bool(move_data.get("guard_crush", false))
+		if is_counter:
+			SfxPlayer.play("counter_hit", 0.03, -4.5, -1.0, hit_pt.x)
+		if is_gc:
+			SfxPlayer.play("guard_crush", 0.04, -2.5, 1.0, hit_pt.x)
+			SfxPlayer.play_announcer("guard_crush")
+		elif is_heavy and is_counter:
+			SfxPlayer.play_announcer("counter")
+		elif (not is_training) and (not _first_strike_awarded) and outcome == "hit":
+			_first_strike_awarded = true
+			SfxPlayer.play_announcer("first_strike")
+		if is_heavy or is_super or outcome == "ko":
+			SfxPlayer.play_vocal(str(defender.data.get("codename", "")), "hurt", defender.position.x)
 		SfxPlayer.rumble(defender.player_idx, 0.7 if outcome == "ko" else (0.45 if is_heavy else 0.2), 0.9 if outcome == "ko" else (0.65 if is_heavy else 0.25), 0.28 if outcome == "ko" else (0.14 if is_heavy else 0.08))
 		var elem_vfx: String = ""
 		match atk_style:
@@ -1347,8 +1364,12 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			ko_focus_pos = hit_pt
 			hitstop_timer = 0.20 if is_match_ko else 0.18
 			SfxPlayer.duck_music(0.95)
-			SfxPlayer.play("ko_finish", 0.02, -1.5)
-			SfxPlayer.play_announcer("ko")
+			SfxPlayer.play("ko_finish", 0.02, -1.5, -1.0, hit_pt.x)
+			if is_match_ko:
+				SfxPlayer.play_stinger("ko")
+				SfxPlayer.play_announcer("dramatic_finish")
+			else:
+				SfxPlayer.play_announcer("ko")
 			_is_match_ko_slowmo = is_match_ko
 			slowmo_timer = 1.15 if is_match_ko else 0.95
 			dramatic_zoom = 0.30 if is_match_ko else 0.24
@@ -1381,6 +1402,8 @@ func _on_super_triggered(attacker: Fighter) -> void:
 	SfxPlayer.duck_music(0.95)
 	SfxPlayer.rumble(attacker.player_idx, 0.5, 0.8, 0.26)
 	stage.trigger_super_flash(attacker.data["colors"]["accent"])
+	SfxPlayer.play_stinger("super")
+	SfxPlayer.play_vocal(str(attacker.data.get("codename", "")), "super", attacker.position.x)
 	SfxPlayer.play_announcer("super")
 	hud.trigger_super_cutin(attacker)
 
@@ -1519,15 +1542,20 @@ func _step_projectiles(dt: float) -> void:
 						vfx.spawn(pvfx, proj.position, proj.color_main)
 						if pvfx != "hit_heavy" and pvfx != "hit_ink" and pvfx != "hit_void" and pvfx != "proj_explode_electric":
 							vfx.spawn("hit_heavy", proj.position, proj.color_main)
-						SfxPlayer.play("ink_splat" if proj.kind in ["ink_cloud", "ink_clone", "void_orb", "abyss_tentacle"] else "heavy_hit", 0.08, -2.5)
+						SfxPlayer.play("ink_splat" if proj.kind in ["ink_cloud", "ink_clone", "void_orb", "abyss_tentacle"] else "heavy_hit", 0.08, -2.5, -1.0, proj.position.x)
 						if owner_f != null:
 							var p_style: String = str(owner_f.data.get("style", ""))
-							SfxPlayer.play_elemental_hit(p_style, true, 1.0)
+							SfxPlayer.play_elemental_hit(p_style, true, 1.0, proj.position.x)
 							target.trigger_element_reaction(p_style, 0.34)
 						if proj.kind == "super_wave" and proj.hits_remaining <= 0 and owner_f != null and p_out == "hit":
 							_trigger_super_finisher(owner_f, target, proj.position)
 						if bool(res.get("counter", false)):
-							SfxPlayer.play("counter_hit", 0.03, -4.5)
+							SfxPlayer.play("counter_hit", 0.03, -4.5, -1.0, proj.position.x)
+							SfxPlayer.play_announcer("counter")
+						elif (not is_training) and (not _first_strike_awarded) and p_out == "hit":
+							_first_strike_awarded = true
+							SfxPlayer.play_announcer("first_strike")
+						SfxPlayer.play_vocal(str(target.data.get("codename", "")), "hurt", target.position.x)
 						SfxPlayer.rumble(target.player_idx, 0.4, 0.6, 0.14)
 						shake_mag = 10.0 if is_sup else 6.0
 						if p_out == "ko":
@@ -1544,8 +1572,12 @@ func _step_projectiles(dt: float) -> void:
 							ko_focus_pos = proj.position
 							hitstop_timer = 0.20 if p_is_match_ko else 0.18
 							SfxPlayer.duck_music(0.95)
-							SfxPlayer.play("ko_finish", 0.02, -1.5)
-							SfxPlayer.play_announcer("ko")
+							SfxPlayer.play("ko_finish", 0.02, -1.5, -1.0, proj.position.x)
+							if p_is_match_ko:
+								SfxPlayer.play_stinger("ko")
+								SfxPlayer.play_announcer("dramatic_finish")
+							else:
+								SfxPlayer.play_announcer("ko")
 							_is_match_ko_slowmo = p_is_match_ko
 							slowmo_timer = 1.15 if p_is_match_ko else 0.95
 							dramatic_zoom = 0.30 if p_is_match_ko else 0.24
@@ -1574,12 +1606,20 @@ func _check_round_end() -> void:
 	elif p2_dead or (time_up and (p1.hp / p1.max_hp) > (p2.hp / p2.max_hp)):
 		p1_wins += 1
 		p1.state = Fighter.State.VICTORY
-		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if p1.hp >= p1.max_hp else GameState.t("ko"))
+		var is_perf_1: bool = (not time_up) and (p1.hp >= p1.max_hp)
+		if is_perf_1:
+			SfxPlayer.play_announcer("perfect")
+		SfxPlayer.play_vocal(str(p1.data.get("codename", "")), "victory", p1.position.x)
+		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_1 else GameState.t("ko"))
 		hud.show_banner(main_b, str(p1.data[k_name]) + " " + GameState.t("wins"), Color("#38bdf8"), 2.2)
 	elif p1_dead or (time_up and (p2.hp / p2.max_hp) > (p1.hp / p1.max_hp)):
 		p2_wins += 1
 		p2.state = Fighter.State.VICTORY
-		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if p2.hp >= p2.max_hp else GameState.t("ko"))
+		var is_perf_2: bool = (not time_up) and (p2.hp >= p2.max_hp)
+		if is_perf_2:
+			SfxPlayer.play_announcer("perfect")
+		SfxPlayer.play_vocal(str(p2.data.get("codename", "")), "victory", p2.position.x)
+		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_2 else GameState.t("ko"))
 		hud.show_banner(main_b, str(p2.data[k_name]) + " " + GameState.t("wins"), Color("#f43f5e"), 2.2)
 	else:
 		hud.show_banner(GameState.t("draw"), "", Color("#cbd5e1"), 2.1)
@@ -1720,7 +1760,7 @@ func _step_stage_mechanics(dt: float) -> void:
 						if not is_volt:
 							tgt_h.burn_timer = maxf(tgt_h.burn_timer, 2.2)
 						vfx.spawn("hit_electric" if is_volt else "hit_fire", tgt_h.position + Vector2(0.0, -48.0), Color("#38bdf8") if is_volt else Color("#fb923c"))
-						SfxPlayer.play("light_hit", 0.05, -4.0, 1.2 if is_volt else 0.9)
+						SfxPlayer.play("light_hit", 0.05, -4.0, 1.2 if is_volt else 0.9, tgt_h.position.x)
 		hz_i -= 1
 	if vfx != null:
 		vfx.set_ink_hazards(ink_hazards)
@@ -1738,7 +1778,7 @@ func _step_stage_mechanics(dt: float) -> void:
 				elif vst == "telegraph":
 					vent["state"] = "active"
 					vent["timer"] = 1.15
-					SfxPlayer.play("bubble", 0.08, -6.0, 0.92)
+					SfxPlayer.play("bubble", 0.08, -6.0, 0.92, float(vent["x"]))
 				else:
 					vent["state"] = "idle"
 					vent["timer"] = 4.6
@@ -1858,12 +1898,12 @@ func _damage_temple_pillar(idx: int, dmg_hits: int, attacker: Fighter, victim: F
 	pil["hit_cd"] = 0.35
 	var px_i: float = float(pil["x"])
 	vfx.spawn("hit_earth", Vector2(px_i, Fighter.FLOOR_Y - 82.0), Color("#2dd4bf"))
-	SfxPlayer.play("wall_bounce", 0.06, -3.0, 1.05 if int(pil["hp"]) > 0 else 0.78)
+	SfxPlayer.play("wall_bounce", 0.06, -3.0, 1.05 if int(pil["hp"]) > 0 else 0.78, px_i)
 	shake_mag = maxf(shake_mag, 8.0 if int(pil["hp"]) > 0 else 15.0)
 	if int(pil["hp"]) == 0:
 		stage.trigger_pillar_shatter_fx(px_i)
 		stage.add_floor_decal(px_i, "crack", Color("#2dd4bf"))
-		SfxPlayer.play("pillar_shatter", 0.04, -2.5)
+		SfxPlayer.play("pillar_shatter", 0.04, -2.5, -1.0, px_i)
 		vfx.spawn("super_ring", Vector2(px_i, Fighter.FLOOR_Y - 72.0), Color("#fbbf24"))
 		vfx.spawn("callout", Vector2(px_i, Fighter.FLOOR_Y - 158.0), Color("#fbbf24"), GameState.t("pillar_break_call"))
 		if victim != null and victim.state != Fighter.State.KO and absf(victim.position.x - px_i) <= 135.0:
@@ -1885,7 +1925,7 @@ func _detonate_throne_crystal(idx: int, attacker: Fighter, victim: Fighter) -> v
 	vfx.spawn("ink_burst", Vector2(cx, Fighter.FLOOR_Y - 76.0), Color("#a855f7"))
 	vfx.spawn("super_ring", Vector2(cx, Fighter.FLOOR_Y - 76.0), Color("#fbbf24"))
 	vfx.spawn("callout", Vector2(cx, Fighter.FLOOR_Y - 154.0), Color("#c084fc"), GameState.t("crystal_burst_call"))
-	SfxPlayer.play("ink_splat", 0.04, -2.0, 0.90)
+	SfxPlayer.play("ink_splat", 0.04, -2.0, 0.90, cx)
 	shake_mag = maxf(shake_mag, 13.0)
 	if victim != null and victim.state != Fighter.State.KO and absf(victim.position.x - cx) <= 145.0:
 		var kb_d: float = 1.0 if victim.position.x >= cx else -1.0
@@ -1907,8 +1947,8 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 		stage.trigger_wall_hit_fx(wall_idx, false, impact_y)
 		stage.scatter_wildlife(Vector2(wall_x, impact_y), 0.95)
 		_trigger_shockwave(Vector2(wall_x, impact_y), 0.018, 0.50, 0.28)
-		SfxPlayer.play("wall_bounce", 0.04, -2.0, 0.85)
-		SfxPlayer.play("counter_hit", 0.03, -5.0)
+		SfxPlayer.play("wall_bounce", 0.04, -2.0, 0.85, wall_x)
+		SfxPlayer.play("counter_hit", 0.03, -5.0, -1.0, wall_x)
 		vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 60.0), Color("#ffd166"))
 		vfx.spawn("callout", Vector2(wall_x + (135.0 if wall_idx == 0 else -135.0), 275.0), Color("#ffd166"), GameState.t("wall_crack_call"))
 		return
@@ -1927,8 +1967,9 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 	slowmo_timer = 0.0
 	shake_mag = 22.0
 	dramatic_zoom = 0.24
-	SfxPlayer.play("wall_break_boom", 0.02, -1.5)
-	SfxPlayer.play("clash", 0.03, -2.0, 0.82)
+	SfxPlayer.play("wall_break_boom", 0.02, -1.5, -1.0, wall_x)
+	SfxPlayer.play("clash", 0.03, -2.0, 0.82, wall_x)
+	SfxPlayer.play_stinger("wall_break")
 	SfxPlayer.play_announcer("wall_break")
 	SfxPlayer.rumble(0, 0.8, 1.0, 0.30)
 	SfxPlayer.rumble(1, 0.8, 1.0, 0.30)
@@ -1981,6 +2022,7 @@ func _step_stage_transition(dt: float) -> void:
 				p1._update_body_shader_uniforms()
 				p2._update_body_shader_uniforms()
 				SfxPlayer.play_bgm("stage_%d" % active_stage_id)
+				SfxPlayer.play_stage_ambience(active_stage_id)
 			else:
 				stage.trigger_super_flash(Color("#a855f7"))
 			_clear_projectiles()
@@ -2024,7 +2066,7 @@ func _step_stage_transition(dt: float) -> void:
 				if not trans_landed:
 					trans_landed = true
 					shake_mag = 12.0
-					SfxPlayer.play("land", 0.05, -3.0, 0.90)
+					SfxPlayer.play("land", 0.05, -3.0, 0.90, v_end_x)
 					stage.add_floor_decal(v_end_x, "crack", Color("#38bdf8"))
 					vfx.spawn("land_puff", Vector2(v_end_x, Fighter.FLOOR_Y), Color("#bae6fd"))
 

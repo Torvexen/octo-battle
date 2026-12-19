@@ -1,10 +1,14 @@
 extends Node
-## Studio-grade procedural SFX + adaptive stereo multi-layer soundtrack engine.
+## Studio-grade layered Foley SFX, spatial stereo panning, underwater ambience, vocalizations,
+## extended arcade announcer, musical stingers, and adaptive multi-layer soundtrack engine.
 ## Supports Web Audio gesture unlocking, LRU BGM stream eviction on WebGL, dual-deck crossfades
-## (Desktop) or single-track climax switching (Web), voice announcer playback with BGM ducking, and rumble.
+## (Desktop) or single-track climax switching (Web), and controller rumble.
 
 const SAMPLE_RATE: int = 44100
 const BASE_BGM_DB: float = -9.5
+const BASE_AMBIENCE_DB: float = -18.5
+const WEB_BGM_CACHE_MAX: int = 3
+
 const BGM_TRACKS: Dictionary = {
 	"menu": {"base": "res://assets/music/menu_title.wav", "intense": ""},
 	"menu_title": {"base": "res://assets/music/menu_title.wav", "intense": ""},
@@ -19,7 +23,23 @@ const BGM_TRACKS: Dictionary = {
 	"victory": {"base": "res://assets/music/victory.wav", "intense": ""},
 }
 
-const WEB_BGM_CACHE_MAX: int = 3
+const NON_BATTLE_BGM: Array[String] = [
+	"menu", "menu_title", "menu_select", "arcade_map", "arcade_ending", "victory",
+]
+
+const STAGE_AMBIENCE: Dictionary = {
+	0: "res://assets/sfx/amb_stage_0.wav",
+	1: "res://assets/sfx/amb_stage_1.wav",
+	2: "res://assets/sfx/amb_stage_2.wav",
+	3: "res://assets/sfx/amb_stage_3.wav",
+}
+
+const STINGER_CLIPS: Dictionary = {
+	"super": "res://assets/sfx/stinger_super.wav",
+	"wall_break": "res://assets/sfx/stinger_wall_break.wav",
+	"ko": "res://assets/sfx/stinger_ko.wav",
+}
+
 const ANNOUNCER_CLIPS: Dictionary = {
 	"round_1": "res://assets/sfx/ann_round_1.wav",
 	"round_2": "res://assets/sfx/ann_round_2.wav",
@@ -29,15 +49,127 @@ const ANNOUNCER_CLIPS: Dictionary = {
 	"wall_break": "res://assets/sfx/ann_wall_break.wav",
 	"super": "res://assets/sfx/ann_super.wav",
 	"victory": "res://assets/sfx/ann_victory.wav",
+	"counter": "res://assets/sfx/ann_counter.wav",
+	"clash": "res://assets/sfx/ann_clash.wav",
+	"guard_crush": "res://assets/sfx/ann_guard_crush.wav",
+	"perfect": "res://assets/sfx/ann_perfect.wav",
+	"first_strike": "res://assets/sfx/ann_first_strike.wav",
+	"dramatic_finish": "res://assets/sfx/ann_dramatic_finish.wav",
 }
 
+const ANNOUNCER_PRIORITY: Dictionary = {
+	"round_1": 3,
+	"round_2": 3,
+	"final_round": 3,
+	"fight": 3,
+	"ko": 3,
+	"dramatic_finish": 3,
+	"perfect": 3,
+	"wall_break": 3,
+	"super": 3,
+	"victory": 3,
+	"guard_crush": 2,
+	"clash": 2,
+	"counter": 1,
+	"first_strike": 1,
+}
+
+const SFX_FILES: Dictionary = {
+	"grapple": "res://assets/sfx/grapple.wav",
+	"suction_pummel": "res://assets/sfx/suction_pummel.wav",
+	"jet_dash": "res://assets/sfx/jet_dash.wav",
+	"ink_splat": "res://assets/sfx/ink_splat.wav",
+	"ink_synergy": "res://assets/sfx/ink_synergy.wav",
+	"bubble": "res://assets/sfx/bubble.wav",
+	"parry": "res://assets/sfx/parry.wav",
+	"clash": "res://assets/sfx/clash.wav",
+	"guard_crush": "res://assets/sfx/guard_crush.wav",
+	"wall_bounce": "res://assets/sfx/wall_bounce.wav",
+	"wall_break_boom": "res://assets/sfx/wall_break_boom.wav",
+	"pillar_shatter": "res://assets/sfx/pillar_shatter.wav",
+	"super_burst": "res://assets/sfx/super_burst.wav",
+	"ko": "res://assets/sfx/ko_finish.wav",
+	"ko_finish": "res://assets/sfx/ko_finish.wav",
+	"counter_hit": "res://assets/sfx/counter_hit.wav",
+	"land": "res://assets/sfx/land.wav",
+	"fight_gong": "res://assets/sfx/fight_gong.wav",
+	"round_bell": "res://assets/sfx/round_bell.wav",
+	"rage": "res://assets/sfx/rage.wav",
+	"burst": "res://assets/sfx/burst.wav",
+	"taunt": "res://assets/sfx/taunt.wav",
+	"elem_electric": "res://assets/sfx/elem_electric.wav",
+	"elem_fire": "res://assets/sfx/elem_fire.wav",
+	"elem_water": "res://assets/sfx/elem_water.wav",
+	"elem_earth": "res://assets/sfx/elem_earth.wav",
+	"elem_air": "res://assets/sfx/elem_air.wav",
+	"elem_ink": "res://assets/sfx/elem_ink.wav",
+	"elem_void": "res://assets/sfx/elem_void.wav",
+	"voc_heavy_attack": "res://assets/sfx/voc_heavy_attack.wav",
+	"voc_heavy_super": "res://assets/sfx/voc_heavy_super.wav",
+	"voc_heavy_hurt": "res://assets/sfx/voc_heavy_hurt.wav",
+	"voc_heavy_victory": "res://assets/sfx/voc_heavy_victory.wav",
+	"voc_agile_attack": "res://assets/sfx/voc_agile_attack.wav",
+	"voc_agile_super": "res://assets/sfx/voc_agile_super.wav",
+	"voc_agile_hurt": "res://assets/sfx/voc_agile_hurt.wav",
+	"voc_agile_victory": "res://assets/sfx/voc_agile_victory.wav",
+	"voc_ethereal_attack": "res://assets/sfx/voc_ethereal_attack.wav",
+	"voc_ethereal_super": "res://assets/sfx/voc_ethereal_super.wav",
+	"voc_ethereal_hurt": "res://assets/sfx/voc_ethereal_hurt.wav",
+	"voc_ethereal_victory": "res://assets/sfx/voc_ethereal_victory.wav",
+}
+
+const SFX_VARIANTS: Dictionary = {
+	"light_hit": [
+		"res://assets/sfx/light_hit_1.wav",
+		"res://assets/sfx/light_hit_2.wav",
+		"res://assets/sfx/light_hit_3.wav",
+	],
+	"heavy_hit": [
+		"res://assets/sfx/heavy_hit_1.wav",
+		"res://assets/sfx/heavy_hit_2.wav",
+		"res://assets/sfx/heavy_hit_3.wav",
+	],
+	"block": [
+		"res://assets/sfx/block_1.wav",
+		"res://assets/sfx/block_2.wav",
+		"res://assets/sfx/block_3.wav",
+	],
+	"whiff": [
+		"res://assets/sfx/whiff_1.wav",
+		"res://assets/sfx/whiff_2.wav",
+	],
+}
+
+const VOCAL_ARCHETYPE: Dictionary = {
+	"titan": {"arch": "heavy", "pitch": 0.96},
+	"terra": {"arch": "heavy", "pitch": 0.88},
+	"kraken": {"arch": "heavy", "pitch": 0.76},
+	"spark": {"arch": "agile", "pitch": 1.08},
+	"mirage": {"arch": "agile", "pitch": 0.94},
+	"blaze": {"arch": "agile", "pitch": 1.00},
+	"cloud": {"arch": "ethereal", "pitch": 1.12},
+	"zephyr": {"arch": "ethereal", "pitch": 1.04},
+	"aqua": {"arch": "ethereal", "pitch": 0.96},
+}
+
+var _sfx_rng := RandomNumberGenerator.new()
 var _streams: Dictionary = {}
+var _variant_streams: Dictionary = {}
+var _variant_cursor: Dictionary = {}
 var _bgm_streams: Dictionary = {}
 var _bgm_lru: Array[String] = []
+var _ambience_streams: Dictionary = {}
+var _stinger_streams: Dictionary = {}
 var _announcer_streams: Dictionary = {}
+var _vocal_cd: Dictionary = {}
+
 var _players: Array[AudioStreamPlayer] = []
+var _players_2d: Array[AudioStreamPlayer2D] = []
 var _next_player: int = 0
+var _next_player_2d: int = 0
 var _announcer_player: AudioStreamPlayer = null
+var _stinger_player: AudioStreamPlayer = null
+var _ambience_player: AudioStreamPlayer = null
 
 var bgm_player: AudioStreamPlayer
 var bgm_intense_player: AudioStreamPlayer
@@ -47,6 +179,7 @@ var _music_bus_name: StringName = &"Master"
 var _music_lpf: AudioEffectLowPassFilter = null
 
 var _current_bgm: String = ""
+var _current_ambience_stage: int = -1
 var _climax_active: bool = false
 var _intensity_target: float = 0.0
 var _intensity_current: float = 0.0
@@ -54,6 +187,8 @@ var _muffled_target: bool = false
 var _xfade_t: float = 1.0
 var _fade_old_intensity: float = 0.0
 var _duck_timer: float = 0.0
+var _announcer_last_prio: int = 0
+var _announcer_flavor_cd: float = 0.0
 var _web_intense_active: bool = false
 var _web_switch_cd: float = 0.0
 var _web_audio_unlocked: bool = false
@@ -90,6 +225,10 @@ func _start_web_bgm_after_unlock() -> void:
 		var track_to_play: String = _current_bgm
 		_current_bgm = ""
 		play_bgm(track_to_play)
+	if GameState.sound_enabled and _current_ambience_stage >= 0:
+		var amb_stage: int = _current_ambience_stage
+		_current_ambience_stage = -1
+		play_stage_ambience(amb_stage)
 
 
 func _ensure_music_bus() -> void:
@@ -130,11 +269,13 @@ func _make_music_player(node_name: String) -> AudioStreamPlayer:
 
 
 func _ready() -> void:
+	_sfx_rng.randomize()
 	_is_web = OS.has_feature("web")
 	_ensure_music_bus()
 	_cached_joypads = Input.get_connected_joypads()
 	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
 		Input.joy_connection_changed.connect(_on_joy_connection_changed)
+
 	for i in range(16):
 		var p := AudioStreamPlayer.new()
 		if _is_web:
@@ -143,10 +284,39 @@ func _ready() -> void:
 		p.volume_db = -6.0
 		add_child(p)
 		_players.append(p)
+
+	if not _is_web:
+		for i in range(8):
+			var p2 := AudioStreamPlayer2D.new()
+			p2.bus = &"Master"
+			p2.max_distance = 2200.0
+			p2.attenuation = 0.22
+			p2.panning_strength = 1.15
+			p2.volume_db = -6.0
+			add_child(p2)
+			_players_2d.append(p2)
+
 	bgm_player = _make_music_player("BgmBase")
 	bgm_intense_player = _make_music_player("BgmIntense")
 	_fade_base_player = _make_music_player("BgmFadeBase")
 	_fade_intense_player = _make_music_player("BgmFadeIntense")
+
+	_ambience_player = AudioStreamPlayer.new()
+	_ambience_player.name = "StageAmbience"
+	_ambience_player.bus = _music_bus_name
+	if _is_web:
+		_ambience_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
+	_ambience_player.volume_db = BASE_AMBIENCE_DB
+	add_child(_ambience_player)
+
+	_stinger_player = AudioStreamPlayer.new()
+	_stinger_player.name = "Stinger"
+	_stinger_player.bus = &"Master"
+	if _is_web:
+		_stinger_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
+	_stinger_player.volume_db = -3.5
+	add_child(_stinger_player)
+
 	_announcer_player = AudioStreamPlayer.new()
 	_announcer_player.name = "Announcer"
 	_announcer_player.bus = &"Master"
@@ -154,24 +324,42 @@ func _ready() -> void:
 		_announcer_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
 	_announcer_player.volume_db = -2.0
 	add_child(_announcer_player)
-	_generate_all_sfx()
+
+	_load_sfx_samples()
+	_generate_ui_sfx()
 
 
 func _exit_tree() -> void:
 	stop_bgm()
+	stop_stage_ambience()
 	if _announcer_player != null:
 		_announcer_player.stop()
 		_announcer_player.stream = null
+	if _stinger_player != null:
+		_stinger_player.stop()
+		_stinger_player.stream = null
+	if _ambience_player != null:
+		_ambience_player.stop()
+		_ambience_player.stream = null
 	for p in _players:
 		if p != null:
 			p.stop()
 			p.stream = null
+	for p2 in _players_2d:
+		if p2 != null:
+			p2.stop()
+			p2.stream = null
 	for bp in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
 		if bp != null:
 			bp.stream = null
 	_bgm_streams.clear()
 	_bgm_lru.clear()
+	_ambience_streams.clear()
+	_stinger_streams.clear()
 	_announcer_streams.clear()
+	_variant_streams.clear()
+	_variant_cursor.clear()
+	_vocal_cd.clear()
 	_streams.clear()
 	_music_lpf = null
 
@@ -179,6 +367,33 @@ func _exit_tree() -> void:
 func _process(dt: float) -> void:
 	if _duck_timer > 0.0:
 		_duck_timer = maxf(0.0, _duck_timer - dt)
+	if _announcer_flavor_cd > 0.0:
+		_announcer_flavor_cd = maxf(0.0, _announcer_flavor_cd - dt)
+	if not _vocal_cd.is_empty():
+		var expired: Array[String] = []
+		for k in _vocal_cd.keys():
+			var next_cd: float = float(_vocal_cd[k]) - dt
+			if next_cd <= 0.0:
+				expired.append(str(k))
+			else:
+				_vocal_cd[k] = next_cd
+		for ek in expired:
+			_vocal_cd.erase(ek)
+
+	# Keep underwater ambience synced with sound mute toggle and duck/muffle state.
+	if _ambience_player != null and _current_ambience_stage >= 0:
+		if not GameState.sound_enabled:
+			if _ambience_player.playing:
+				_ambience_player.stop()
+		elif (not _is_web or _web_audio_unlocked):
+			if not _ambience_player.playing and _ambience_streams.has(_current_ambience_stage):
+				_ambience_player.stream = _ambience_streams[_current_ambience_stage]
+				_ambience_player.play(0.0)
+			var amb_duck_db: float = -4.5 if _duck_timer > 0.0 else 0.0
+			var amb_muf_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
+			var amb_tgt_db: float = BASE_AMBIENCE_DB + amb_duck_db + amb_muf_db
+			if absf(amb_tgt_db - _ambience_player.volume_db) >= 0.4:
+				_ambience_player.volume_db = amb_tgt_db
 
 	# Smooth live underwater low-pass sweep for pause screens & dossier/guide modals
 	if _music_lpf != null:
@@ -201,7 +416,7 @@ func _process(dt: float) -> void:
 		var int_path: String = str(info.get("intense", ""))
 		if int_path != "":
 			var want_intense: bool = _web_intense_active
-			if not _web_intense_active and eff_target >= 0.78:
+			if not _web_intense_active and eff_target >= 0.68:
 				want_intense = true
 			elif _web_intense_active and eff_target <= 0.25:
 				want_intense = false
@@ -216,7 +431,7 @@ func _process(dt: float) -> void:
 					bgm_player.stream = next_st
 					bgm_player.play(seek_s)
 					_web_intense_active = want_intense
-					_web_switch_cd = 2.5
+					_web_switch_cd = 1.8
 
 	if _xfade_t < 1.0:
 		_xfade_t = minf(1.0, _xfade_t + dt / 0.45)
@@ -287,6 +502,8 @@ func _load_bgm_stream(res_path: String) -> AudioStream:
 ## Starts or crossfades to a named soundtrack cue from BGM_TRACKS, honoring Web unlock and mute state.
 func play_bgm(track_name: String) -> void:
 	var canonical: String = "menu_title" if track_name == "menu" else track_name
+	if canonical in NON_BATTLE_BGM:
+		stop_stage_ambience()
 	if _current_bgm == canonical and bgm_player != null and bgm_player.playing:
 		return
 
@@ -385,6 +602,64 @@ func stop_bgm() -> void:
 			p.stop()
 
 
+## Starts the looping underwater stage ambience bed matching stage_id (0..3).
+func play_stage_ambience(stage_id: int) -> void:
+	var sid: int = clampi(stage_id, 0, 3)
+	if _current_ambience_stage == sid and _ambience_player != null and _ambience_player.playing:
+		return
+	_current_ambience_stage = sid
+	if _is_web and not _web_audio_unlocked:
+		return
+	if not GameState.sound_enabled or _ambience_player == null:
+		return
+	var st: AudioStream = null
+	if _ambience_streams.has(sid):
+		st = _ambience_streams[sid]
+	else:
+		var path: String = str(STAGE_AMBIENCE.get(sid, ""))
+		if path != "" and ResourceLoader.exists(path):
+			st = load(path) as AudioStream
+			if st != null:
+				_ambience_streams[sid] = st
+	if st == null:
+		return
+	_ambience_player.stop()
+	_ambience_player.stream = st
+	_ambience_player.volume_db = BASE_AMBIENCE_DB + (-6.5 if (_is_web and _muffled_target) else 0.0)
+	_ambience_player.play(0.0)
+
+
+## Stops any active underwater stage ambience loop.
+func stop_stage_ambience() -> void:
+	_current_ambience_stage = -1
+	if _ambience_player != null:
+		_ambience_player.stop()
+
+
+## Plays a short musical stinger ("super", "wall_break", "ko") on the dedicated stinger channel.
+func play_stinger(key: String) -> void:
+	if not GameState.sound_enabled or _stinger_player == null:
+		return
+	if _is_web and not _web_audio_unlocked:
+		return
+	var st: AudioStream = null
+	if _stinger_streams.has(key):
+		st = _stinger_streams[key]
+	else:
+		var path: String = str(STINGER_CLIPS.get(key, ""))
+		if path != "" and ResourceLoader.exists(path):
+			st = load(path) as AudioStream
+			if st != null:
+				_stinger_streams[key] = st
+	if st == null:
+		return
+	_stinger_player.stop()
+	_stinger_player.stream = st
+	_stinger_player.volume_db = -3.5
+	duck_music(0.55)
+	_stinger_player.play(0.0)
+
+
 ## Applies GameState.music_enabled toggles immediately, resuming or halting BGM playback cleanly.
 func refresh_bgm_mute() -> void:
 	if bgm_player == null:
@@ -430,7 +705,7 @@ func duck_music(dur: float = 0.55) -> void:
 	_duck_timer = maxf(_duck_timer, dur)
 
 
-## Plays a voice announcer clip from ANNOUNCER_CLIPS on the dedicated announcer channel and ducks active BGM.
+## Plays a voice announcer clip from ANNOUNCER_CLIPS with priority protection and flavor cooldown.
 func play_announcer(key: String) -> void:
 	if not GameState.sound_enabled or _announcer_player == null:
 		return
@@ -438,6 +713,11 @@ func play_announcer(key: String) -> void:
 		return
 	var path: String = str(ANNOUNCER_CLIPS.get(key, ""))
 	if path == "":
+		return
+	var prio: int = int(ANNOUNCER_PRIORITY.get(key, 1))
+	if _announcer_player.playing and prio < _announcer_last_prio:
+		return
+	if prio <= 2 and _announcer_flavor_cd > 0.0:
 		return
 	var st: AudioStream = null
 	if _announcer_streams.has(key):
@@ -448,6 +728,9 @@ func play_announcer(key: String) -> void:
 			_announcer_streams[key] = st
 	if st == null:
 		return
+	_announcer_last_prio = prio
+	if prio <= 2:
+		_announcer_flavor_cd = 1.4
 	_announcer_player.stop()
 	_announcer_player.stream = st
 	_announcer_player.volume_db = -2.0
@@ -472,7 +755,7 @@ func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
 		Input.start_joy_vibration(dev, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), clampf(dur, 0.05, 1.0))
 
 
-## Maps a fighter species style string to its matching procedural elemental impact SFX key.
+## Maps a fighter species style string to its matching elemental impact SFX key.
 func get_elemental_hit_key(style: String) -> String:
 	match style:
 		"blue_ringed":
@@ -494,23 +777,77 @@ func get_elemental_hit_key(style: String) -> String:
 
 
 ## Plays the character-specific elemental impact layer alongside physical strike SFX.
-func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0) -> void:
+func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0, world_x: float = -1.0) -> void:
 	var key: String = get_elemental_hit_key(style)
 	if key == "":
 		return
 	var pitch_mul: float = 0.85 if style == "titan" else 1.0
 	var p_eff: float = clampf(combo_pitch * pitch_mul, 0.82, 1.30)
-	play(key, 0.04, -6.5 if is_heavy else -9.5, p_eff)
+	play(key, 0.04, -6.5 if is_heavy else -9.5, p_eff, world_x)
 
 
-## Plays a synthesized procedural SFX from a 16-voice pool with optional pitch jitter and volume override.
-func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0) -> void:
+## Plays a stylized aquatic vocalization ("attack", "super", "hurt", "victory") mapped by fighter archetype.
+func play_vocal(codename: String, kind: String, world_x: float = -1.0) -> void:
+	if not GameState.sound_enabled:
+		return
+	if _is_web and not _web_audio_unlocked:
+		return
+	var info: Dictionary = VOCAL_ARCHETYPE.get(codename, {"arch": "agile", "pitch": 1.0})
+	var arch: String = str(info.get("arch", "agile"))
+	var base_pitch: float = float(info.get("pitch", 1.0))
+	var key: String = "voc_%s_%s" % [arch, kind]
+	if not _streams.has(key):
+		return
+	var is_major: bool = kind in ["super", "victory"]
+	var cd_key: String = "%s_%s" % [codename, kind]
+	if not is_major and _vocal_cd.has(cd_key):
+		return
+	if not is_major:
+		_vocal_cd[cd_key] = 0.55
+	var vol: float = -5.0 if is_major else -7.5
+	var p_eff: float = clampf(base_pitch * _sfx_rng.randf_range(0.96, 1.04), 0.70, 1.28)
+	play(key, 0.0, vol, p_eff, world_x)
+
+
+func _resolve_sfx_stream(sfx_name: String) -> AudioStream:
+	if _variant_streams.has(sfx_name):
+		var arr: Array = _variant_streams[sfx_name]
+		if not arr.is_empty():
+			var idx: int = int(_variant_cursor.get(sfx_name, 0)) % arr.size()
+			_variant_cursor[sfx_name] = (idx + 1) % arr.size()
+			return arr[idx] as AudioStream
+	return _streams.get(sfx_name, null) as AudioStream
+
+
+## Plays a pre-baked Foley SFX (or UI tone) with variant rotation, optional pitch override, and Desktop 2D stereo panning.
+func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0, world_x: float = -1.0) -> void:
 	if _is_web and not _web_audio_unlocked:
 		return
 	if not GameState.sound_enabled:
 		return
-	if not _streams.has(sfx_name):
+	var st: AudioStream = _resolve_sfx_stream(sfx_name)
+	if st == null:
 		return
+	var chosen_pitch: float = pitch_override if pitch_override > 0.0 else _sfx_rng.randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
+
+	if (not _is_web) and world_x >= 0.0 and not _players_2d.is_empty():
+		var chosen_2d: int = _next_player_2d
+		for offset in range(_players_2d.size()):
+			var cand: int = (_next_player_2d + offset) % _players_2d.size()
+			if not _players_2d[cand].playing:
+				chosen_2d = cand
+				break
+		var p2: AudioStreamPlayer2D = _players_2d[chosen_2d]
+		_next_player_2d = (chosen_2d + 1) % _players_2d.size()
+		if p2.playing:
+			p2.stop()
+		p2.global_position = Vector2(clampf(world_x, 80.0, 1200.0), 360.0)
+		p2.stream = st
+		p2.volume_db = vol_db
+		p2.pitch_scale = chosen_pitch
+		p2.play(0.0)
+		return
+
 	var chosen_idx: int = _next_player
 	for offset in range(_players.size()):
 		var cand: int = (_next_player + offset) % _players.size()
@@ -521,49 +858,50 @@ func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pi
 	_next_player = (chosen_idx + 1) % _players.size()
 	if p.playing:
 		p.stop()
-	p.stream = _streams[sfx_name]
+	p.stream = st
 	p.volume_db = vol_db
-	if pitch_override > 0.0:
-		p.pitch_scale = pitch_override
-	else:
-		p.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
+	p.pitch_scale = chosen_pitch
 	p.play(0.0)
 
 
-## Pre-synthesizes all procedural combat, UI, and elemental sound effects into memory at startup.
-func _generate_all_sfx() -> void:
+func _load_sfx_samples() -> void:
+	for k in SFX_FILES.keys():
+		var path: String = str(SFX_FILES[k])
+		if ResourceLoader.exists(path):
+			var st: AudioStream = load(path) as AudioStream
+			if st != null:
+				_streams[k] = st
+	for vk in SFX_VARIANTS.keys():
+		var paths: Array = SFX_VARIANTS[vk]
+		var loaded: Array[AudioStream] = []
+		for vp in paths:
+			var p_str: String = str(vp)
+			if ResourceLoader.exists(p_str):
+				var vst: AudioStream = load(p_str) as AudioStream
+				if vst != null:
+					loaded.append(vst)
+		if not loaded.is_empty():
+			_variant_streams[vk] = loaded
+			_variant_cursor[vk] = 0
+	for sk in STINGER_CLIPS.keys():
+		var sp: String = str(STINGER_CLIPS[sk])
+		if ResourceLoader.exists(sp):
+			var sst: AudioStream = load(sp) as AudioStream
+			if sst != null:
+				_stinger_streams[sk] = sst
+	for aid in STAGE_AMBIENCE.keys():
+		var ap: String = str(STAGE_AMBIENCE[aid])
+		if ResourceLoader.exists(ap):
+			var ast: AudioStream = load(ap) as AudioStream
+			if ast != null:
+				_ambience_streams[aid] = ast
+
+
+## Synthesizes only the 3 tiny crisp UI feedback tones at startup (all combat audio uses pre-baked WAV Foley).
+func _generate_ui_sfx() -> void:
 	_streams["ui_move"] = _make_tone(0.06, 520.0, 680.0, 0.35, false, 0.0)
 	_streams["ui_confirm"] = _make_chord(0.16, [440.0, 554.0, 659.0], 0.4)
-	_streams["whiff"] = _make_noise_sweep(0.10, 480.0, 180.0, 0.25)
-	_streams["light_hit"] = _make_impact(0.12, 290.0, 105.0, 0.72, 0.52)
-	_streams["heavy_hit"] = _make_impact(0.24, 195.0, 56.0, 0.96, 0.78)
-	_streams["block"] = _make_tone(0.09, 320.0, 140.0, 0.45, true, 0.2)
-	_streams["grapple"] = _make_suction_pop(0.18)
-	_streams["jet_dash"] = _make_noise_sweep(0.18, 220.0, 680.0, 0.38)
-	_streams["ink_splat"] = _make_impact(0.20, 210.0, 70.0, 0.5, 0.7)
-	_streams["bubble"] = _make_tone(0.14, 340.0, 780.0, 0.4, false, 0.05)
-	_streams["super_burst"] = _make_super_fanfare(0.45)
-	_streams["round_bell"] = _make_chord(0.45, [523.25, 659.25, 783.99, 1046.5], 0.45)
-	_streams["ko"] = _make_ko_blast(0.55)
-	_streams["parry"] = _make_chord(0.24, [880.0, 1174.66, 1567.98], 0.52)
-	_streams["clash"] = _make_impact(0.26, 420.0, 140.0, 0.78, 0.72)
-	_streams["wall_bounce"] = _make_impact(0.20, 130.0, 42.0, 0.72, 0.45)
-	_streams["burst"] = _make_super_fanfare(0.30)
-	_streams["rage"] = _make_tone(0.32, 180.0, 740.0, 0.52, true, 0.15)
-	_streams["taunt"] = _make_suction_pop(0.14)
 	_streams["trophy"] = _make_chord(0.36, [523.25, 659.25, 783.99, 1046.50, 1318.51], 0.50)
-	_streams["elem_electric"] = _make_electric_crackle(0.14)
-	_streams["elem_fire"] = _make_flame_whoosh(0.18)
-	_streams["elem_water"] = _make_water_splash(0.17)
-	_streams["elem_earth"] = _make_rock_crunch(0.20)
-	_streams["elem_air"] = _make_wind_slice(0.14)
-	_streams["elem_ink"] = _make_ink_splat_elem(0.16)
-	_streams["elem_void"] = _make_void_shimmer(0.22)
-	_streams["fight_gong"] = _make_fight_gong(0.38)
-	_streams["counter_hit"] = _make_chord(0.22, [1046.50, 1396.91, 1864.66], 0.50)
-	_streams["wall_break_boom"] = _make_wall_break_boom(0.52)
-	_streams["ko_finish"] = _make_ko_finish_boom(0.72)
-	_streams["pillar_shatter"] = _make_rock_crunch(0.34)
 
 
 func _build_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
@@ -594,7 +932,7 @@ func _make_tone(dur: float, f0: float, f1: float, amp: float, square: bool, nois
 		var env: float = pow(1.0 - t, 1.5)
 		var wave: float = (1.0 if sin(phase) >= 0.0 else -1.0) if square else sin(phase)
 		if noise_mix > 0.0:
-			wave = lerpf(wave, randf_range(-1.0, 1.0), noise_mix)
+			wave = lerpf(wave, _sfx_rng.randf_range(-1.0, 1.0), noise_mix)
 		buf[i] = wave * env * amp
 	return _build_wav(buf)
 
@@ -613,272 +951,4 @@ func _make_chord(dur: float, freqs: Array, amp: float) -> AudioStreamWAV:
 		for f in freqs:
 			s += sin(tau_sr * float(f) * float(i))
 		buf[i] = (s * inv_f_cnt) * env * amp
-	return _build_wav(buf)
-
-
-func _make_impact(dur: float, f0: float, f1: float, amp: float, noise_amt: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var phase: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		var freq: float = lerpf(f0, f1, pow(t, 0.5))
-		phase += tau_sr * freq
-		var env: float = pow(1.0 - t, 1.85)
-		var body: float = sin(phase)
-		var punch: float = sin(phase * 2.02) * 0.48 * pow(1.0 - t, 1.4)
-		var snap: float = (sin(TAU * 680.0 * t * dur) * 0.35 + randf_range(-1.0, 1.0) * noise_amt) * pow(1.0 - t, 3.2)
-		var raw: float = (body + punch + snap) * env * amp
-		buf[i] = clampf(tanh(raw * 1.65), -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_noise_sweep(dur: float, f0: float, f1: float, amp: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var inv_sr4: float = 4.0 / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var lp: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		var cutoff: float = clampf(lerpf(f0, f1, t) * inv_sr4, 0.02, 0.9)
-		lp = lerpf(lp, randf_range(-1.0, 1.0), cutoff)
-		var env: float = sin(PI * t)
-		buf[i] = lp * env * amp
-	return _build_wav(buf)
-
-
-func _make_suction_pop(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var phase: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		var freq: float = 160.0 + 620.0 * pow(t, 2.2)
-		phase += tau_sr * freq
-		var env: float = sin(PI * t) * (1.0 - t * 0.4)
-		buf[i] = sin(phase) * env * 0.65
-	return _build_wav(buf)
-
-
-func _make_super_fanfare(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var phase1: float = 0.0
-	var phase2: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		var f1: float = lerpf(220.0, 880.0, pow(t, 0.7))
-		var f2: float = f1 * 1.5
-		phase1 += tau_sr * f1
-		phase2 += tau_sr * f2
-		var env: float = minf(1.0, t * 15.0) * pow(1.0 - t, 0.9)
-		buf[i] = clampf((sin(phase1) * 0.5 + sin(phase2) * 0.35 + randf_range(-0.2, 0.2) * (1.0 - t)) * env * 0.65, -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_ko_blast(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var phase: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		var freq: float = lerpf(190.0, 38.0, pow(t, 0.6))
-		phase += tau_sr * freq
-		var env: float = pow(1.0 - t, 1.4)
-		var rumble: float = sin(phase) * 0.7 + randf_range(-0.5, 0.5) * pow(1.0 - t, 2.2)
-		buf[i] = clampf(rumble * env * 0.85, -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_electric_crackle(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var ph_c: float = 0.0
-	var ph_m: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		ph_c += tau_sr * lerpf(1650.0, 520.0, pow(t, 0.65))
-		ph_m += tau_sr * 195.0
-		var zap: float = sin(ph_c + sin(ph_m) * 2.8)
-		var spike: float = randf_range(-1.0, 1.0) * (1.0 if (i % 7 < 2) else 0.25)
-		var env: float = minf(1.0, t * 40.0) * pow(1.0 - t, 1.7)
-		buf[i] = clampf((zap * 0.52 + spike * 0.48) * env * 0.62, -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_flame_whoosh(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var lp: float = 0.0
-	var ph: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		lp = lerpf(lp, randf_range(-1.0, 1.0), lerpf(0.22, 0.06, t))
-		ph += tau_sr * lerpf(260.0, 110.0, t)
-		var pop: float = randf_range(-1.0, 1.0) * 0.45 if (i % 29 == 0) else 0.0
-		var env: float = sin(PI * pow(t, 0.65)) * (1.0 - t * 0.35)
-		buf[i] = clampf((lp * 0.72 + sin(ph) * 0.35 + pop) * env * 0.75, -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_water_splash(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var lp: float = 0.0
-	var ph1: float = 0.0
-	var ph2: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		ph1 += tau_sr * (320.0 + 540.0 * pow(t, 1.4))
-		ph2 += tau_sr * (510.0 + sin(t * 28.0) * 180.0)
-		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.35)
-		var env: float = minf(1.0, t * 28.0) * pow(1.0 - t, 1.35)
-		buf[i] = clampf((sin(ph1) * 0.38 + sin(ph2) * 0.25 + lp * 0.55) * env * 0.68, -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_rock_crunch(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var ph: float = 0.0
-	var lp: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		ph += tau_sr * lerpf(135.0, 42.0, pow(t, 0.55))
-		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.42 if t < 0.35 else 0.16)
-		var grit: float = (1.0 if sin(ph * 3.1) > 0.2 else -0.6) * 0.28 * pow(1.0 - t, 2.0)
-		var env: float = pow(1.0 - t, 1.55)
-		buf[i] = clampf(tanh((sin(ph) * 0.65 + lp * 0.55 + grit) * env * 1.4), -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_wind_slice(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var prev: float = 0.0
-	var ph: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		var nz: float = randf_range(-1.0, 1.0)
-		var hp: float = nz - prev * 0.72
-		prev = nz
-		ph += tau_sr * lerpf(1680.0, 620.0, pow(t, 0.8))
-		var env: float = sin(PI * pow(t, 0.55)) * pow(1.0 - t, 0.8)
-		buf[i] = clampf((hp * 0.52 + sin(ph) * 0.32) * env * 0.62, -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_ink_splat_elem(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var ph: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		ph += tau_sr * (140.0 + 460.0 * sin(PI * pow(t, 0.7)))
-		var splat: float = randf_range(-1.0, 1.0) * pow(1.0 - t, 2.4) * 0.42
-		var env: float = minf(1.0, t * 24.0) * pow(1.0 - t, 1.45)
-		buf[i] = clampf((sin(ph) * 0.68 + splat) * env * 0.72, -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_void_shimmer(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var p1: float = 0.0
-	var p2: float = 0.0
-	var p_sub: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		p1 += tau_sr * lerpf(580.0, 290.0, t)
-		p2 += tau_sr * lerpf(603.0, 311.0, t)
-		p_sub += tau_sr * lerpf(110.0, 52.0, pow(t, 0.7))
-		var env: float = minf(1.0, t * 20.0) * pow(1.0 - t, 1.35)
-		buf[i] = clampf((sin(p1) * 0.34 + sin(p2) * 0.34 + sin(p_sub) * 0.50) * env * 0.74, -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_fight_gong(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		var tf: float = float(i)
-		var env: float = minf(1.0, t * 48.0) * pow(1.0 - t, 1.35)
-		var s: float = sin(tau_sr * 440.0 * tf) * 0.45 + sin(tau_sr * 659.25 * tf) * 0.32 + sin(tau_sr * 880.0 * tf) * 0.25 + sin(tau_sr * 1318.5 * tf) * 0.18 * pow(1.0 - t, 2.2)
-		buf[i] = clampf(s * env * 0.68, -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_wall_break_boom(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var ph: float = 0.0
-	var lp: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		ph += tau_sr * lerpf(170.0, 34.0, pow(t, 0.55))
-		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.35 if t < 0.30 else 0.14)
-		var crack: float = randf_range(-1.0, 1.0) * 0.65 * pow(1.0 - minf(1.0, t * 3.5), 1.6)
-		var env: float = pow(1.0 - t, 1.25)
-		buf[i] = clampf(tanh((sin(ph) * 0.72 + lp * 0.50 + crack) * env * 1.45), -1.0, 1.0)
-	return _build_wav(buf)
-
-
-func _make_ko_finish_boom(dur: float) -> AudioStreamWAV:
-	var n: int = int(dur * SAMPLE_RATE)
-	var inv_n: float = 1.0 / float(n)
-	var tau_sr: float = TAU / float(SAMPLE_RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var ph_sub: float = 0.0
-	var ph_hi: float = 0.0
-	for i in range(n):
-		var t: float = float(i) * inv_n
-		ph_sub += tau_sr * lerpf(210.0, 32.0, pow(t, 0.5))
-		ph_hi += tau_sr * lerpf(440.0, 880.0, pow(t, 0.65))
-		var snap: float = randf_range(-1.0, 1.0) * 0.65 * pow(1.0 - minf(1.0, t * 4.5), 1.8)
-		var shimmer: float = sin(ph_hi) * 0.32 * sin(PI * clampf((t - 0.08) / 0.92, 0.0, 1.0))
-		var env: float = pow(1.0 - t, 1.15)
-		buf[i] = clampf(tanh((sin(ph_sub) * 0.78 + snap + shimmer) * env * 1.45), -1.0, 1.0)
 	return _build_wav(buf)

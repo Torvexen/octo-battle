@@ -497,7 +497,7 @@ func apply_entangle(duration: float, arms: int = 2) -> void:
 		return
 	entangle_timer = maxf(entangle_timer, duration)
 	entangled_arms = clampi(maxi(entangled_arms, arms), 0, 2)
-	SfxPlayer.play("grapple", 0.06, -5.0, 1.35)
+	SfxPlayer.play("grapple", 0.06, -5.0, 1.35, position.x)
 	spawn_vfx.emit("hit_light", position + Vector2(0.0, -54.0), Color("#a855f7"), "")
 	spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#c084fc"), GameState.t("entangled_call"))
 
@@ -637,7 +637,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		rage_active = true
 		if not rage_announced:
 			rage_announced = true
-			SfxPlayer.play("rage", 0.04, -4.0)
+			SfxPlayer.play("rage", 0.04, -4.0, -1.0, position.x)
 			SfxPlayer.rumble(player_idx, 0.45, 0.55, 0.22)
 			spawn_vfx.emit("rage_flame", position + Vector2(0.0, -56.0), Color("#f43f5e"), "")
 			spawn_vfx.emit("callout", position + Vector2(0.0, -145.0), Color("#f43f5e"), GameState.t("rage_call"))
@@ -667,7 +667,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		velocity = Vector2(0.0, -140.0 if not grounded else 0.0)
 		burst_triggered.emit(self)
 		floor_decal_requested.emit(position.x, "ink", data["colors"]["ink"])
-		SfxPlayer.play("burst", 0.04, -3.0)
+		SfxPlayer.play("burst", 0.04, -3.0, -1.0, position.x)
 		SfxPlayer.rumble(player_idx, 0.55, 0.85, 0.24)
 		spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), data["colors"]["accent"], "")
 		spawn_vfx.emit("callout", position + Vector2(0.0, -145.0), data["colors"]["accent"], GameState.t("burst_call"))
@@ -839,7 +839,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 						grapple_target.flash_color = Color("#fde047")
 						stat_total_dmg += int(pummel_dmg)
 						ink = minf(INK_MAX, ink + 6.0)
-						SfxPlayer.play("light_hit", 0.04, -3.5, 1.12)
+						SfxPlayer.play("suction_pummel", 0.04, -3.0, 1.08, grapple_target.position.x)
 						spawn_vfx.emit("hit_light", grapple_target.position + Vector2(0.0, -54.0), data["colors"]["accent"], "")
 						spawn_vfx.emit("callout", grapple_target.position + Vector2(0.0, -118.0), Color("#fde047"), GameState.t("pummel_call"))
 			if is_instance_valid(grapple_target):
@@ -1575,7 +1575,7 @@ func _trigger_wall_bounce(bounce_dir_x: float) -> void:
 	state = State.HITSTUN
 	state_timer = 0.50
 	squash = Vector2(0.72, 1.32)
-	SfxPlayer.play("wall_bounce", 0.06, -4.0)
+	SfxPlayer.play("wall_bounce", 0.06, -4.0, -1.0, position.x)
 	spawn_vfx.emit("ring", position + Vector2(0.0, -56.0), Color("#ffd166"), "")
 	spawn_vfx.emit("callout", position + Vector2(bounce_dir_x * 45.0, -135.0), Color("#ffd166"), GameState.t("wall_bounce"))
 	wall_bounced.emit(self)
@@ -3054,7 +3054,9 @@ func _begin_move(move_dict: Dictionary) -> void:
 	squash = Vector2(0.91, 1.11)
 	if grounded:
 		velocity.x *= 0.25
-	SfxPlayer.play("whiff", 0.12, -11.0)
+	SfxPlayer.play("whiff", 0.12, -11.0, -1.0, position.x)
+	if bool(m.get("heavy", false)) and not bool(m.get("is_super", false)):
+		SfxPlayer.play_vocal(str(data.get("codename", "")), "attack", position.x)
 
 
 func _enter_attack_active(opponent: Fighter) -> void:
@@ -3492,7 +3494,7 @@ func receive_hit(
 				flash_timer = 0.16
 				flash_color = Color("#00f5d4")
 				squash = Vector2(1.18, 0.90)
-				SfxPlayer.play("parry", 0.03, -4.0)
+				SfxPlayer.play("parry", 0.03, -4.0, -1.0, position.x)
 				spawn_vfx.emit("super_ring", position + Vector2(float(facing) * 30.0, -56.0), Color("#00f5d4"), "")
 				spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#00f5d4"), GameState.t("parry"))
 				return {"result": "parried", "damage": 0}
@@ -3507,7 +3509,8 @@ func receive_hit(
 				flash_timer = 0.16
 				flash_color = Color("#fbbf24")
 				_vis_wobble = maxf(_vis_wobble, 0.90)
-				SfxPlayer.play("wall_bounce", 0.05, -4.0)
+				SfxPlayer.play("guard_crush", 0.04, -2.5, 1.0, position.x)
+				SfxPlayer.play_announcer("guard_crush")
 				spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
 				spawn_vfx.emit("callout", position + Vector2(0.0, -140.0), Color("#fbbf24"), GameState.t("call_crush"))
 				return {"result": "hit", "damage": crush_dmg}
@@ -3527,7 +3530,8 @@ func receive_hit(
 				flash_timer = 0.16
 				flash_color = Color("#fbbf24")
 				_vis_wobble = maxf(_vis_wobble, 0.90)
-				SfxPlayer.play("wall_bounce", 0.05, -3.0)
+				SfxPlayer.play("guard_crush", 0.04, -2.5, 1.0, position.x)
+				SfxPlayer.play_announcer("guard_crush")
 				spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
 				spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#fbbf24"), GameState.t("guard_break"))
 				return {"result": "hit", "damage": chip}
@@ -3538,7 +3542,7 @@ func receive_hit(
 			_vis_wobble = maxf(_vis_wobble, 0.45)
 			flash_timer = 0.08
 			flash_color = Color("#7ef7ff")
-			SfxPlayer.play("block", 0.08, -6.0)
+			SfxPlayer.play("block", 0.08, -6.0, -1.0, position.x)
 			spawn_vfx.emit("block", position + Vector2(float(facing) * 36.0, -56.0), Color("#7ef7ff"), "")
 			if hp <= 0.0:
 				_enter_ko(Vector2(kb_dir_x * 260.0, -240.0))
@@ -3557,7 +3561,7 @@ func receive_hit(
 		flash_timer = 0.14
 		flash_color = Color("#ffd700")
 		_vis_wobble = maxf(_vis_wobble, 0.80)
-		SfxPlayer.play("block", 0.05, -5.0)
+		SfxPlayer.play("block", 0.05, -5.0, -1.0, position.x)
 		spawn_vfx.emit("callout", position + Vector2(0.0, -135.0), Color("#ffd700"), GameState.t("armor"))
 		return {"result": "armor", "damage": armor_dmg}
 

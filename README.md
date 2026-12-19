@@ -18,7 +18,7 @@ https://torvexen.github.io/octo-battle/
 - **Abyssal Arcade campaign & adaptive AI:** 8-stage depth-descent map (`-40m` to `-4,000m`) with biome-shifted backdrops, interactive blessing icon badges, typewriter pre-fight dialogues (with persistent skip-dialogue toggle), Abyssal Blessings at milestone stages, celebratory S/A/B/C epilogue endings, and per-fighter mastery records.
 - **Polished menus & onboarding:** Smooth ocean-ink screen transitions, quick-mute toggle, 3-tab illustrated Combat Guide (`Controls`, `Ink & 8-Arms`, `Defense & Arenas`), in-battle Pause with mid-match audio toggles and visual move cards, and Training Mode quick-tips + combo trials.
 - **Game modes & deterministic replays:** 1P vs CPU, 2P Local (shared keyboard or gamepads), Training Mode (dummy behaviors, live input history, combo trials), Arcade Campaign, and deterministic 60Hz input replays (`user://octo_replay.dat`).
-- **Bilingual UI & adaptive audio:** Full English (LTR) and Hebrew (RTL) support, voice announcer cues, elemental hit SFX, and multi-layer adaptive soundtracks with dynamic climax transitions on both Desktop and Web.
+- **Bilingual UI & arcade audio:** Full English (LTR) and Hebrew (RTL) support, pre-baked QOA-compressed layered Foley SFX with multi-variant rotation, Desktop 2D spatial stereo panning, seamless underwater stage ambience loops, archetype-mapped fighter vocalizations, an expanded 14-clip baritone voice announcer with priority gating, musical stingers (Super, Wall Break, Dramatic KO), and multi-layer adaptive soundtracks with dynamic climax transitions on both Desktop and Web (hardware WebAudio `PLAYBACK_TYPE_SAMPLE`).
 
 ## Fighters
 
@@ -89,6 +89,6 @@ powershell -ExecutionPolicy Bypass -File .\tools\export_web.ps1
 - `scenes/` - Main entry scene (`Main.tscn`).
 - `scripts/` - Core simulation, fighter state/traits/rendering (`Fighter.gd`, `FighterTraits.gd`, `FighterRenderer.gd`), directional move builders (`MoveData.gd`), 8-arm metachronal gait and UV-skinned tentacle IK (`ArmSystem.gd`), adaptive AI (`AIController.gd`), replay system (`ReplaySystem.gd`), stage/VFX/HUD layers, audio engine, and Arcade campaign logic.
 - `shaders/` - GLSL shaders for fighter silhouettes (`fighter_unified.gdshader`), painted mantle palette tinting (`mantle_tint.gdshader`), UV-skinned tentacle palette tinting (`tentacle_tint.gdshader`), liquid ink meters (`ink_meter.gdshader`), and underwater caustics (`underwater_caustics.gdshader`).
-- `assets/` - Painted stage backgrounds, fighter portraits, fighter mantle and tentacle sprites (`assets/fighters/`), stage props and cracked walls (`assets/props/`), announcer voice cues (`assets/sfx/`), UI fonts (`assets/fonts/`), and soundtrack WAV tracks (`assets/music/`).
-- `tools/` - Soundtrack synthesis script (`generate_soundtrack.mjs`) and Web export helper (`export_web.ps1`).
+- `assets/` - Painted stage backgrounds, fighter portraits, fighter mantle and tentacle sprites (`assets/fighters/`), stage props and cracked walls (`assets/props/`), layered Foley SFX, ambience loops, vocalizations, stingers, and announcer voice cues (`assets/sfx/`), UI fonts (`assets/fonts/`), and soundtrack WAV tracks (`assets/music/`).
+- `tools/` - Soundtrack synthesis script (`generate_soundtrack.mjs`), Foley SFX/ambience/vocal pack generator (`generate_sfx_pack.mjs`), and Web export helper (`export_web.ps1`).
 - `docs/` - Compiled HTML5 / WebAssembly build served via GitHub Pages.
