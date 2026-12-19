@@ -92,6 +92,29 @@ var _rec_meta: Dictionary = {}
 var _pending_just_p1: Dictionary = {}
 var _pending_just_p2: Dictionary = {}
 
+# Phase 1 Cinematic Post-FX, Foreground Parallax & Lens Ink state
+var fg_layer: _ForegroundLayer = null
+var post_fx_layer: CanvasLayer = null
+var post_fx_rect: ColorRect = null
+var post_fx_mat: ShaderMaterial = null
+var lens_fx_node: _LensInkCanvas = null
+var _shockwaves: Array[Dictionary] = []
+var _impact_timer: float = 0.0
+var _impact_dur: float = 0.06
+var _impact_invert: float = 0.0
+var _impact_tint: Color = Color("#fde047")
+var _chroma_timer: float = 0.0
+var _chroma_peak: float = 0.0
+var _chroma_dur: float = 0.22
+var _vignette_timer: float = 0.0
+var _vignette_peak: float = 0.0
+var _vignette_dur: float = 0.35
+var _lens_splats: Array[Dictionary] = []
+var _hitstop_defender: Fighter = null
+var _hitstop_shake_amp: float = 0.0
+var _hitstop_osc_t: float = 0.0
+var _is_match_ko_slowmo: bool = false
+
 const JUST_INPUT_ACTIONS: Array[String] = ["up", "light", "heavy", "grapple", "special", "super", "dash", "burst", "ink_act", "taunt"]
 
 
@@ -111,10 +134,39 @@ func _ready() -> void:
 	vfx = VfxManager.new()
 	add_child(vfx)
 
+	fg_layer = _ForegroundLayer.new()
+	fg_layer.z_index = 12
+	fg_layer.arena = self
+	add_child(fg_layer)
+
 	cam = Camera2D.new()
 	cam.position = Vector2(640.0, 360.0)
 	cam.enabled = true
 	add_child(cam)
+
+	post_fx_layer = CanvasLayer.new()
+	post_fx_layer.layer = 2
+	add_child(post_fx_layer)
+
+	post_fx_rect = ColorRect.new()
+	post_fx_rect.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	post_fx_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	post_fx_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	post_fx_rect.visible = false
+	var ip_sh := load("res://shaders/impact_post.gdshader") as Shader
+	if ip_sh != null:
+		post_fx_mat = ShaderMaterial.new()
+		post_fx_mat.shader = ip_sh
+		post_fx_rect.material = post_fx_mat
+	post_fx_layer.add_child(post_fx_rect)
+
+	lens_fx_node = _LensInkCanvas.new()
+	lens_fx_node.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	lens_fx_node.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lens_fx_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lens_fx_node.visible = false
+	lens_fx_node.arena = self
+	post_fx_layer.add_child(lens_fx_node)
 
 	hud = BattleHUD.new()
 	add_child(hud)
@@ -383,10 +435,12 @@ func _start_round(is_first: bool) -> void:
 	round_clock = 99.0
 	hitstop_timer = 0.0
 	slowmo_timer = 0.0
+	_is_match_ko_slowmo = false
 	clash_cooldown = 0.0
 	dramatic_zoom = 0.0
 	ko_focus_timer = 0.0
 	ko_focus_pos = Vector2(640.0, 360.0)
+	_reset_post_fx()
 	hud.round_num = round_num
 	hud.p1_wins = p1_wins
 	hud.p2_wins = p2_wins
@@ -497,6 +551,9 @@ func _process(raw_dt: float) -> void:
 	if paused:
 		return
 
+	_step_post_fx(raw_dt)
+	_update_dynamic_lights()
+
 	# Always latch 1-frame edge presses (keyboard/gamepad/touch) before hitstop or fixed-step substeps,
 	# otherwise 120Hz/144Hz monitors or 60Hz browser frame jitter (<16.67ms) drop inputs silently.
 	if phase == Phase.FIGHTING and not is_replay_mode:
@@ -514,18 +571,35 @@ func _process(raw_dt: float) -> void:
 		ko_focus_timer = maxf(0.0, ko_focus_timer - raw_dt)
 	if slowmo_timer > 0.0:
 		slowmo_timer -= dt
-		dt *= 0.35
+		dt *= (0.26 if _is_match_ko_slowmo else 0.35)
+	elif _is_match_ko_slowmo:
+		_is_match_ko_slowmo = false
 
 	_update_camera(dt)
 
 	if hitstop_timer > 0.0:
 		hitstop_timer -= raw_dt
+		if _hitstop_defender != null and is_instance_valid(_hitstop_defender):
+			_hitstop_osc_t += raw_dt
+			var decay_h: float = clampf(hitstop_timer / 0.12, 0.0, 1.0)
+			_hitstop_defender.hitstop_shake_x = sin(_hitstop_osc_t * 95.0) * _hitstop_shake_amp * maxf(0.45, decay_h)
+			_hitstop_defender._update_body_shader_uniforms()
+			_hitstop_defender._queue_all_redraws()
+		if hitstop_timer <= 0.0:
+			_clear_hitstop_shake()
 		return
+	elif _hitstop_defender != null:
+		_clear_hitstop_shake()
 
 	# Round state machine
 	match phase:
 		Phase.ROUND_INTRO:
 			phase_timer -= dt
+			if not is_replay_mode and phase_timer < 1.05:
+				var skip_pressed: bool = Input.is_action_just_pressed("ui_accept") or GameState.is_player_action_just_pressed(0, "light") or GameState.is_player_action_just_pressed(0, "heavy")
+				if skip_pressed:
+					GameState.consume_touch_just_pressed()
+					phase_timer = 0.0
 			p1.step_intro_visual(dt)
 			p2.step_intro_visual(dt)
 			if phase_timer <= 0.0:
@@ -614,6 +688,8 @@ func _step_fighting_tick(step_dt: float, inp1: Dictionary, inp2: Dictionary) -> 
 			music_intensity += 0.20
 		music_intensity = clampf(music_intensity, 0.0, 0.72)
 	SfxPlayer.set_combat_intensity(music_intensity)
+	if stage != null:
+		stage.set_climax_heat(music_intensity)
 
 	inp1["proj_threat"] = _has_incoming_projectile(p1)
 	inp2["proj_threat"] = _has_incoming_projectile(p2)
@@ -1118,6 +1194,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		SfxPlayer.play_elemental_hit(atk_style, is_heavy, combo_pitch)
 		if bool(res.get("counter", false)):
 			SfxPlayer.play("counter_hit", 0.03, -4.5)
+		var is_counter: bool = bool(res.get("counter", false))
+		var is_gc: bool = bool(move_data.get("guard_crush", false))
 		SfxPlayer.rumble(defender.player_idx, 0.7 if outcome == "ko" else (0.45 if is_heavy else 0.2), 0.9 if outcome == "ko" else (0.65 if is_heavy else 0.25), 0.28 if outcome == "ko" else (0.14 if is_heavy else 0.08))
 		var elem_vfx: String = ""
 		match atk_style:
@@ -1133,18 +1211,40 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			vfx.spawn(elem_vfx, hit_pt, attacker.data["colors"]["accent"])
 		if is_heavy or is_super or elem_vfx == "":
 			vfx.spawn("hit_heavy" if is_heavy else "hit_light", hit_pt, attacker.data["colors"]["accent"])
+		if is_gc:
+			vfx.spawn("guard_crush_burst", hit_pt, Color("#fb7185"))
+			_trigger_impact_frame(0.055, Color("#fb7185"), false, 0.008)
+			_trigger_shockwave(hit_pt, 0.018, 0.36, 0.24)
+			stage.scatter_wildlife(hit_pt, 1.0)
+		elif is_heavy and is_counter:
+			vfx.spawn("counter_flash", hit_pt, Color("#fde047"))
+			_trigger_impact_frame(0.050, Color("#fde047"), false, 0.007)
+			_trigger_shockwave(hit_pt, 0.024, 0.42, 0.26)
+			stage.scatter_wildlife(hit_pt, 1.0)
+		elif is_heavy or is_super:
+			stage.scatter_wildlife(hit_pt, 0.75)
+			if is_super:
+				_trigger_shockwave(hit_pt, 0.022, 0.48, 0.28)
 		hitstop_timer = 0.14 if outcome == "ko" else (0.08 if is_super else (0.06 if is_heavy else 0.032))
+		_begin_hitstop_shake(defender, 7.5 if (outcome == "ko" or is_super) else (5.5 if is_heavy else 3.2))
 		shake_mag = 18.0 if outcome == "ko" else (12.0 if is_heavy else 5.0)
 		if outcome == "ko":
+			var atk_wins_after: int = (p1_wins + 1) if attacker == p1 else (p2_wins + 1)
+			var is_match_ko: bool = (not is_training) and (atk_wins_after >= rounds_to_win)
 			stage.trigger_ko_finish(hit_pt, attacker.data["colors"]["accent"])
-			ko_focus_timer = 0.78
+			stage.scatter_wildlife(hit_pt, 1.4)
+			_trigger_impact_frame(0.085 if is_match_ko else 0.055, attacker.data["colors"]["accent"], is_match_ko, 0.016 if is_match_ko else 0.010)
+			_trigger_shockwave(hit_pt, 0.038 if is_match_ko else 0.026, 0.85, 0.42)
+			_trigger_lens_ink(attacker.data["colors"]["ink"], 7 if is_match_ko else 4)
+			ko_focus_timer = 0.95 if is_match_ko else 0.78
 			ko_focus_pos = hit_pt
-			hitstop_timer = 0.18
+			hitstop_timer = 0.20 if is_match_ko else 0.18
 			SfxPlayer.duck_music(0.95)
 			SfxPlayer.play("ko_finish", 0.02, -1.5)
 			SfxPlayer.play_announcer("ko")
-			slowmo_timer = 0.95
-			dramatic_zoom = 0.24
+			_is_match_ko_slowmo = is_match_ko
+			slowmo_timer = 1.15 if is_match_ko else 0.95
+			dramatic_zoom = 0.30 if is_match_ko else 0.24
 			shake_mag = 22.0
 	elif outcome == "blocked" or outcome == "armor":
 		if outcome == "blocked":
@@ -1166,6 +1266,11 @@ func _on_super_triggered(attacker: Fighter) -> void:
 	hitstop_timer = 0.34
 	shake_mag = 12.0
 	dramatic_zoom = 0.16
+	var sup_pt: Vector2 = attacker.position + Vector2(0.0, -56.0)
+	_trigger_shockwave(sup_pt, 0.030, 0.72, 0.36)
+	_trigger_impact_frame(0.075, attacker.data["colors"]["accent"], false, 0.012)
+	_trigger_lens_ink(attacker.data["colors"]["ink"], 5)
+	stage.scatter_wildlife(sup_pt, 1.35)
 	SfxPlayer.duck_music(0.95)
 	SfxPlayer.rumble(attacker.player_idx, 0.5, 0.8, 0.26)
 	stage.trigger_super_flash(attacker.data["colors"]["accent"])
@@ -1318,15 +1423,23 @@ func _step_projectiles(dt: float) -> void:
 						shake_mag = 10.0 if is_sup else 6.0
 						if p_out == "ko":
 							var k_acc: Color = owner_f.data["colors"]["accent"] if owner_f != null else proj.color_main
+							var k_ink: Color = owner_f.data["colors"]["ink"] if owner_f != null else Color("#1b1336")
+							var p_wins_after: int = (p1_wins + 1) if owner_f == p1 else (p2_wins + 1)
+							var p_is_match_ko: bool = (not is_training) and (p_wins_after >= rounds_to_win)
 							stage.trigger_ko_finish(proj.position, k_acc)
-							ko_focus_timer = 0.78
+							stage.scatter_wildlife(proj.position, 1.4)
+							_trigger_impact_frame(0.085 if p_is_match_ko else 0.055, k_acc, p_is_match_ko, 0.016 if p_is_match_ko else 0.010)
+							_trigger_shockwave(proj.position, 0.038 if p_is_match_ko else 0.026, 0.85, 0.42)
+							_trigger_lens_ink(k_ink, 7 if p_is_match_ko else 4)
+							ko_focus_timer = 0.95 if p_is_match_ko else 0.78
 							ko_focus_pos = proj.position
-							hitstop_timer = 0.18
+							hitstop_timer = 0.20 if p_is_match_ko else 0.18
 							SfxPlayer.duck_music(0.95)
 							SfxPlayer.play("ko_finish", 0.02, -1.5)
 							SfxPlayer.play_announcer("ko")
-							slowmo_timer = 0.95
-							dramatic_zoom = 0.24
+							_is_match_ko_slowmo = p_is_match_ko
+							slowmo_timer = 1.15 if p_is_match_ko else 0.95
+							dramatic_zoom = 0.30 if p_is_match_ko else 0.24
 							shake_mag = 22.0
 		i -= 1
 	if p1 != null:
@@ -1392,6 +1505,8 @@ func _update_camera(dt: float) -> void:
 	cam.offset = shake_off
 	cam.zoom = Vector2(z, z)
 	stage.set_camera_x(cam.position.x)
+	if fg_layer != null:
+		fg_layer.queue_redraw()
 
 
 ## Resets wall integrity ([2, 2]), active Ink Veils, and stage-specific interactive props for the current arena.
@@ -1646,6 +1761,8 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 	if wall_integrity[wall_idx] == 1:
 		stage.set_wall_cracks(2 - wall_integrity[0], 2 - wall_integrity[1])
 		stage.trigger_wall_hit_fx(wall_idx, false, impact_y)
+		stage.scatter_wildlife(Vector2(wall_x, impact_y), 0.95)
+		_trigger_shockwave(Vector2(wall_x, impact_y), 0.018, 0.50, 0.28)
 		SfxPlayer.play("wall_bounce", 0.04, -2.0, 0.85)
 		SfxPlayer.play("counter_hit", 0.03, -5.0)
 		vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 60.0), Color("#ffd166"))
@@ -1659,6 +1776,9 @@ func _apply_wall_impact(victim: Fighter, attacker: Fighter, wall_idx: int) -> vo
 	var away_dir: float = -break_dir
 	victim.receive_hit(65.0, away_dir, Vector2(320.0, -240.0), 0.55, 0.20, true, false, false, false, false, true, attacker)
 	stage.trigger_wall_hit_fx(wall_idx, true, impact_y)
+	stage.scatter_wildlife(Vector2(wall_x, impact_y), 1.5)
+	_trigger_shockwave(Vector2(wall_x, impact_y), 0.032, 0.72, 0.36)
+	_trigger_impact_frame(0.065, Color("#38bdf8"), true, 0.014)
 	hitstop_timer = 0.16
 	slowmo_timer = 0.0
 	shake_mag = 22.0
@@ -1770,3 +1890,241 @@ func _step_stage_transition(dt: float) -> void:
 		dramatic_zoom = 0.0
 		phase = Phase.FIGHTING
 		_check_round_end()
+
+
+## Starts visual-only horizontal micro-vibration on the struck defender during hitstop freeze frames.
+func _begin_hitstop_shake(defender: Fighter, amp: float) -> void:
+	_clear_hitstop_shake()
+	_hitstop_defender = defender
+	_hitstop_shake_amp = amp
+	_hitstop_osc_t = 0.0
+
+
+func _clear_hitstop_shake() -> void:
+	if _hitstop_defender != null and is_instance_valid(_hitstop_defender):
+		_hitstop_defender.hitstop_shake_x = 0.0
+		_hitstop_defender._update_body_shader_uniforms()
+		_hitstop_defender._queue_all_redraws()
+	_hitstop_defender = null
+	_hitstop_shake_amp = 0.0
+	_hitstop_osc_t = 0.0
+
+
+## Converts a world coordinate into normalized [0, 1] screen UV for the impact post-FX shader.
+func _world_to_screen_uv(world_pos: Vector2) -> Vector2:
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return Vector2(0.5, 0.5)
+	var vp_sz: Vector2 = vp.get_visible_rect().size
+	if vp_sz.x < 1.0 or vp_sz.y < 1.0:
+		return Vector2(0.5, 0.5)
+	var sp: Vector2 = vp.get_canvas_transform() * world_pos
+	return Vector2(clampf(sp.x / vp_sz.x, 0.0, 1.0), clampf(sp.y / vp_sz.y, 0.0, 1.0))
+
+
+## Triggers a ring-shaped underwater shockwave refraction ripple (max 2 concurrent slots).
+func _trigger_shockwave(world_pos: Vector2, strength: float, max_r: float = 0.65, dur: float = 0.32) -> void:
+	_shockwaves.append({
+		"center": _world_to_screen_uv(world_pos),
+		"age": 0.0,
+		"life": maxf(0.08, dur),
+		"max_r": max_r,
+		"strength": strength,
+		"width": 0.09,
+	})
+	if _shockwaves.size() > 2:
+		_shockwaves = _shockwaves.slice(_shockwaves.size() - 2)
+	if post_fx_rect != null:
+		post_fx_rect.visible = true
+
+
+## Triggers a 2-3 frame high-contrast anime impact flash with optional radial chromatic aberration.
+func _trigger_impact_frame(dur: float, tint: Color, invert: bool = false, chroma: float = 0.008) -> void:
+	_impact_dur = maxf(0.03, dur)
+	_impact_timer = _impact_dur
+	_impact_tint = tint
+	_impact_invert = 1.0 if invert else 0.0
+	_chroma_peak = maxf(_chroma_peak, chroma)
+	_chroma_dur = maxf(0.16, dur * 3.0)
+	_chroma_timer = _chroma_dur
+	_vignette_peak = maxf(_vignette_peak, 0.42 if invert else 0.28)
+	_vignette_dur = 0.34
+	_vignette_timer = _vignette_dur
+	if post_fx_rect != null:
+		post_fx_rect.visible = true
+
+
+## Spawns edge-anchored camera-lens ink splatters that never obscure center combat.
+func _trigger_lens_ink(col: Color, count: int = 5) -> void:
+	for k in range(count):
+		var edge: int = k % 4
+		var ux: float = 0.08
+		var uy: float = 0.50
+		match edge:
+			0:
+				ux = randf_range(0.02, 0.14)
+				uy = randf_range(0.16, 0.84)
+			1:
+				ux = randf_range(0.86, 0.98)
+				uy = randf_range(0.16, 0.84)
+			2:
+				ux = randf_range(0.08, 0.92)
+				uy = randf_range(0.04, 0.14)
+			_:
+				ux = randf_range(0.08, 0.92)
+				uy = randf_range(0.86, 0.96)
+		_lens_splats.append({
+			"uv": Vector2(ux, uy),
+			"r": randf_range(34.0, 68.0),
+			"col": col,
+			"rot": randf() * TAU,
+			"age": 0.0,
+			"life": randf_range(1.25, 1.95),
+			"drip_spd": randf_range(8.0, 22.0),
+		})
+	if _lens_splats.size() > 10:
+		_lens_splats = _lens_splats.slice(_lens_splats.size() - 10)
+	if lens_fx_node != null:
+		lens_fx_node.visible = true
+		lens_fx_node.queue_redraw()
+
+
+func _reset_post_fx() -> void:
+	_clear_hitstop_shake()
+	_shockwaves.clear()
+	_impact_timer = 0.0
+	_chroma_timer = 0.0
+	_chroma_peak = 0.0
+	_vignette_timer = 0.0
+	_vignette_peak = 0.0
+	_lens_splats.clear()
+	if post_fx_rect != null:
+		post_fx_rect.visible = false
+	if lens_fx_node != null:
+		lens_fx_node.visible = false
+
+
+func _step_post_fx(dt: float) -> void:
+	var sw_i: int = _shockwaves.size() - 1
+	while sw_i >= 0:
+		var sw: Dictionary = _shockwaves[sw_i]
+		sw["age"] = float(sw["age"]) + dt
+		if float(sw["age"]) >= float(sw["life"]):
+			_shockwaves.remove_at(sw_i)
+		sw_i -= 1
+
+	if _impact_timer > 0.0:
+		_impact_timer = maxf(0.0, _impact_timer - dt)
+	if _chroma_timer > 0.0:
+		_chroma_timer = maxf(0.0, _chroma_timer - dt)
+		if _chroma_timer <= 0.0:
+			_chroma_peak = 0.0
+	if _vignette_timer > 0.0:
+		_vignette_timer = maxf(0.0, _vignette_timer - dt)
+		if _vignette_timer <= 0.0:
+			_vignette_peak = 0.0
+
+	var any_shader: bool = (not _shockwaves.is_empty()) or _impact_timer > 0.0 or _chroma_timer > 0.0 or _vignette_timer > 0.0
+	if post_fx_rect != null and post_fx_mat != null:
+		post_fx_rect.visible = any_shader
+		if any_shader:
+			if _shockwaves.size() >= 1:
+				var s1: Dictionary = _shockwaves[0]
+				var t1: float = clampf(float(s1["age"]) / float(s1["life"]), 0.0, 1.0)
+				post_fx_mat.set_shader_parameter("shock1_center", s1["center"])
+				post_fx_mat.set_shader_parameter("shock1_radius", lerpf(0.03, float(s1["max_r"]), pow(t1, 0.72)))
+				post_fx_mat.set_shader_parameter("shock1_strength", float(s1["strength"]) * (1.0 - t1))
+				post_fx_mat.set_shader_parameter("shock1_width", float(s1["width"]))
+			else:
+				post_fx_mat.set_shader_parameter("shock1_strength", 0.0)
+			if _shockwaves.size() >= 2:
+				var s2: Dictionary = _shockwaves[1]
+				var t2: float = clampf(float(s2["age"]) / float(s2["life"]), 0.0, 1.0)
+				post_fx_mat.set_shader_parameter("shock2_center", s2["center"])
+				post_fx_mat.set_shader_parameter("shock2_radius", lerpf(0.03, float(s2["max_r"]), pow(t2, 0.72)))
+				post_fx_mat.set_shader_parameter("shock2_strength", float(s2["strength"]) * (1.0 - t2))
+				post_fx_mat.set_shader_parameter("shock2_width", float(s2["width"]))
+			else:
+				post_fx_mat.set_shader_parameter("shock2_strength", 0.0)
+			var imp_k: float = clampf(_impact_timer / maxf(0.01, _impact_dur), 0.0, 1.0)
+			post_fx_mat.set_shader_parameter("impact_amount", imp_k * 0.78)
+			post_fx_mat.set_shader_parameter("impact_invert", _impact_invert)
+			post_fx_mat.set_shader_parameter("impact_tint", _impact_tint)
+			var chr_k: float = clampf(_chroma_timer / maxf(0.01, _chroma_dur), 0.0, 1.0)
+			post_fx_mat.set_shader_parameter("chroma_strength", _chroma_peak * chr_k)
+			var vig_k: float = clampf(_vignette_timer / maxf(0.01, _vignette_dur), 0.0, 1.0)
+			post_fx_mat.set_shader_parameter("vignette_strength", _vignette_peak * vig_k)
+
+	var ls_i: int = _lens_splats.size() - 1
+	while ls_i >= 0:
+		var ls: Dictionary = _lens_splats[ls_i]
+		ls["age"] = float(ls["age"]) + dt
+		if float(ls["age"]) >= float(ls["life"]):
+			_lens_splats.remove_at(ls_i)
+		ls_i -= 1
+	if lens_fx_node != null:
+		var has_lens: bool = not _lens_splats.is_empty()
+		lens_fx_node.visible = has_lens
+		if has_lens:
+			lens_fx_node.queue_redraw()
+
+
+## Collects up to 6 lightweight elemental light pools from active projectiles and charged/attacking fighters.
+func _update_dynamic_lights() -> void:
+	if vfx == null:
+		return
+	var lights: Array[Dictionary] = []
+	for proj in projectiles:
+		if lights.size() >= 4:
+			break
+		if is_instance_valid(proj) and proj.alive:
+			lights.append({
+				"pos": proj.position,
+				"r": maxf(76.0, proj.radius * 3.1),
+				"col": proj.color_main,
+				"alpha": 0.28,
+			})
+	for f in [p1, p2]:
+		if lights.size() >= 6:
+			break
+		if f != null and is_instance_valid(f):
+			var is_sup_act: bool = bool(f.current_move.get("is_super", false)) and f.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]
+			if f.rage_active or is_sup_act or f.state == Fighter.State.ATTACK_ACTIVE:
+				lights.append({
+					"pos": f.position + Vector2(0.0, -56.0),
+					"r": 124.0 if is_sup_act else 94.0,
+					"col": f.data["colors"]["accent"],
+					"alpha": 0.24 if is_sup_act else 0.16,
+				})
+	vfx.set_dynamic_lights(lights)
+
+
+class _ForegroundLayer extends Node2D:
+	var arena: BattleArena = null
+
+	func _draw() -> void:
+		if arena != null and arena.stage != null and arena.cam != null:
+			arena.stage.draw_foreground_layer(self, arena.cam.position.x)
+
+
+class _LensInkCanvas extends Control:
+	var arena: BattleArena = null
+
+	func _draw() -> void:
+		if arena == null or GameState.tex_ink_blot == null:
+			return
+		var sz: Vector2 = size
+		if sz.x < 10.0 or sz.y < 10.0:
+			return
+		for ls in arena._lens_splats:
+			var age: float = float(ls["age"])
+			var life: float = maxf(0.1, float(ls["life"]))
+			var t: float = clampf(age / life, 0.0, 1.0)
+			var a: float = minf(1.0, age / 0.06) * (1.0 - pow(maxf(0.0, t - 0.35) / 0.65, 1.5)) * 0.72
+			var uv: Vector2 = ls["uv"]
+			var p := Vector2(uv.x * sz.x, uv.y * sz.y + age * float(ls["drip_spd"]))
+			var r: float = float(ls["r"]) * lerpf(0.75, 1.12, minf(1.0, age / 0.16))
+			var col: Color = ls["col"]
+			draw_set_transform(p, float(ls["rot"]), Vector2.ONE)
+			draw_texture_rect(GameState.tex_ink_blot, Rect2(-r, -r, r * 2.0, r * 2.0), false, Color(col.r, col.g, col.b, a))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

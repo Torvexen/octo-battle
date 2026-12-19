@@ -181,6 +181,8 @@ var burn_tick: float = 0.0
 var ink_slow_timer: float = 0.0
 var flash_timer: float = 0.0
 var flash_color: Color = Color.WHITE
+var hitstop_shake_x: float = 0.0
+var _intro_alpha: float = 1.0
 var combo_hits: int = 0
 var combo_damage: int = 0
 var combo_display_timer: float = 0.0
@@ -1007,7 +1009,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	_queue_all_redraws()
 
 
-## Enters the round-intro swim-in animation toward target_x.
+## Enters the character-unique round-intro entrance animation toward target_x.
 func start_round_intro(target_x: float, from_offset_x: float, dur: float) -> void:
 	intro_target_x = target_x
 	intro_start_x = target_x + from_offset_x
@@ -1015,46 +1017,175 @@ func start_round_intro(target_x: float, from_offset_x: float, dur: float) -> voi
 	intro_timer = intro_duration
 	intro_bubble_cd = 0.0
 	intro_landed = false
-	position = Vector2(intro_start_x, FLOOR_Y - (20.0 if absf(from_offset_x) > 80.0 else 0.0))
-	velocity = Vector2(signf(-from_offset_x) * 260.0, 0.0)
-	grounded = absf(from_offset_x) <= 80.0
+	hitstop_shake_x = 0.0
+	var cname: String = "abyssos" if is_boss else str(data.get("codename", "titan"))
+	var is_first_intro: bool = absf(from_offset_x) > 80.0
+	if not is_first_intro:
+		_intro_alpha = 1.0
+		position = Vector2(intro_start_x, FLOOR_Y)
+		velocity = Vector2(signf(-from_offset_x) * 200.0, 0.0)
+		grounded = true
+		state = State.IDLE
+		squash = Vector2(1.10, 0.90)
+		return
+	_intro_alpha = 0.0 if cname == "mirage" else 1.0
+	match cname:
+		"titan":
+			position = Vector2(target_x + signf(from_offset_x) * 65.0, FLOOR_Y - 220.0)
+			grounded = false
+			velocity = Vector2(0.0, 340.0)
+		"spark":
+			position = Vector2(target_x + signf(from_offset_x) * 280.0, FLOOR_Y - 12.0)
+			grounded = false
+			velocity = Vector2(signf(-from_offset_x) * 520.0, 0.0)
+		"mirage":
+			position = Vector2(target_x, FLOOR_Y)
+			grounded = true
+			velocity = Vector2.ZERO
+			spawn_vfx.emit("ink_burst", Vector2(target_x, FLOOR_Y - 56.0), data["colors"]["accent"], "")
+		"cloud":
+			position = Vector2(target_x + signf(from_offset_x) * 140.0, FLOOR_Y - 185.0)
+			grounded = false
+			velocity = Vector2(signf(-from_offset_x) * 140.0, 120.0)
+		"zephyr":
+			position = Vector2(target_x + signf(from_offset_x) * 240.0, FLOOR_Y - 140.0)
+			grounded = false
+			velocity = Vector2(signf(-from_offset_x) * 300.0, 80.0)
+		"terra":
+			position = Vector2(target_x, FLOOR_Y + 48.0)
+			grounded = true
+			velocity = Vector2.ZERO
+			spawn_vfx.emit("hit_earth", Vector2(target_x, FLOOR_Y - 8.0), data["colors"]["accent"], "")
+		"blaze":
+			position = Vector2(target_x + signf(from_offset_x) * 180.0, FLOOR_Y - 205.0)
+			grounded = false
+			velocity = Vector2(signf(-from_offset_x) * 220.0, 260.0)
+			spawn_vfx.emit("rage_flame", position + Vector2(0.0, -40.0), data["colors"]["accent"], "")
+		"aqua":
+			position = Vector2(target_x + signf(from_offset_x) * 270.0, FLOOR_Y)
+			grounded = true
+			velocity = Vector2(signf(-from_offset_x) * 420.0, 0.0)
+			spawn_vfx.emit("hit_water", Vector2(position.x, FLOOR_Y - 18.0), data["colors"]["accent"], "")
+		_: # abyssos / boss
+			position = Vector2(target_x, FLOOR_Y - 190.0)
+			grounded = false
+			velocity = Vector2(0.0, 140.0)
+			spawn_vfx.emit("super_ring", Vector2(target_x, FLOOR_Y - 120.0), data["colors"]["accent"], "")
 	state = State.IDLE
 	squash = Vector2(1.16, 0.86)
 
 
-## Advances the non-combat round-intro swim-in animation and eye/arm motion.
+## Advances the character-unique round-intro entrance animation and eye/arm motion.
 func step_intro_visual(dt: float) -> void:
 	if data.is_empty():
 		return
 	anim_time += dt
 	flash_timer = maxf(0.0, flash_timer - dt)
 	squash = squash.lerp(Vector2.ONE, minf(1.0, dt * 12.0))
+	var cname: String = "abyssos" if is_boss else str(data.get("codename", "titan"))
+	var is_first_intro: bool = absf(intro_target_x - intro_start_x) > 80.0
 	if intro_duration > 0.0 and intro_timer > 0.0:
 		intro_timer = maxf(0.0, intro_timer - dt)
 		var prog: float = clampf(1.0 - (intro_timer / intro_duration), 0.0, 1.0)
 		if prog < 0.78:
 			var s_prog: float = prog / 0.78
 			var ease_c: float = 1.0 - pow(1.0 - s_prog, 3.0)
-			position.x = lerpf(intro_start_x, intro_target_x, ease_c)
-			var swim_arc: float = 26.0 if absf(intro_target_x - intro_start_x) > 80.0 else 10.0
-			position.y = FLOOR_Y - sin(s_prog * PI) * swim_arc
-			grounded = false
-			velocity = Vector2(signf(intro_target_x - intro_start_x) * 240.0 * (1.0 - s_prog), 0.0)
 			intro_bubble_cd -= dt
-			if intro_bubble_cd <= 0.0:
-				intro_bubble_cd = 0.14
-				spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -40.0), data["colors"]["accent"], "")
+			if not is_first_intro:
+				_intro_alpha = 1.0
+				position.x = lerpf(intro_start_x, intro_target_x, ease_c)
+				position.y = FLOOR_Y - sin(s_prog * PI) * 10.0
+				grounded = s_prog > 0.85
+			else:
+				match cname:
+					"titan":
+						position.x = lerpf(intro_start_x, intro_target_x, ease_c)
+						position.y = lerpf(FLOOR_Y - 220.0, FLOOR_Y, s_prog * s_prog)
+						grounded = false
+						velocity = Vector2(0.0, 380.0 * s_prog)
+						if intro_bubble_cd <= 0.0:
+							intro_bubble_cd = 0.16
+							spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -40.0), data["colors"]["accent"], "")
+					"spark":
+						var dir_s: float = signf(intro_target_x - intro_start_x)
+						if s_prog < 0.48:
+							position.x = lerpf(intro_start_x, intro_target_x - dir_s * 110.0, s_prog / 0.48)
+						else:
+							position.x = lerpf(intro_target_x - dir_s * 110.0, intro_target_x, (s_prog - 0.48) / 0.52)
+						position.y = FLOOR_Y - absf(sin(s_prog * TAU)) * 18.0
+						grounded = false
+						if intro_bubble_cd <= 0.0:
+							intro_bubble_cd = 0.16
+							spawn_vfx.emit("hit_electric", position + Vector2(0.0, -42.0), data["colors"]["accent"], "")
+					"mirage":
+						_intro_alpha = clampf(s_prog * 1.15, 0.0, 1.0)
+						position = Vector2(intro_target_x, FLOOR_Y)
+						grounded = true
+						if intro_bubble_cd <= 0.0:
+							intro_bubble_cd = 0.24
+							spawn_vfx.emit("ink_burst", position + Vector2(0.0, -48.0), data["colors"]["accent"], "")
+					"cloud":
+						position.x = lerpf(intro_start_x, intro_target_x, ease_c)
+						position.y = lerpf(FLOOR_Y - 185.0, FLOOR_Y, ease_c) - sin(s_prog * PI * 2.0) * 14.0
+						grounded = false
+						if intro_bubble_cd <= 0.0:
+							intro_bubble_cd = 0.16
+							spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -34.0), data["colors"]["accent"], "")
+					"zephyr":
+						position.x = lerpf(intro_start_x, intro_target_x, ease_c)
+						position.y = lerpf(FLOOR_Y - 140.0, FLOOR_Y, ease_c) + sin(s_prog * PI * 3.0) * 20.0 * (1.0 - s_prog)
+						grounded = false
+						if intro_bubble_cd <= 0.0:
+							intro_bubble_cd = 0.18
+							spawn_vfx.emit("hit_air", position + Vector2(0.0, -44.0), data["colors"]["accent"], "")
+					"terra":
+						position.x = intro_target_x
+						position.y = lerpf(FLOOR_Y + 48.0, FLOOR_Y, ease_c)
+						grounded = true
+						if intro_bubble_cd <= 0.0:
+							intro_bubble_cd = 0.22
+							spawn_vfx.emit("foot_dust", Vector2(intro_target_x, FLOOR_Y), data["colors"]["accent"], "")
+					"blaze":
+						position.x = lerpf(intro_start_x, intro_target_x, ease_c)
+						position.y = lerpf(FLOOR_Y - 205.0, FLOOR_Y, s_prog * s_prog)
+						grounded = false
+						if intro_bubble_cd <= 0.0:
+							intro_bubble_cd = 0.14
+							spawn_vfx.emit("rage_flame", position + Vector2(0.0, -40.0), data["colors"]["accent"], "")
+					"aqua":
+						position.x = lerpf(intro_start_x, intro_target_x, ease_c)
+						position.y = FLOOR_Y
+						grounded = true
+						if intro_bubble_cd <= 0.0:
+							intro_bubble_cd = 0.16
+							spawn_vfx.emit("hit_water", Vector2(position.x, FLOOR_Y - 14.0), data["colors"]["accent"], "")
+					_: # abyssos / boss
+						position.x = intro_target_x
+						position.y = lerpf(FLOOR_Y - 190.0, FLOOR_Y, ease_c)
+						grounded = false
+						if intro_bubble_cd <= 0.0:
+							intro_bubble_cd = 0.22
+							spawn_vfx.emit("hit_void", position + Vector2(0.0, -56.0), data["colors"]["accent"], "")
 		else:
+			_intro_alpha = 1.0
 			position.x = intro_target_x
 			position.y = FLOOR_Y
 			grounded = true
 			velocity = Vector2.ZERO
 			if not intro_landed:
 				intro_landed = true
-				squash = Vector2(1.22, 0.80)
+				squash = Vector2(1.32, 0.72) if cname in ["titan", "terra", "abyssos"] else Vector2(1.22, 0.80)
 				state = State.TAUNT
 				spawn_vfx.emit("land_puff", position, data["colors"]["accent"], "")
+				if is_first_intro:
+					match cname:
+						"titan", "terra": spawn_vfx.emit("hit_earth", position, data["colors"]["accent"], "")
+						"blaze": spawn_vfx.emit("hit_fire", position + Vector2(0.0, -24.0), data["colors"]["accent"], "")
+						"aqua": spawn_vfx.emit("hit_water", position + Vector2(0.0, -18.0), data["colors"]["accent"], "")
+						"spark": spawn_vfx.emit("hit_electric", position + Vector2(0.0, -34.0), data["colors"]["accent"], "")
+						"abyssos": spawn_vfx.emit("hit_void", position + Vector2(0.0, -48.0), data["colors"]["accent"], "")
 	else:
+		_intro_alpha = 1.0
 		position.x = intro_target_x
 		position.y = FLOOR_Y
 		grounded = true
@@ -1099,6 +1230,8 @@ func step_intro_visual(dt: float) -> void:
 func finish_round_intro() -> void:
 	intro_timer = 0.0
 	intro_duration = 0.0
+	_intro_alpha = 1.0
+	hitstop_shake_x = 0.0
 	position = Vector2(intro_target_x, FLOOR_Y)
 	velocity = Vector2.ZERO
 	grounded = true
