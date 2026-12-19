@@ -13,6 +13,7 @@ signal burst_triggered(fighter: Fighter)
 signal floor_decal_requested(x_pos: float, kind: String, col: Color)
 signal boss_phase2_triggered(boss: Fighter)
 signal ink_veil_requested(fighter: Fighter)
+signal ink_synergy_requested(fighter: Fighter)
 signal surge_triggered(fighter: Fighter)
 signal projectile_shield_triggered(fighter: Fighter, radius: float)
 
@@ -124,6 +125,12 @@ var entangled_arms: int = 0
 var momentum_timer: float = 0.0
 var in_ink_veil: bool = false
 var in_enemy_veil: bool = false
+var ink_drop_cd: float = 0.0
+var ink_synergy_cd: float = 0.0
+var grappled_by: Fighter = null
+var grapple_hold_elapsed: float = 0.0
+var grapple_pummel_done: bool = false
+var grapple_pummel_vis_t: float = 0.0
 var vent_cooldown: float = 0.0
 var _vfx_accum_momentum: float = 0.0
 
@@ -424,6 +431,12 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	momentum_timer = 0.0
 	in_ink_veil = false
 	in_enemy_veil = false
+	ink_drop_cd = 0.0
+	ink_synergy_cd = 0.0
+	grappled_by = null
+	grapple_hold_elapsed = 0.0
+	grapple_pummel_done = false
+	grapple_pummel_vis_t = 0.0
 	vent_cooldown = 0.0
 	guard_hp = 100.0
 	guard_regen_delay = 0.0
@@ -684,6 +697,12 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			spawn_vfx.emit("rage_flame", position + Vector2(randf_range(-20, 20), -58), Color("#fb923c"), "")
 	if ink_slow_timer > 0.0:
 		ink_slow_timer = maxf(0.0, ink_slow_timer - dt)
+	if ink_drop_cd > 0.0:
+		ink_drop_cd = maxf(0.0, ink_drop_cd - dt)
+	if ink_synergy_cd > 0.0:
+		ink_synergy_cd = maxf(0.0, ink_synergy_cd - dt)
+	if grapple_pummel_vis_t > 0.0:
+		grapple_pummel_vis_t = maxf(0.0, grapple_pummel_vis_t - dt)
 
 	# Fade Spark's speed afterimages
 	var af_i: int = afterimages.size() - 1
@@ -777,12 +796,52 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			_apply_physics(dt)
 
 		State.GRAPPLED:
-			# Held by opponent's suction arms until thrown
+			# Held by opponent's suction arms until thrown; defender can live-tech in the first 0.16s!
 			velocity = Vector2.ZERO
+			if can_control and grappled_by != null and is_instance_valid(grappled_by) and grappled_by.state == State.GRAPPLE_HOLD:
+				if grappled_by.grapple_hold_elapsed <= 0.16 and bool(inp.get("grapple_just", false)):
+					var atk_f: Fighter = grappled_by
+					var kb_d: float = 1.0 if position.x >= atk_f.position.x else -1.0
+					grappled_by = null
+					is_bubble_trapped = false
+					state = State.IDLE
+					velocity.x = kb_d * 280.0
+					atk_f.grapple_target = null
+					atk_f.current_move = {}
+					atk_f.state = State.IDLE
+					atk_f.velocity.x = -kb_d * 280.0
+					SfxPlayer.play("grapple", 0.05, -4.0, 1.35)
+					var mid_p: Vector2 = position.lerp(atk_f.position, 0.5) + Vector2(0.0, -56.0)
+					spawn_vfx.emit("ring", mid_p, Color("#38bdf8"), "")
+					spawn_vfx.emit("bubble_pop", mid_p, Color("#38bdf8"), "")
+					spawn_vfx.emit("callout", mid_p + Vector2(0.0, -76.0), Color("#38bdf8"), GameState.t("tech_break"))
 
 		State.GRAPPLE_HOLD:
 			state_timer -= dt
+			grapple_hold_elapsed += dt
 			velocity.x = lerpf(velocity.x, 0.0, clampf(dt * 12.0, 0.0, 1.0))
+			if can_control:
+				var h_mx: float = float(inp.get("move_x", 0.0))
+				if h_mx * float(facing) < -0.45:
+					throw_dir_choice = -1
+				elif h_mx * float(facing) > 0.45:
+					throw_dir_choice = 1
+				elif bool(inp.get("down", false)):
+					throw_dir_choice = 2
+				# Mid-hold Suction Pummel (transfers 28 dmg from release to mid-hold + 6 Ink, identical total dmg!)
+				if (not grapple_pummel_done) and grapple_hold_elapsed >= 0.16 and state_timer > 0.06 and is_instance_valid(grapple_target):
+					if bool(inp.get("light_just", false)) or bool(inp.get("heavy_just", false)):
+						grapple_pummel_done = true
+						grapple_pummel_vis_t = 0.16
+						var pummel_dmg: float = 28.0
+						grapple_target.hp = maxf(1.0, grapple_target.hp - pummel_dmg)
+						grapple_target.flash_timer = 0.11
+						grapple_target.flash_color = Color("#fde047")
+						stat_total_dmg += int(pummel_dmg)
+						ink = minf(INK_MAX, ink + 6.0)
+						SfxPlayer.play("light_hit", 0.04, -3.5, 1.12)
+						spawn_vfx.emit("hit_light", grapple_target.position + Vector2(0.0, -54.0), data["colors"]["accent"], "")
+						spawn_vfx.emit("callout", grapple_target.position + Vector2(0.0, -118.0), Color("#fde047"), GameState.t("pummel_call"))
 			if is_instance_valid(grapple_target):
 				var hold_pos := position + Vector2(float(facing) * 78.0, -28.0 if state_timer < 0.16 else -8.0)
 				if codename == "titan":
@@ -2710,7 +2769,7 @@ func _start_super(_opponent: Fighter) -> void:
 				"startup": 0.22,
 				"active": 0.44,
 				"recovery": 0.32,
-				"damage": 80.0 * pwr,
+				"damage": 88.0 * pwr,
 				"multi_hits": 3,
 				"hit_interval": 0.13,
 				"reach": 175.0,
@@ -2733,7 +2792,7 @@ func _start_super(_opponent: Fighter) -> void:
 				"startup": 0.16,
 				"active": 0.46,
 				"recovery": 0.28,
-				"damage": 48.0 * pwr,
+				"damage": 43.0 * pwr,
 				"multi_hits": 5,
 				"hit_interval": 0.085,
 				"reach": 178.0,
@@ -2793,7 +2852,7 @@ func _start_super(_opponent: Fighter) -> void:
 				"startup": 0.17,
 				"active": 0.48,
 				"recovery": 0.28,
-				"damage": 48.0 * pwr,
+				"damage": 46.0 * pwr,
 				"multi_hits": 5,
 				"hit_interval": 0.085,
 				"reach": 195.0,
@@ -2818,7 +2877,7 @@ func _start_super(_opponent: Fighter) -> void:
 				"startup": 0.22,
 				"active": 0.44,
 				"recovery": 0.30,
-				"damage": 76.0 * pwr,
+				"damage": 72.0 * pwr,
 				"multi_hits": 3,
 				"hit_interval": 0.13,
 				"reach": 182.0,
@@ -2826,7 +2885,7 @@ func _start_super(_opponent: Fighter) -> void:
 				"height": 130.0,
 				"centered": true,
 				"spawn_proj": "double_shockwave",
-				"proj_dmg": 55.0 * pwr,
+				"proj_dmg": 52.0 * pwr,
 				"hitstun": 0.46,
 				"blockstun": 0.24,
 				"knockback": Vector2(390.0, -280.0),
@@ -2842,7 +2901,7 @@ func _start_super(_opponent: Fighter) -> void:
 				"startup": 0.18,
 				"active": 0.46,
 				"recovery": 0.28,
-				"damage": 62.0 * pwr,
+				"damage": 64.0 * pwr,
 				"multi_hits": 4,
 				"hit_interval": 0.10,
 				"reach": 190.0,
@@ -2867,7 +2926,7 @@ func _start_super(_opponent: Fighter) -> void:
 				"recovery": 0.28,
 				"damage": 0.0,
 				"spawn_proj": "super_wave",
-				"proj_dmg": 88.0 * pwr,
+				"proj_dmg": 84.0 * pwr,
 				"is_super": true,
 				"sfx": "super_burst",
 				"heavy": true,
@@ -2948,6 +3007,13 @@ func _begin_move(move_dict: Dictionary) -> void:
 	if bool(m.get("is_special", false)):
 		special_cooldown = float(m.get("spec_cd", 0.90))
 		special_cooldown_max = maxf(0.1, special_cooldown)
+
+	# Trigger elemental Ink Pool synergy when executing a Special or Heavy inside own Ink Pool!
+	if in_ink_veil and ink_synergy_cd <= 0.0 and str(m.get("tag", "")) != "ink_veil":
+		var can_syn: bool = bool(m.get("is_special", false)) or (bool(m.get("heavy", false)) and not bool(m.get("is_grapple", false)) and not bool(m.get("is_super", false)))
+		if can_syn:
+			ink_synergy_cd = 1.1
+			ink_synergy_requested.emit(self)
 
 	var h_type: int = int(m.get("hit_height", HitHeight.MID))
 	if h_type == HitHeight.OVERHEAD:
@@ -3229,7 +3295,10 @@ func notify_hit_connected(was_grapple: bool, target: Fighter) -> void:
 		stat_grapples += 1
 		grapple_target = target
 		state = State.GRAPPLE_HOLD
-		state_timer = 0.34
+		state_timer = 0.38
+		grapple_hold_elapsed = 0.0
+		grapple_pummel_done = false
+		target.grappled_by = self
 		target.enter_grappled(codename == "cloud")
 
 
@@ -3246,8 +3315,12 @@ func enter_grappled(bubble_trap: bool = false) -> void:
 func _release_grapple_throw() -> void:
 	if is_instance_valid(grapple_target):
 		grapple_target.is_bubble_trapped = false
+		grapple_target.grappled_by = null
 		var codename: String = str(data.get("codename", ""))
 		var dmg: float = float(current_move.get("damage", 112.0))
+		if grapple_pummel_done:
+			dmg = maxf(24.0, dmg - 28.0)
+			grapple_pummel_done = false
 		var throw_kb := Vector2(float(facing) * 420.0, -320.0)
 		if str(current_move.get("tag", "")) == "air_throw":
 			throw_kb = Vector2(float(facing) * 240.0, 280.0)
@@ -3259,6 +3332,10 @@ func _release_grapple_throw() -> void:
 			facing = -facing
 			throw_kb = Vector2(float(facing) * 440.0, -290.0)
 			SfxPlayer.play("heavy_hit", 0.05, -4.0)
+		elif throw_dir_choice == 1:
+			# Directional Forward Power Toss drives foe harder toward the wall for Wall-Bounce setups!
+			throw_kb = Vector2(float(facing) * 490.0, -240.0)
+			SfxPlayer.play("heavy_hit", 0.05, -3.5)
 		elif throw_dir_choice == 2:
 			# Directional Down Slam keeps foe close for tight Okizeme mix-ups!
 			throw_kb = Vector2(float(facing) * 155.0, -220.0)

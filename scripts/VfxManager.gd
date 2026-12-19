@@ -16,6 +16,7 @@ var light_pulses: Array[Dictionary] = []
 var dynamic_lights: Array[Dictionary] = []
 var callouts: Array[Dictionary] = []
 var ink_veils: Array[Dictionary] = []
+var ink_hazards: Array[Dictionary] = []
 var transition_tunnel: Dictionary = {}
 var _was_non_empty: bool = false
 var _is_web: bool = false
@@ -31,6 +32,14 @@ func _ready() -> void:
 func set_ink_veils(veils: Array[Dictionary]) -> void:
 	ink_veils = veils
 	if not ink_veils.is_empty():
+		_was_non_empty = true
+		queue_redraw()
+
+
+## Updates active elemental Ink Synergy hazards (volt puddles, scalding steam clouds).
+func set_ink_hazards(hazards: Array[Dictionary]) -> void:
+	ink_hazards = hazards
+	if not ink_hazards.is_empty():
 		_was_non_empty = true
 		queue_redraw()
 
@@ -503,7 +512,7 @@ func _process(dt: float) -> void:
 			callouts.remove_at(c_idx)
 		c_idx -= 1
 
-	var has_any: bool = not (particles.is_empty() and rings.is_empty() and starbursts.is_empty() and crescents.is_empty() and slashes.is_empty() and light_pulses.is_empty() and dynamic_lights.is_empty() and callouts.is_empty() and ink_veils.is_empty() and not bool(transition_tunnel.get("active", false)))
+	var has_any: bool = not (particles.is_empty() and rings.is_empty() and starbursts.is_empty() and crescents.is_empty() and slashes.is_empty() and light_pulses.is_empty() and dynamic_lights.is_empty() and callouts.is_empty() and ink_veils.is_empty() and ink_hazards.is_empty() and not bool(transition_tunnel.get("active", false)))
 	if has_any or _was_non_empty:
 		queue_redraw()
 		_was_non_empty = has_any
@@ -559,6 +568,32 @@ func _draw() -> void:
 			var drop_p: Vector2 = vpos + Vector2(cos(ang_f * 1.7 + 0.8) * vrad * 0.58, sin(ang_f * 1.3) * 36.0)
 			draw_circle(drop_p, 4.5, Color(a_col.r, a_col.g, a_col.b, 0.62 * vfade))
 		draw_arc(vpos, vrad * 0.94, -vage * 2.8, -vage * 2.8 + PI * 1.15, arc_segs, Color(a_col.r, a_col.g, a_col.b, 0.42 * vfade), 3.0, aa)
+
+	# 0b. Active Elemental Ink Synergy Hazards (Volt Puddle arcs / Scalding Steam clouds)
+	for hz in ink_hazards:
+		var hp: Vector2 = Vector2(hz.get("pos", Vector2.ZERO))
+		var hrad: float = float(hz.get("radius", 115.0))
+		var hage: float = float(hz.get("age", 0.0))
+		var hlife: float = maxf(0.1, float(hz.get("life", 1.2)))
+		var hfade: float = clampf(1.0 - maxf(0.0, hage - hlife * 0.65) / (hlife * 0.35), 0.0, 1.0)
+		var hkind: String = str(hz.get("kind", "volt_puddle"))
+		if hkind == "volt_puddle":
+			if GameState.tex_glow != null:
+				draw_texture_rect(GameState.tex_glow, Rect2(hp.x - hrad, Fighter.FLOOR_Y - 34.0, hrad * 2.0, 68.0), false, Color(0.22, 0.85, 1.0, 0.50 * hfade))
+			draw_arc(Vector2(hp.x, Fighter.FLOOR_Y - 12.0), hrad * 0.84, -hage * 7.0, -hage * 7.0 + PI * 1.4, arc_segs, Color("#fde047", 0.86 * hfade), 4.0, aa)
+			for z_i in range(4):
+				var zx: float = hp.x + lerpf(-hrad * 0.72, hrad * 0.72, float(z_i) / 3.0)
+				var jx: float = sin(hage * 38.0 + float(z_i) * 2.3) * 14.0
+				draw_line(Vector2(zx, Fighter.FLOOR_Y - 4.0), Vector2(zx + jx, Fighter.FLOOR_Y - 38.0), Color("#38bdf8", 0.90 * hfade), 3.0, aa)
+				draw_line(Vector2(zx + jx, Fighter.FLOOR_Y - 38.0), Vector2(zx - jx * 0.5, Fighter.FLOOR_Y - 68.0), Color("#fef08a", 0.90 * hfade), 2.2, aa)
+		else:
+			for s_i in range(5):
+				var sx: float = hp.x + lerpf(-hrad * 0.65, hrad * 0.65, float(s_i) / 4.0)
+				var sy: float = Fighter.FLOOR_Y - 24.0 - fposmod(hage * 95.0 + float(s_i) * 28.0, 120.0)
+				var sr: float = 34.0 + float(s_i % 2) * 12.0
+				if GameState.tex_glow != null:
+					draw_texture_rect(GameState.tex_glow, Rect2(sx - sr, sy - sr, sr * 2.0, sr * 2.0), false, Color(1.0, 0.55, 0.24, 0.44 * hfade))
+				draw_arc(Vector2(sx, sy), sr * 0.55, 0.0, TAU, 10, Color(1.0, 0.92, 0.82, 0.36 * hfade), 2.0, aa)
 
 	if bool(transition_tunnel.get("active", false)):
 		var tprog: float = clampf(float(transition_tunnel.get("prog", 0.0)), 0.0, 1.0)

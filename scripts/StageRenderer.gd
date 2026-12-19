@@ -1464,22 +1464,31 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 func _draw_ink_veil_backdrops(aa: bool) -> void:
 	for v in ink_veils:
 		var pos: Vector2 = Vector2(v.get("pos", Vector2.ZERO))
-		var rad: float = float(v.get("radius", 138.0))
+		var rad: float = float(v.get("radius", 132.0))
 		var age: float = float(v.get("age", 0.0))
-		var dur: float = maxf(0.1, float(v.get("duration", 2.6)))
-		var fade: float = minf(1.0, age / 0.18) * (1.0 if age < dur - 0.35 else maxf(0.0, (dur - age) / 0.35))
+		var dur: float = maxf(0.1, float(v.get("duration", 5.5)))
+		var fade: float = minf(1.0, age / 0.18) * (1.0 if age < dur - 0.45 else maxf(0.0, (dur - age) / 0.45))
 		var own_idx: int = int(v.get("owner_idx", 0))
 		var rim_c: Color = Color("#38bdf8") if own_idx == 0 else Color("#e879f9")
 		var base_c: Color = v.get("ink_col", Color("#1b1336"))
 		var acc_c: Color = v.get("accent_col", rim_c).lerp(rim_c, 0.45)
-		for p_i in range(6):
-			var ang: float = float(p_i) * (TAU / 6.0) + time * 0.85
-			var dist_p: float = rad * (0.28 + 0.14 * sin(time * 2.1 + float(p_i)))
-			var puff_pos: Vector2 = pos + Vector2(cos(ang) * dist_p, sin(ang) * dist_p * 0.65)
-			var puff_r: float = rad * (0.58 if p_i % 2 == 0 else 0.46)
+		var syn_ready: bool = bool(v.get("owner_inside", false))
+		# Grounded glossy dark-ink puddle ellipse along FLOOR_Y
+		draw_set_transform(Vector2(pos.x, Fighter.FLOOR_Y + 4.0), 0.0, Vector2(rad / 48.0, 0.34))
+		draw_circle(Vector2.ZERO, 48.0, Color(base_c.r, base_c.g, base_c.b, 0.72 * fade))
+		draw_arc(Vector2.ZERO, 47.0, 0.0, TAU, 24 if _is_web else 32, Color(acc_c.r, acc_c.g, acc_c.b, (0.85 if syn_ready else 0.48) * fade), 3.0 if syn_ready else 2.0, aa)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# Floating ink veil mist puffs
+		for p_i in range(5):
+			var ang: float = float(p_i) * (TAU / 5.0) + time * 0.85
+			var dist_p: float = rad * (0.28 + 0.12 * sin(time * 2.1 + float(p_i)))
+			var puff_pos: Vector2 = pos + Vector2(cos(ang) * dist_p, sin(ang) * dist_p * 0.48 - 18.0)
+			var puff_r: float = rad * (0.50 if p_i % 2 == 0 else 0.40)
 			if GameState.tex_glow != null:
-				draw_texture_rect(GameState.tex_glow, Rect2(puff_pos.x - puff_r, puff_pos.y - puff_r, puff_r * 2.0, puff_r * 2.0), false, Color(base_c.r, base_c.g, base_c.b, 0.68 * fade))
+				draw_texture_rect(GameState.tex_glow, Rect2(puff_pos.x - puff_r, puff_pos.y - puff_r, puff_r * 2.0, puff_r * 2.0), false, Color(base_c.r, base_c.g, base_c.b, 0.56 * fade))
 			else:
-				draw_circle(puff_pos, puff_r * 0.72, Color(base_c.r, base_c.g, base_c.b, 0.44 * fade))
-		draw_arc(pos, rad * 0.92, time * 1.9, time * 1.9 + PI * 1.15, 16 if _is_web else 22, Color(acc_c.r, acc_c.g, acc_c.b, 0.44 * fade), 3.0, aa)
-		draw_arc(pos, rad * 0.74, -time * 2.4, -time * 2.4 + PI * 0.85, 14 if _is_web else 20, Color(acc_c.r, acc_c.g, acc_c.b, 0.32 * fade), 2.2, aa)
+				draw_circle(puff_pos, puff_r * 0.65, Color(base_c.r, base_c.g, base_c.b, 0.38 * fade))
+		draw_arc(pos + Vector2(0.0, -24.0), rad * 0.86, time * 1.9, time * 1.9 + PI * 1.15, 16 if _is_web else 22, Color(acc_c.r, acc_c.g, acc_c.b, (0.62 if syn_ready else 0.38) * fade), 3.0 if syn_ready else 2.4, aa)
+		if syn_ready:
+			var pulse_s: float = 0.5 + 0.5 * sin(time * 9.0)
+			draw_arc(Vector2(pos.x, Fighter.FLOOR_Y - 4.0), rad * (0.68 + 0.08 * pulse_s), PI, TAU, 16 if _is_web else 22, Color(1.0, 0.92, 0.48, (0.55 + 0.35 * pulse_s) * fade), 3.2, aa)

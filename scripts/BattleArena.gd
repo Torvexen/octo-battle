@@ -45,6 +45,7 @@ var wall_integrity: Array[int] = [2, 2]
 var wall_hit_cd: Array[float] = [0.0, 0.0]
 var stage_props: Dictionary = {}
 var ink_veils: Array[Dictionary] = []
+var ink_hazards: Array[Dictionary] = []
 var rounds_to_win: int = 2
 
 # Cinematic Wall-Break transition state
@@ -196,6 +197,7 @@ func _ready() -> void:
 		f.burst_triggered.connect(_on_burst_triggered)
 		f.floor_decal_requested.connect(_on_floor_decal)
 		f.ink_veil_requested.connect(_on_ink_veil_requested)
+		f.ink_synergy_requested.connect(_on_ink_synergy_requested)
 		f.surge_triggered.connect(_on_surge_triggered)
 		f.projectile_shield_triggered.connect(_on_projectile_shield)
 	p2.boss_phase2_triggered.connect(_on_boss_phase2_triggered)
@@ -1035,14 +1037,21 @@ func _check_tentacle_clash() -> void:
 		else:
 			p1.velocity.x = -dir_x * 260.0
 			p2.velocity.x = dir_x * 260.0
-			p1.apply_entangle(1.2, 1)
-			p2.apply_entangle(1.2, 1)
+			p1.state = Fighter.State.IDLE
+			p2.state = Fighter.State.IDLE
+			p1.current_move = {}
+			p2.current_move = {}
+			p1.ink = minf(Fighter.INK_MAX, p1.ink + 8.0)
+			p2.ink = minf(Fighter.INK_MAX, p2.ink + 8.0)
 			hitstop_timer = 0.13
 			slowmo_timer = 0.12
 		var mid: Vector2 = p1.get_strike_visual_point().lerp(p2.get_strike_visual_point(), 0.5)
 		vfx.spawn("super_ring", mid, Color("#ffd166"))
-		vfx.spawn("hit_heavy", mid, Color("#38bdf8"))
+		vfx.spawn("counter_flash", mid, Color("#ffd166"))
 		vfx.spawn("callout", mid + Vector2(0.0, -78.0), Color("#ffd166"), GameState.t("clash"))
+		_trigger_impact_frame(0.050, Color("#ffd166"), false, 0.010)
+		_trigger_shockwave(mid, 0.028, 0.56, 0.30)
+		stage.scatter_wildlife(mid, 1.15)
 		SfxPlayer.play("clash", 0.05, -3.0)
 		SfxPlayer.rumble(0, 0.5, 0.7, 0.16)
 		SfxPlayer.rumble(1, 0.5, 0.7, 0.16)
@@ -1084,21 +1093,28 @@ func _on_wall_bounced(fighter: Fighter) -> void:
 	_apply_wall_impact(fighter, atk, wall_idx)
 
 
-func _on_ink_veil_requested(fighter: Fighter) -> void:
-	fighter.in_ink_veil = true
-	var is_mirage: bool = (str(fighter.data.get("codename", "")) == "mirage")
+func _spawn_ink_pool(fighter: Fighter, world_pos: Vector2, dur: float = 5.5) -> void:
 	ink_veils.append({
 		"owner_idx": fighter.player_idx,
-		"pos": Vector2(fighter.position.x, Fighter.FLOOR_Y - 72.0),
-		"radius": 138.0,
+		"codename": str(fighter.data.get("codename", "")),
+		"pos": Vector2(clampf(world_pos.x, Fighter.LEFT_WALL + 40.0, Fighter.RIGHT_WALL - 40.0), Fighter.FLOOR_Y - 12.0),
+		"radius": 132.0,
 		"age": 0.0,
-		"duration": 3.4 if is_mirage else 2.6,
+		"duration": dur,
+		"owner_inside": true,
 		"ink_col": fighter.data["colors"]["ink"],
 		"accent_col": fighter.data["colors"]["accent"],
 	})
 	if ink_veils.size() > 3:
 		ink_veils.remove_at(0)
 	vfx.set_ink_veils(ink_veils)
+	stage.set_interactive_state(stage_props, ink_veils)
+
+
+func _on_ink_veil_requested(fighter: Fighter) -> void:
+	fighter.in_ink_veil = true
+	var is_mirage: bool = (str(fighter.data.get("codename", "")) == "mirage")
+	_spawn_ink_pool(fighter, Vector2(fighter.position.x, Fighter.FLOOR_Y - 12.0), 6.2 if is_mirage else 5.5)
 	var lw: float = 0.0
 	var rw: float = 0.0
 	if wall_integrity[0] == 1:
@@ -1106,7 +1122,91 @@ func _on_ink_veil_requested(fighter: Fighter) -> void:
 	if wall_integrity[1] == 1:
 		rw = clampf(1.0 - (Fighter.RIGHT_WALL - maxf(p1.position.x, p2.position.x)) / 145.0, 0.0, 1.0)
 	stage.set_wall_proximity_warn(lw, rw)
+
+
+## Consumes the owning fighter's nearest Ink Pool to unleash a balanced character-unique elemental synergy.
+func _on_ink_synergy_requested(fighter: Fighter) -> void:
+	var best_idx: int = -1
+	var best_dist: float = 155.0
+	for i in range(ink_veils.size()):
+		var v: Dictionary = ink_veils[i]
+		if int(v.get("owner_idx", -1)) == fighter.player_idx:
+			var d: float = absf(fighter.position.x - Vector2(v["pos"]).x)
+			if d <= best_dist:
+				best_dist = d
+				best_idx = i
+	if best_idx < 0:
+		return
+	var pool: Dictionary = ink_veils[best_idx]
+	ink_veils.remove_at(best_idx)
+	vfx.set_ink_veils(ink_veils)
 	stage.set_interactive_state(stage_props, ink_veils)
+
+	var vpos: Vector2 = Vector2(pool["pos"])
+	var opp: Fighter = p2 if fighter == p1 else p1
+	var cname: String = str(fighter.data.get("codename", "titan"))
+	var pwr: float = float(fighter.data.get("power_mult", 1.0))
+	var acc: Color = fighter.data["colors"]["accent"]
+	var drk: Color = fighter.data["colors"]["ink"]
+	vfx.spawn("ink_burst", vpos + Vector2(0.0, -34.0), drk)
+	vfx.spawn("callout", vpos + Vector2(0.0, -138.0), acc, GameState.t("ink_syn_" + cname))
+	SfxPlayer.play("ink_splat", 0.04, -3.5, 1.15)
+
+	match cname:
+		"titan":
+			var p_q := Projectile.new()
+			p_q.setup(fighter.player_idx, "shockwave", Vector2(vpos.x + float(fighter.facing) * 32.0, Fighter.FLOOR_Y - 22.0), Vector2(float(fighter.facing) * 460.0, 0.0), 54.0 * pwr, 38.0, acc, drk, 1, 1.1, false, false, false)
+			_on_spawn_projectile(p_q)
+			stage.add_floor_decal(vpos.x, "crack", acc)
+			_trigger_shockwave(vpos, 0.018, 0.38, 0.24)
+		"spark":
+			ink_hazards.append({"kind": "volt_puddle", "owner_idx": fighter.player_idx, "pos": vpos, "radius": 115.0, "age": 0.0, "life": 1.25, "dmg": 42.0 * pwr, "hit_done": false})
+			if ink_hazards.size() > 2:
+				ink_hazards.remove_at(0)
+			vfx.set_ink_hazards(ink_hazards)
+			vfx.spawn("hit_electric", vpos + Vector2(0.0, -24.0), Color("#38bdf8"))
+		"mirage":
+			vfx.spawn("ink_burst", fighter.position + Vector2(0.0, -48.0), acc)
+			fighter.position.x = clampf(fighter.position.x + float(fighter.facing) * 195.0, Fighter.LEFT_WALL, Fighter.RIGHT_WALL)
+			if opp != null:
+				fighter.facing = 1 if opp.position.x >= fighter.position.x else -1
+			fighter.camo_alpha = 0.35
+			vfx.spawn("ink_burst", fighter.position + Vector2(0.0, -48.0), drk)
+		"cloud":
+			fighter.velocity.y = -520.0
+			fighter.grounded = false
+			fighter.air_flaps_left = int(fighter.data.get("air_flaps", 2))
+			fighter.air_dashes_left = int(fighter.data.get("air_dash", 1))
+			vfx.spawn("bubble_pop", vpos + Vector2(0.0, -26.0), acc)
+			vfx.spawn("hit_water", vpos + Vector2(0.0, -26.0), Color("#bae6fd"))
+		"zephyr":
+			if opp != null and opp.state != Fighter.State.KO and opp.invuln_timer <= 0.0:
+				var dx_z: float = vpos.x - opp.position.x
+				if absf(dx_z) <= 340.0 and absf(dx_z) > 12.0:
+					opp.velocity.x += signf(dx_z) * 320.0
+			vfx.spawn("hit_air", vpos + Vector2(0.0, -48.0), acc)
+		"terra":
+			var tx: float = clampf(opp.position.x if opp != null else vpos.x + float(fighter.facing) * 120.0, vpos.x - 140.0, vpos.x + 140.0)
+			tx = clampf(tx, Fighter.LEFT_WALL + 20.0, Fighter.RIGHT_WALL - 20.0)
+			var p_t := Projectile.new()
+			p_t.setup(fighter.player_idx, "earth_spire", Vector2(tx, Fighter.FLOOR_Y - 10.0), Vector2.ZERO, 56.0 * pwr, 32.0, acc, drk, 1, 0.72, false, false, false)
+			_on_spawn_projectile(p_t)
+			vfx.spawn("hit_earth", Vector2(tx, Fighter.FLOOR_Y - 24.0), acc)
+		"blaze":
+			ink_hazards.append({"kind": "steam_cloud", "owner_idx": fighter.player_idx, "pos": vpos, "radius": 120.0, "age": 0.0, "life": 1.20, "dmg": 38.0 * pwr, "hit_done": false})
+			if ink_hazards.size() > 2:
+				ink_hazards.remove_at(0)
+			vfx.set_ink_hazards(ink_hazards)
+			vfx.spawn("hit_fire", vpos + Vector2(0.0, -34.0), Color("#fb923c"))
+		"aqua":
+			fighter.ink = minf(Fighter.INK_MAX, fighter.ink + 14.0)
+			fighter.trait_value = minf(100.0, fighter.trait_value + 25.0)
+			fighter.velocity.x += float(fighter.facing) * 240.0
+			vfx.spawn("hit_water", vpos + Vector2(0.0, -28.0), Color("#38bdf8"))
+		_: # kraken
+			if opp != null and opp.grounded and absf(opp.position.x - vpos.x) <= 190.0:
+				opp.ink_slow_timer = maxf(opp.ink_slow_timer, 1.1)
+			vfx.spawn("hit_void", vpos + Vector2(0.0, -36.0), acc)
 
 
 ## Resolves melee/grapple hit attempts against stage props and the defender hurtbox, driving VFX, SFX, and hitstop.
@@ -1225,6 +1325,13 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			stage.scatter_wildlife(hit_pt, 0.75)
 			if is_super:
 				_trigger_shockwave(hit_pt, 0.022, 0.48, 0.28)
+		# Passive Ink Pool splash on heavy/special hits (4.5s cooldown per fighter, max 3 pools)
+		if outcome == "hit" and (is_heavy or bool(move_data.get("is_special", false))) and not is_super and attacker.ink_drop_cd <= 0.0:
+			attacker.ink_drop_cd = 4.5
+			_spawn_ink_pool(attacker, Vector2(defender.position.x, Fighter.FLOOR_Y - 12.0), 5.5)
+		# Cinematic Super Finisher Beat on the final hit of melee multi-hit Supers!
+		if is_super and attacker.multi_hits_left == 0 and outcome == "hit":
+			_trigger_super_finisher(attacker, defender, hit_pt)
 		hitstop_timer = 0.14 if outcome == "ko" else (0.08 if is_super else (0.06 if is_heavy else 0.032))
 		_begin_hitstop_shake(defender, 7.5 if (outcome == "ko" or is_super) else (5.5 if is_heavy else 3.2))
 		shake_mag = 18.0 if outcome == "ko" else (12.0 if is_heavy else 5.0)
@@ -1417,6 +1524,8 @@ func _step_projectiles(dt: float) -> void:
 							var p_style: String = str(owner_f.data.get("style", ""))
 							SfxPlayer.play_elemental_hit(p_style, true, 1.0)
 							target.trigger_element_reaction(p_style, 0.34)
+						if proj.kind == "super_wave" and proj.hits_remaining <= 0 and owner_f != null and p_out == "hit":
+							_trigger_super_finisher(owner_f, target, proj.position)
 						if bool(res.get("counter", false)):
 							SfxPlayer.play("counter_hit", 0.03, -4.5)
 						SfxPlayer.rumble(target.player_idx, 0.4, 0.6, 0.14)
@@ -1514,6 +1623,7 @@ func _reset_stage_mechanics() -> void:
 	wall_integrity = [2, 2]
 	wall_hit_cd = [0.0, 0.0]
 	ink_veils.clear()
+	ink_hazards.clear()
 	match active_stage_id:
 		GameState.StageId.CORAL_REEF:
 			stage_props = {
@@ -1551,6 +1661,7 @@ func _reset_stage_mechanics() -> void:
 		stage.set_interactive_state(stage_props, ink_veils)
 	if vfx != null:
 		vfx.set_ink_veils(ink_veils)
+		vfx.set_ink_hazards(ink_hazards)
 
 
 ## Advances Ink Veils, wall proximity warnings, and stage hazards (vents, currents, pillar/crystal cooldowns).
@@ -1558,7 +1669,7 @@ func _step_stage_mechanics(dt: float) -> void:
 	wall_hit_cd[0] = maxf(0.0, wall_hit_cd[0] - dt)
 	wall_hit_cd[1] = maxf(0.0, wall_hit_cd[1] - dt)
 
-	# 1. Step active Ink Veils and update fighter cloak states
+	# 1. Step active Ink Veils and update fighter cloak & synergy-ready states
 	p1.in_ink_veil = false
 	p1.in_enemy_veil = false
 	p2.in_ink_veil = false
@@ -1567,6 +1678,7 @@ func _step_stage_mechanics(dt: float) -> void:
 	while v_i >= 0:
 		var veil: Dictionary = ink_veils[v_i]
 		veil["age"] = float(veil["age"]) + dt
+		veil["owner_inside"] = false
 		if float(veil["age"]) >= float(veil["duration"]):
 			ink_veils.remove_at(v_i)
 		else:
@@ -1577,9 +1689,41 @@ func _step_stage_mechanics(dt: float) -> void:
 				if f.state != Fighter.State.KO and absf(f.position.x - vpos.x) <= vrad and absf((f.position.y - 50.0) - vpos.y) <= vrad:
 					if f.player_idx == own_i:
 						f.in_ink_veil = true
+						veil["owner_inside"] = true
 					else:
 						f.in_enemy_veil = true
 		v_i -= 1
+
+	# 1b. Step elemental Ink Synergy hazards (Spark volt puddles / Blaze scalding steam clouds)
+	var hz_i: int = ink_hazards.size() - 1
+	while hz_i >= 0:
+		var hz: Dictionary = ink_hazards[hz_i]
+		hz["age"] = float(hz["age"]) + dt
+		if float(hz["age"]) >= float(hz["life"]):
+			ink_hazards.remove_at(hz_i)
+		elif not bool(hz.get("hit_done", false)):
+			var h_own: int = int(hz["owner_idx"])
+			var atk_h: Fighter = p1 if h_own == 0 else p2
+			var tgt_h: Fighter = p2 if h_own == 0 else p1
+			var hpos := Vector2(hz["pos"])
+			var hrad: float = float(hz["radius"])
+			if tgt_h != null and tgt_h.state != Fighter.State.KO and tgt_h.invuln_timer <= 0.0:
+				if absf(tgt_h.position.x - hpos.x) <= hrad and tgt_h.position.y >= Fighter.FLOOR_Y - 125.0:
+					hz["hit_done"] = true
+					var is_volt: bool = (str(hz["kind"]) == "volt_puddle")
+					var kbd: float = 1.0 if tgt_h.position.x >= hpos.x else -1.0
+					var hres: Dictionary = tgt_h.receive_hit(
+						float(hz["dmg"]), kbd, Vector2(kbd * 120.0, 0.0),
+						0.22, 0.14, false, false, false, is_volt, false, false, atk_h, not is_volt
+					)
+					if str(hres.get("result", "miss")) in ["hit", "ko"]:
+						if not is_volt:
+							tgt_h.burn_timer = maxf(tgt_h.burn_timer, 2.2)
+						vfx.spawn("hit_electric" if is_volt else "hit_fire", tgt_h.position + Vector2(0.0, -48.0), Color("#38bdf8") if is_volt else Color("#fb923c"))
+						SfxPlayer.play("light_hit", 0.05, -4.0, 1.2 if is_volt else 0.9)
+		hz_i -= 1
+	if vfx != null:
+		vfx.set_ink_hazards(ink_hazards)
 
 	# 2. Step signature interactive stage element
 	var st_type: String = str(stage_props.get("type", ""))
@@ -2002,6 +2146,30 @@ func _reset_post_fx() -> void:
 		post_fx_rect.visible = false
 	if lens_fx_node != null:
 		lens_fx_node.visible = false
+
+
+## Triggers the cinematic impact beat and character-specific flourish on the finishing hit of an 8-Arm Super.
+func _trigger_super_finisher(attacker: Fighter, defender: Fighter, hit_pt: Vector2) -> void:
+	var acc: Color = attacker.data["colors"]["accent"]
+	var cname: String = str(attacker.data.get("codename", ""))
+	_trigger_impact_frame(0.060, acc, false, 0.012)
+	_trigger_shockwave(hit_pt, 0.032, 0.68, 0.34)
+	vfx.spawn("counter_flash", hit_pt, acc)
+	vfx.spawn("super_ring", hit_pt, acc)
+	dramatic_zoom = maxf(dramatic_zoom, 0.24)
+	stage.scatter_wildlife(hit_pt, 1.35)
+	match cname:
+		"titan", "terra", "blaze":
+			stage.add_floor_decal(defender.position.x, "crack", acc)
+		"mirage", "kraken":
+			_spawn_ink_pool(attacker, Vector2(defender.position.x, Fighter.FLOOR_Y - 12.0), 4.5)
+		"spark":
+			vfx.spawn("hit_electric", hit_pt, Color("#fde047"))
+		"cloud", "aqua":
+			vfx.spawn("bubble_pop", hit_pt, Color("#bae6fd"))
+			vfx.spawn("hit_water", hit_pt, acc)
+		"zephyr":
+			vfx.spawn("hit_air", hit_pt, acc)
 
 
 func _step_post_fx(dt: float) -> void:
