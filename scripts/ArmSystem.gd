@@ -1688,6 +1688,11 @@ func draw_arm_layer(
 			elif role == Role.ENTANGLED:
 				t_col = t_col.lerp(Color(0.75, 0.45, 1.0, alpha_mult), 0.38)
 			_draw_textured_tentacle(canvas, pts, norms, tentacle_tex, hh, t_col, i)
+			if role == Role.GRAPPLE and pts.size() >= POINTS_PER_ARM:
+				var gp: Vector2 = pts[POINTS_PER_ARM - 2]
+				var g_col: Color = colors["accent"]
+				canvas.draw_arc(gp, 12.0 * body_scale, 0.0, TAU, 12 if _is_web else 18, Color(g_col.r, g_col.g, g_col.b, 0.78 * alpha_mult), 2.6, not _is_web)
+				canvas.draw_arc(gp, 7.0 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(1.0, 1.0, 1.0, 0.65 * alpha_mult), 1.6, not _is_web)
 		if pass_mode == 0:
 			_draw_body_core(canvas, colors, style, body_scale, alpha_mult)
 		return

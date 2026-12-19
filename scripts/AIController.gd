@@ -22,6 +22,7 @@ var _prev_opp_grounded: bool = true
 var _prev_opp_state: int = Fighter.State.IDLE
 var _seen_proj_ids: Dictionary = {}
 var _proj_sense_cd: float = 0.0
+var _grapple_tech_rolled: bool = false
 
 
 ## Creates an AI controller tuned for the given AIDifficulty and boss flag.
@@ -48,6 +49,7 @@ func reset_for_round() -> void:
 	_prev_opp_state = Fighter.State.IDLE
 	_seen_proj_ids.clear()
 	_proj_sense_cd = 0.0
+	_grapple_tech_rolled = false
 
 
 ## Evaluates spacing, projectile/stage hazards, habit reads, and species doctrine to produce one tick of AI input.
@@ -72,6 +74,18 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 
 	if opp == null or me.state == Fighter.State.KO or opp.state == Fighter.State.KO:
 		return inp
+
+	# Fair difficulty-scaled single-roll live Throw Tech while held in GRAPPLED
+	if me.state == Fighter.State.GRAPPLED:
+		if not _grapple_tech_rolled:
+			_grapple_tech_rolled = true
+			var tech_ch: float = 0.40 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.22 if difficulty == GameState.AIDifficulty.MEDIUM else 0.08)
+			if randf() < tech_ch:
+				inp["grapple_just"] = true
+		_prev_state = me.state
+		return inp
+	else:
+		_grapple_tech_rolled = false
 
 	# Medium/Hard AI or Boss can use Ink Burst once per round to escape long combos!
 	var can_burst_diff: bool = (difficulty >= GameState.AIDifficulty.MEDIUM) or is_boss
