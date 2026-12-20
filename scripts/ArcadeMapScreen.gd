@@ -20,11 +20,22 @@ var _stage_bgs: Array[Texture2D] = []
 var portraits: Dictionary = {} # fighter_id -> Texture2D
 var roster: Array[Dictionary] = []
 
-# Map state (Abyssal Depth Descent & Interactive Blessing Badges)
+# Map state (Cinematic Live VS Descent Hub & Interactive Timeline)
 var _active_card_rect: Rect2 = Rect2()
 var _hovered_active: bool = false
 var _owned_relic_rects: Array[Rect2] = []
 var _hovered_owned_relic: int = -1
+var _node_centers: Array[Vector2] = []
+var _hovered_node: int = -1
+var _dive_t: float = 1.0
+var _dive_from_stage: int = 0
+var _stamp_timer: float = 0.0
+var _vs_layer: Node2D = null
+var _p1_preview: Fighter = null
+var _p2_preview: Fighter = null
+var _p1_base_pos: Vector2 = Vector2(200.0, 520.0)
+var _p2_base_pos: Vector2 = Vector2(1080.0, 520.0)
+var _dive_bubbles: Array[Dictionary] = []
 
 # Dialogue state
 var dialogue_lines: Array[Dictionary] = []
@@ -80,9 +91,49 @@ func _ready() -> void:
 
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_combat_intensity(0.0)
+	_build_vs_fighters()
 	_build_confirm_modal()
 	_switch_mode(initial_mode)
 	_sync_viewport_layout()
+
+
+func _build_vs_fighters() -> void:
+	_vs_layer = Node2D.new()
+	add_child(_vs_layer)
+	_p1_preview = Fighter.new()
+	_p2_preview = Fighter.new()
+	_vs_layer.add_child(_p1_preview)
+	_vs_layer.add_child(_p2_preview)
+
+
+func _refresh_vs_fighters() -> void:
+	if _vs_layer == null or _p1_preview == null or _p2_preview == null:
+		return
+	var show_vs: bool = (mode == Mode.MAP)
+	_vs_layer.visible = show_vs
+	if not show_vs:
+		return
+	var is_he: bool = GameState.is_rtl()
+	var cnode: Dictionary = GameState.arcade_current_node
+	var opp_id: int = int(cnode.get("fighter_id", 1))
+	var is_boss_n: bool = bool(cnode.get("is_boss", false)) or (opp_id == 99)
+	var is_sub_n: bool = bool(cnode.get("is_sub_boss", false))
+	var has_relics: bool = not GameState.arcade_relics.is_empty()
+	var fy: float = 492.0 if has_relics else 522.0
+	_p1_base_pos = Vector2(1080.0 if is_he else 200.0, fy)
+	_p2_base_pos = Vector2(200.0 if is_he else 1080.0, fy)
+	var s1: float = 0.88 if has_relics else 0.94
+	var s2: float = (0.78 if has_relics else 0.84) if is_boss_n else s1
+	_p1_preview.scale = Vector2(s1, s1)
+	_p2_preview.scale = Vector2(s2, s2)
+	_p1_preview.position = _p1_base_pos
+	_p2_preview.position = _p2_base_pos
+	_p1_preview.setup_preview(GameState.p1_fighter_id, -1 if is_he else 1, GameState.p1_palette, false)
+	_p2_preview.setup_preview(0 if is_boss_n else opp_id, 1 if is_he else -1, 0, is_boss_n)
+	_p2_preview.is_sub_boss = is_sub_n
+	if _dive_t < 1.0:
+		_p2_preview.trigger_preview_pose("strike", 0.45)
+	_vs_layer.queue_redraw()
 
 
 ## Returns true once the player has cleared at least Stage 1 or drafted a blessing (triggers quit confirmation).
@@ -199,22 +250,44 @@ func _switch_mode(new_mode: int) -> void:
 	_hovered_active = false
 	_hovered_relic = -1
 	_hovered_owned_relic = -1
+	_hovered_node = -1
 	if mode == Mode.MAP:
 		var depth: int = clampi(GameState.arcade_stage, 0, maxi(GameState.arcade_tree.size() - 1, 0))
 		if not GameState.arcade_tree.is_empty():
 			GameState.arcade_current_node = GameState.arcade_tree[depth]
+		if GameState.arcade_just_advanced and GameState.arcade_stage > 0:
+			GameState.arcade_just_advanced = false
+			_dive_from_stage = maxi(0, GameState.arcade_stage - 1)
+			_dive_t = 0.0
+			_stamp_timer = 3.4
+			_dive_bubbles.clear()
+			for bi in range(18):
+				_dive_bubbles.append({
+					"x": randf_range(30.0, 1250.0),
+					"y": randf_range(300.0, 760.0),
+					"spd": randf_range(220.0, 420.0),
+					"r": randf_range(4.0, 11.0),
+				})
+		else:
+			_dive_t = 1.0
+			_dive_from_stage = depth
+			_stamp_timer = 0.0
+		_refresh_vs_fighters()
 		SfxPlayer.play_bgm("arcade_map")
 	elif mode == Mode.DIALOGUE:
+		_refresh_vs_fighters()
 		dialogue_lines = ArcadeData.get_prefight_dialogue(GameState.p1_fighter_id, GameState.arcade_current_node)
 		dialogue_idx = 0
 		SfxPlayer.play_bgm("arcade_map")
 	elif mode == Mode.RELIC:
+		_refresh_vs_fighters()
 		var cur_node: Dictionary = GameState.arcade_current_node
 		var boost: bool = bool(cur_node.get("rare_reward", false)) or bool(cur_node.get("is_sub_boss", false))
 		relic_choices = ArcadeData.roll_relic_choices(GameState.arcade_relics, boost)
 		relic_focus = mini(1, maxi(relic_choices.size() - 1, 0))
 		SfxPlayer.play_bgm("arcade_map")
 	elif mode == Mode.ENDING:
+		_refresh_vs_fighters()
 		ending_data = ArcadeData.get_ending(GameState.p1_fighter_id)
 		final_rank = ArcadeData.compute_rank(GameState.arcade_score, GameState.arcade_continues_used, GameState.ai_difficulty)
 		SfxPlayer.play_bgm("arcade_ending")
@@ -233,7 +306,7 @@ func _begin_next_stage_flow() -> void:
 
 func _rebuild_buttons() -> void:
 	for c in get_children():
-		if c != _confirm_overlay:
+		if c != _confirm_overlay and c != _vs_layer:
 			c.queue_free()
 
 	_action_bar = HBoxContainer.new()
@@ -368,6 +441,11 @@ func _gui_input(event: InputEvent) -> void:
 				if _owned_relic_rects[bi].has_point(mp):
 					_hovered_owned_relic = bi
 					break
+			_hovered_node = -1
+			for ni in range(_node_centers.size()):
+				if mp.distance_to(_node_centers[ni]) <= 28.0:
+					_hovered_node = ni
+					break
 		elif mode == Mode.RELIC:
 			_hovered_relic = -1
 			for i in range(_relic_rects.size()):
@@ -385,8 +463,15 @@ func _gui_input(event: InputEvent) -> void:
 					SfxPlayer.play("ui_move", 0.04, -8.0)
 					queue_redraw()
 					return
-			if _hovered_owned_relic >= 0:
+			for ni in range(_node_centers.size()):
+				if mp.distance_to(_node_centers[ni]) <= 28.0:
+					_hovered_node = -1 if _hovered_node == ni else ni
+					SfxPlayer.play("ui_move", 0.04, -8.0)
+					queue_redraw()
+					return
+			if _hovered_owned_relic >= 0 or _hovered_node >= 0:
 				_hovered_owned_relic = -1
+				_hovered_node = -1
 				queue_redraw()
 			if _active_card_rect.has_point(mp):
 				_begin_next_stage_flow()
@@ -409,6 +494,24 @@ func _process(dt: float) -> void:
 	anim_t += dt
 	_mode_t += dt
 	_line_t += dt
+	if _dive_t < 1.0:
+		_dive_t = minf(1.0, _dive_t + dt / 0.85)
+	if _stamp_timer > 0.0:
+		_stamp_timer = maxf(0.0, _stamp_timer - dt)
+	if not _dive_bubbles.is_empty():
+		var keep_b: Array[Dictionary] = []
+		for b in _dive_bubbles:
+			var ny: float = float(b["y"]) - float(b["spd"]) * dt
+			if ny > -30.0:
+				b["y"] = ny
+				keep_b.append(b)
+		_dive_bubbles = keep_b
+	if mode == Mode.MAP and _p2_preview != null and _p1_preview != null:
+		var is_he_p: bool = GameState.is_rtl()
+		var ease_d: float = 1.0 - pow(1.0 - _dive_t, 3.0)
+		var slide_dir: float = -1.0 if is_he_p else 1.0
+		_p1_preview.position = _p1_base_pos
+		_p2_preview.position = _p2_base_pos + Vector2(slide_dir * 210.0 * (1.0 - ease_d), 0.0)
 	if _confirm_overlay != null and _confirm_overlay.visible:
 		if Input.is_action_just_pressed("ui_cancel"):
 			SfxPlayer.play("ui_move", 0.04, -7.0)
@@ -581,215 +684,275 @@ func _draw_blessing_badges(row_rect: Rect2, relics: Array[Dictionary], is_he: bo
 		GameState.draw_ui_multiline(self, f_reg, Vector2(tip_r.position.x + 12.0, tip_r.position.y + 48.0), t_ds, align_t, tip_w - 24.0, 13, 2, Color("#f0f9ff"))
 
 
-## Draws the Abyssal Depth Descent map: vertical depth gauge, 8-stage node path, encounter spotlight, and blessing badges.
+## Draws the Cinematic Live VS Descent Hub:
+## - Compact top 8-stage timeline with progressive mystery reveal & live run telemetry
+## - Live animated fighters flanking a context-adaptive Matchup Intel Card
+## - Optional Post-Fight Stamp banner on dive transitions
+## - Compact collected Blessings strip ONLY when at least 1 blessing is owned
 func _draw_map_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 	var aa: bool = not OS.has_feature("web")
-	# Header pill
-	GameState.draw_ocean_card(self, Rect2(220.0, 14.0, 840.0, 44.0), Color(0.02, 0.075, 0.165, 0.88), Color(0.22, 0.74, 0.97, 0.6), 16, 2, 10)
-	GameState.draw_ui_text(self, f_bold, Vector2(232.0, 43.0), GameState.t("map_title"), HORIZONTAL_ALIGNMENT_CENTER, 816.0, 21, Color("#ffd166"))
-
 	var tree: Array[Dictionary] = GameState.arcade_tree
 	var cur_d: int = clampi(GameState.arcade_stage, 0, maxi(tree.size() - 1, 0))
 	var cnode: Dictionary = GameState.arcade_current_node
+	var has_relics: bool = not GameState.arcade_relics.is_empty()
 	_active_card_rect = Rect2()
+	_node_centers.clear()
 
-	# 1. Left Vertical Abyssal Depth Gauge (x=22..106, y=72..614)
-	var gauge_card := Rect2(22.0, 72.0, 84.0, 542.0)
-	GameState.draw_ocean_card(self, gauge_card, Color(0.015, 0.055, 0.135, 0.88), Color(0.22, 0.74, 0.97, 0.48), 16, 2, 8)
-	GameState.draw_ui_text(self, f_bold, Vector2(gauge_card.position.x + 4.0, gauge_card.position.y + 24.0), GameState.t("depth_label"), HORIZONTAL_ALIGNMENT_CENTER, gauge_card.size.x - 8.0, 12, Color("#7dd3fc"))
-	var trk_x: float = gauge_card.position.x + 26.0
-	var trk_top: float = gauge_card.position.y + 46.0
-	var trk_bot: float = gauge_card.end.y - 42.0
-	draw_line(Vector2(trk_x, trk_top), Vector2(trk_x, trk_bot), Color(0.15, 0.28, 0.44, 0.75), 5.0, aa)
-	var cur_y_trk: float = lerpf(trk_top, trk_bot, float(cur_d) / 7.0)
-	draw_line(Vector2(trk_x, trk_top), Vector2(trk_x, cur_y_trk), Color("#38bdf8"), 5.0, aa)
-	for td in range(mini(tree.size(), 8)):
-		var ty: float = lerpf(trk_top, trk_bot, float(td) / 7.0)
-		var tc: Color = Color("#ffd166") if td == cur_d else (Color("#4ade80") if td < cur_d else Color("#64748b"))
-		draw_circle(Vector2(trk_x, ty), 5.5 if td == cur_d else 4.0, tc)
-		if td == cur_d:
-			var dp_r: float = 8.0 + sin(anim_t * 5.0) * 2.0
-			draw_arc(Vector2(trk_x, ty), dp_r, 0.0, TAU, 14, Color("#ffd166"), 1.8, aa)
-		var d_m: String = str(tree[td].get("depth_m", ""))
-		GameState.draw_ui_text(self, f_bold, Vector2(trk_x + 9.0, ty + 4.0), d_m, HORIZONTAL_ALIGNMENT_LEFT, 48.0, 10, tc, TextServer.DIRECTION_LTR)
+	# Upward bubble rush during dive transitions
+	for b in _dive_bubbles:
+		var bx: float = float(b["x"])
+		var by: float = float(b["y"])
+		var br: float = float(b["r"])
+		if GameState.tex_bubble != null:
+			draw_texture_rect(GameState.tex_bubble, Rect2(bx - br, by - br, br * 2.0, br * 2.0), false, Color(0.84, 0.98, 1.0, 0.55))
+		else:
+			draw_arc(Vector2(bx, by), br, 0.0, TAU, 10, Color(0.84, 0.98, 1.0, 0.45), 1.4, aa)
+
+	# 1. Compact Top Abyssal Descent Timeline (x=26..1254, y=14..104)
+	var bar_r := Rect2(26.0, 14.0, 1228.0, 90.0)
+	GameState.draw_ocean_card(self, bar_r, Color(0.014, 0.052, 0.128, 0.90), Color(0.22, 0.74, 0.97, 0.55), 16, 2, 10)
+
+	# Top telemetry row (depth drawn separately with explicit LTR direction so "-2,050m" never flips in Hebrew)
 	var cur_depth_m: String = str(cnode.get("depth_m", "-40m"))
-	GameState.draw_ui_text(self, f_bold, Vector2(gauge_card.position.x + 4.0, gauge_card.end.y - 12.0), cur_depth_m, HORIZONTAL_ALIGNMENT_CENTER, gauge_card.size.x - 8.0, 13, Color("#ffd166"), TextServer.DIRECTION_LTR)
+	var pace_rank: String = ArcadeData.compute_projected_rank(GameState.arcade_score, cur_d, GameState.arcade_continues_used, GameState.ai_difficulty)
+	var stage_lbl: String = "%s %d/8" % [GameState.t("arcade_banner"), cur_d + 1]
+	var tele_lbl: String = "%s: %d   •   %s: %d   •   %s: %s" % [
+		GameState.t("score"), GameState.arcade_score,
+		GameState.t("continues_left"), GameState.arcade_continues,
+		GameState.t("arcade_rank_est"), pace_rank,
+	]
+	if is_he:
+		GameState.draw_ui_text(self, f_bold, Vector2(bar_r.end.x - 280.0, bar_r.position.y + 24.0), stage_lbl, HORIZONTAL_ALIGNMENT_RIGHT, 260.0, 14, Color("#ffd166"))
+		GameState.draw_ui_text(self, f_bold, Vector2(bar_r.end.x - 390.0, bar_r.position.y + 24.0), cur_depth_m, HORIZONTAL_ALIGNMENT_RIGHT, 96.0, 14, Color("#7dd3fc"), TextServer.DIRECTION_LTR)
+		GameState.draw_ui_text(self, f_bold, Vector2(bar_r.position.x + 20.0, bar_r.position.y + 24.0), tele_lbl, HORIZONTAL_ALIGNMENT_LEFT, 560.0, 13, Color("#bae6fd"))
+	else:
+		GameState.draw_ui_text(self, f_bold, Vector2(bar_r.position.x + 20.0, bar_r.position.y + 24.0), stage_lbl, HORIZONTAL_ALIGNMENT_LEFT, 220.0, 14, Color("#ffd166"))
+		GameState.draw_ui_text(self, f_bold, Vector2(bar_r.position.x + 210.0, bar_r.position.y + 24.0), cur_depth_m, HORIZONTAL_ALIGNMENT_LEFT, 110.0, 14, Color("#7dd3fc"), TextServer.DIRECTION_LTR)
+		GameState.draw_ui_text(self, f_bold, Vector2(bar_r.end.x - 620.0, bar_r.position.y + 24.0), tele_lbl, HORIZONTAL_ALIGNMENT_RIGHT, 600.0, 13, Color("#bae6fd"))
 
-	# 2. Central 8-Node Descent Path + Glowing Ocean-Current Streamlines (x=122..846, y=72..468)
-	var map_panel := Rect2(120.0, 72.0, 728.0, 396.0)
-	GameState.draw_ocean_card(self, map_panel, Color(0.015, 0.055, 0.13, 0.62), Color(0.22, 0.74, 0.97, 0.35), 18, 1, 6)
+	# Horizontal 8-node progress rail
+	var rail_y: float = 68.0
+	var rail_l: float = 92.0
+	var rail_r: float = 1188.0
+	var cnt: int = maxi(tree.size(), 1)
+	for d in range(cnt):
+		var frac: float = float(d) / float(maxi(cnt - 1, 1))
+		var nx: float = lerpf(rail_r, rail_l, frac) if is_he else lerpf(rail_l, rail_r, frac)
+		_node_centers.append(Vector2(nx, rail_y))
 
-	for d in range(tree.size() - 1):
-		var p0: Vector2 = _node_center(d, is_he)
-		var p1: Vector2 = _node_center(d + 1, is_he)
-		var is_cleared_seg: bool = (d < cur_d - 1)
-		var is_leading_seg: bool = (d == cur_d - 1)
-		var l_col: Color = Color("#4ade80", 0.85) if is_cleared_seg else (Color("#ffd166", 0.90) if is_leading_seg else Color(0.24, 0.62, 0.88, 0.48))
-		draw_line(p0, p1, l_col, 4.0 if (is_cleared_seg or is_leading_seg) else 2.5, aa)
-		if d == cur_d or is_leading_seg:
-			var flow_t: float = fmod(anim_t * 0.85, 1.0)
-			var orb_p: Vector2 = p0.lerp(p1, flow_t)
-			draw_circle(orb_p, 4.5, Color("#ffd166"))
+	if _node_centers.size() >= 2:
+		var start_p: Vector2 = _node_centers[0]
+		var end_p: Vector2 = _node_centers[_node_centers.size() - 1]
+		draw_line(start_p, end_p, Color(0.16, 0.28, 0.44, 0.80), 4.5, aa)
+		var ease_d: float = 1.0 - pow(1.0 - _dive_t, 3.0)
+		var prog_f: float = lerpf(float(_dive_from_stage), float(cur_d), ease_d) / float(maxi(cnt - 1, 1))
+		var fill_p: Vector2 = start_p.lerp(end_p, clampf(prog_f, 0.0, 1.0))
+		draw_line(start_p, fill_p, Color("#38bdf8"), 4.5, aa)
+		if _dive_t < 1.0:
+			draw_circle(fill_p, 6.5, Color("#ffd166"))
 
-	var p1_id_cur: int = GameState.p1_fighter_id
-	var p1_tex: Texture2D = portraits.get(p1_id_cur, null)
+	var p1_mini: Texture2D = portraits.get(GameState.p1_fighter_id, null)
 	for d in range(tree.size()):
 		var nd: Dictionary = tree[d]
-		var center: Vector2 = _node_center(d, is_he)
-		var is_boss_node: bool = bool(nd.get("is_boss", false)) or (d == tree.size() - 1)
-		var card_w: float = 170.0 if is_boss_node else 160.0
-		var card_h: float = 156.0 if is_boss_node else 146.0
-		var r := Rect2(center.x - card_w * 0.5, center.y - card_h * 0.5, card_w, card_h)
+		var nc: Vector2 = _node_centers[d]
 		var is_done: bool = (d < cur_d)
 		var is_cur: bool = (d == cur_d)
-		if is_cur:
-			if _hovered_active:
-				r.position.y -= 4.0
-			_active_card_rect = r
-
-		var border_c: Color = Color("#334155")
-		var bg_c: Color = Color(0.025, 0.08, 0.17, 0.90)
-		if is_cur:
-			border_c = Color("#ffd166")
-			bg_c = Color(0.06, 0.16, 0.30, 0.97)
-		elif is_done:
-			border_c = Color("#4ade80")
-			bg_c = Color(0.03, 0.14, 0.12, 0.92)
-		elif is_boss_node:
-			border_c = Color("#f43f5e")
-			bg_c = Color(0.11, 0.03, 0.11, 0.94)
-		elif str(nd.get("kind", "")) == "sub_boss":
-			border_c = Color("#c084fc")
-		elif str(nd.get("kind", "")) == "rival":
-			border_c = Color("#fb923c")
-		elif str(nd.get("kind", "")) == "trial":
-			border_c = Color("#38bdf8")
-
-		GameState.draw_ocean_card(self, r, bg_c, border_c, 14, 3 if is_cur else 2, 12 if is_cur else 5)
-		if is_cur:
-			var pulse_a: float = 0.55 + 0.35 * sin(anim_t * 5.0)
-			GameState.draw_ocean_card(self, r.grow(4.5), Color(0, 0, 0, 0), Color(1.0, 0.84, 0.25, pulse_a), 17, 2, 0)
-
-		# Mini top strip: stage # + depth + milestone/trial glyph
-		var top_bar := Rect2(r.position.x + 8.0, r.position.y + 6.0, r.size.x - 16.0, 22.0)
-		GameState.draw_ocean_card(self, top_bar, Color(0.015, 0.045, 0.11, 0.72), Color(border_c.r, border_c.g, border_c.b, 0.42), 7, 1, 0)
-		GameState.draw_ui_text(self, f_bold, Vector2(top_bar.position.x + 6.0, top_bar.position.y + 16.0), "#%d" % (d + 1), HORIZONTAL_ALIGNMENT_LEFT, 36.0, 12, Color("#ffd166") if is_cur else Color("#e0f2fe"), TextServer.DIRECTION_LTR)
-		GameState.draw_ui_text(self, f_bold, Vector2(top_bar.position.x + 6.0, top_bar.position.y + 16.0), str(nd.get("depth_m", "")), HORIZONTAL_ALIGNMENT_RIGHT, top_bar.size.x - 12.0, 11, Color("#7dd3fc"), TextServer.DIRECTION_LTR)
-		if not is_done and ArcadeData.grants_relic_after_stage(d):
-			GameState.draw_vector_icon(self, "star", Vector2(top_bar.get_center().x - 8.0, top_bar.get_center().y), 6.5, Color("#ffd166"), aa)
-
-		# Centered opponent portrait inside node
-		var fid: int = int(nd["fighter_id"])
-		var fdata: Dictionary = _get_fighter_info(fid)
-		var psz: float = 72.0 if is_boss_node else 68.0
-		var pr := Rect2(r.get_center().x - psz * 0.5, r.position.y + 34.0, psz, psz)
-		var ptex: Texture2D = portraits.get(fid, null)
-		if ptex != null:
-			draw_texture_rect(ptex, pr, false, Color.WHITE if (is_cur or is_done) else Color(0.78, 0.84, 0.92, 0.90))
-		GameState.draw_ocean_card(self, pr, Color(0, 0, 0, 0), border_c, 9, 2, 0)
-
-		# Player diver chip pinned on active stage node
-		if is_cur and p1_tex != null:
-			var p1_chip := Rect2(r.position.x - 8.0, r.position.y + 24.0, 32.0, 32.0)
-			draw_texture_rect(p1_tex, p1_chip, false)
-			GameState.draw_ocean_card(self, p1_chip, Color(0, 0, 0, 0), Color("#38bdf8"), 6, 2, 0)
-
-		var nm_txt: String = ("אביסוס" if is_he else "ABYSSOS") if fid == 99 else GameState.get_short_fighter_name(str(fdata.get("codename", "")), is_he)
-		GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 8.0, pr.end.y + 18.0), nm_txt, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 16.0, 14, Color.WHITE)
-
+		var is_next_up: bool = (d == cur_d + 1)
+		var is_boss_n: bool = bool(nd.get("is_boss", false)) or (d == tree.size() - 1)
 		var kind_s: String = str(nd.get("kind", "normal"))
-		var tag_txt: String = GameState.t("stage_%d" % int(nd["stage_id"]))
-		var tag_col: Color = Color("#bae6fd")
-		if is_done:
-			tag_txt = "הובס" if is_he else "CLEARED"
-			tag_col = Color("#4ade80")
-		elif is_cur:
-			tag_txt = "◄ הבא" if is_he else "► NEXT"
-			tag_col = Color("#ffd166")
-		elif kind_s == "trial":
-			tag_txt = "♦ %s" % ("אתגר" if is_he else "TRIAL")
-			tag_col = Color("#38bdf8")
-		elif kind_s == "rival":
-			tag_txt = "יריב מושבע" if is_he else "RIVAL"
-			tag_col = Color("#fb923c")
-		elif kind_s == "sub_boss":
-			tag_txt = GameState.t("sub_boss_tag")
-			tag_col = Color("#c084fc")
-		elif kind_s == "boss":
-			tag_txt = "בוס סופי" if is_he else "FINAL BOSS"
-			tag_col = Color("#f43f5e")
-		GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 8.0, r.end.y - 10.0), tag_txt, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 16.0, 11, tag_col)
+		var rad: float = 25.0 if is_cur else (20.0 if (is_boss_n or is_next_up) else 18.0)
+		if d == _hovered_node:
+			rad += 2.5
 
-	# 3. Right "Next Encounter" Spotlight Card (x=864..1258, y=72..468)
-	var spot_r := Rect2(864.0, 72.0, 394.0, 396.0)
+		var rim_c: Color = Color("#475569")
+		if is_done:
+			rim_c = Color("#4ade80")
+		elif is_cur:
+			rim_c = Color("#f43f5e") if is_boss_n else Color("#ffd166")
+		elif is_boss_n:
+			rim_c = Color("#f43f5e")
+		elif kind_s == "sub_boss":
+			rim_c = Color("#c084fc")
+		elif kind_s == "rival":
+			rim_c = Color("#fb923c")
+		elif kind_s == "trial":
+			rim_c = Color("#38bdf8")
+
+		if is_cur:
+			var pulse_a: float = 0.45 + 0.35 * sin(anim_t * 5.2)
+			draw_arc(nc, rad + 5.0, 0.0, TAU, 24, Color(rim_c.r, rim_c.g, rim_c.b, pulse_a), 2.5, aa)
+
+		var pr := Rect2(nc.x - rad + 2.0, nc.y - rad + 2.0, (rad - 2.0) * 2.0, (rad - 2.0) * 2.0)
+		draw_circle(nc, rad, Color(0.02, 0.06, 0.14, 0.96))
+
+		var revealed: bool = (is_done or is_cur or is_next_up)
+		if revealed:
+			var fid_n: int = int(nd["fighter_id"])
+			var ptex: Texture2D = portraits.get(fid_n, null)
+			if ptex != null:
+				var tint_p: Color = Color.WHITE if is_cur else (Color(0.55, 0.72, 0.62, 0.65) if is_done else Color(0.68, 0.76, 0.88, 0.78))
+				draw_texture_rect(ptex, pr, false, tint_p)
+			if is_done:
+				GameState.draw_vector_icon(self, "check", nc, 10.0, Color("#4ade80"), aa)
+		else:
+			if is_boss_n:
+				GameState.draw_vector_icon(self, "crown", nc, 10.5, Color("#f43f5e"), aa)
+			elif kind_s == "trial":
+				GameState.draw_vector_icon(self, "diamond", nc, 9.0, Color("#38bdf8"), aa)
+			else:
+				GameState.draw_ui_text(self, f_bold, Vector2(nc.x - 14.0, nc.y + 6.0), "?", HORIZONTAL_ALIGNMENT_CENTER, 28.0, 17, rim_c.lightened(0.25), TextServer.DIRECTION_LTR)
+
+		draw_arc(nc, rad, 0.0, TAU, 24, rim_c, 3.0 if is_cur else 2.0, aa)
+
+		# Small milestone glyph pinned at bottom-center of node
+		if not is_done and ArcadeData.grants_relic_after_stage(d):
+			GameState.draw_vector_icon(self, "star", Vector2(nc.x, nc.y + rad + 2.0), 6.0, Color("#ffd166"), aa)
+		elif not is_done and kind_s == "trial" and revealed:
+			GameState.draw_vector_icon(self, "diamond", Vector2(nc.x, nc.y + rad + 2.0), 5.5, Color("#38bdf8"), aa)
+
+		# Tiny P1 diver indicator pinned on top corner of active node
+		if is_cur and p1_mini != null:
+			var pc := Rect2(nc.x - rad - 4.0, nc.y - rad - 2.0, 18.0, 18.0)
+			draw_texture_rect(p1_mini, pc, false)
+			GameState.draw_ocean_card(self, pc, Color(0, 0, 0, 0), Color("#38bdf8"), 4, 1, 0)
+
+	# 2. Optional Post-Fight Stamp Banner (when _stamp_timer > 0)
+	if _stamp_timer > 0.0 and cur_d > 0:
+		var st_fade: float = clampf(_stamp_timer / 0.5, 0.0, 1.0)
+		var st_rect := Rect2(390.0, 108.0, 500.0, 32.0)
+		GameState.draw_ocean_card(self, st_rect, Color(0.03, 0.16, 0.12, 0.94 * st_fade), Color(0.29, 0.87, 0.50, st_fade), 12, 2, 8)
+		var st_txt: String = GameState.t("arcade_stage_cleared_fmt") % [cur_d, GameState.arcade_last_stage_gain, GameState.arcade_last_stage_combo]
+		GameState.draw_ui_text(self, f_bold, Vector2(st_rect.position.x + 10.0, st_rect.position.y + 22.0), st_txt, HORIZONTAL_ALIGNMENT_CENTER, st_rect.size.x - 20.0, 14, Color(0.99, 0.94, 0.58, st_fade))
+
+	# 3. Dynamic Center Matchup Intel Card (x=380..900, w=520)
+	var card_y: float = 158.0 if (_stamp_timer > 0.0 and cur_d > 0) else (142.0 if has_relics else 156.0)
+	var card_h: float = 356.0 if has_relics else 368.0
+	var card_r := Rect2(380.0, card_y, 520.0, card_h)
+	if _hovered_active:
+		card_r.position.y -= 3.0
+	_active_card_rect = card_r
+
 	var cfid: int = int(cnode.get("fighter_id", 1))
 	var cfdata: Dictionary = _get_fighter_info(cfid)
-	var spot_col: Color = Color("#f43f5e") if bool(cnode.get("is_boss", false)) else Color("#ffd166")
-	GameState.draw_ocean_card(self, spot_r, Color(0.02, 0.075, 0.165, 0.92), spot_col, 18, 2, 12)
-
-	GameState.draw_ui_text(self, f_bold, Vector2(spot_r.position.x + 16.0, spot_r.position.y + 30.0), GameState.t("next_encounter"), HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT, spot_r.size.x - 32.0, 14, spot_col)
-	GameState.draw_ui_text(self, f_bold, Vector2(spot_r.position.x + 16.0, spot_r.position.y + 30.0), str(cnode.get("depth_m", "")), HORIZONTAL_ALIGNMENT_LEFT if is_he else HORIZONTAL_ALIGNMENT_RIGHT, spot_r.size.x - 32.0, 14, Color("#7dd3fc"), TextServer.DIRECTION_LTR)
-
-	var c_port := Rect2(spot_r.get_center().x - 68.0, spot_r.position.y + 44.0, 136.0, 136.0)
-	var opp_c: Color = cfdata.get("colors", {}).get("accent", spot_col)
-	draw_circle(c_port.get_center(), 78.0, Color(opp_c.r, opp_c.g, opp_c.b, 0.16))
-	if portraits.get(cfid, null) != null:
-		draw_texture_rect(portraits[cfid], c_port, false)
-	GameState.draw_ocean_card(self, c_port, Color(0, 0, 0, 0), opp_c, 12, 3, 6)
-
-	var title_k: String = "title_he" if is_he else "title_en"
-	var name_k: String = "name_he" if is_he else "name_en"
-	GameState.draw_ui_text(self, f_bold, Vector2(spot_r.position.x + 14.0, c_port.end.y + 26.0), str(cfdata.get(name_k, "")), HORIZONTAL_ALIGNMENT_CENTER, spot_r.size.x - 28.0, 21, Color.WHITE)
-	var st_sub: String = "%s  •  %s" % [str(cnode.get(title_k, "")), GameState.t("stage_%d" % int(cnode.get("stage_id", 0)))]
-	GameState.draw_ui_text(self, f_bold, Vector2(spot_r.position.x + 14.0, c_port.end.y + 50.0), st_sub, HORIZONTAL_ALIGNMENT_CENTER, spot_r.size.x - 28.0, 13, Color("#bae6fd"))
-
-	var call_box := Rect2(spot_r.position.x + 16.0, spot_r.position.y + 244.0, spot_r.size.x - 32.0, 96.0)
+	var p1_data: Dictionary = _get_fighter_info(GameState.p1_fighter_id)
+	var kind_cur: String = str(cnode.get("kind", "normal"))
 	var mod_id: String = str(cnode.get("modifier", ""))
-	var call_col: Color = Color("#38bdf8")
-	var call_hdr: String = GameState.t("blessing_ahead") if ArcadeData.grants_relic_after_stage(cur_d) else GameState.t("arcade_banner")
-	var call_body: String = str(cfdata.get("role_he" if is_he else "role_en", ""))
+	var grants_b: bool = ArcadeData.grants_relic_after_stage(cur_d)
+
+	var accent_c: Color = Color("#ffd166")
+	var badge_txt: String = GameState.t("blessing_ahead") if grants_b else ("%s %d/8" % [GameState.t("arcade_banner"), cur_d + 1])
+	if kind_cur == "boss":
+		accent_c = Color("#f43f5e")
+		badge_txt = GameState.t("arcade_boss_lbl")
+	elif kind_cur == "sub_boss":
+		accent_c = Color("#c084fc")
+		badge_txt = GameState.t("arcade_gatekeeper_lbl")
+	elif kind_cur == "rival":
+		accent_c = Color("#fb923c")
+		badge_txt = GameState.t("arcade_rival_lbl")
+	elif mod_id != "":
+		accent_c = Color("#38bdf8")
+		badge_txt = GameState.t("arcade_trial_lbl")
+	elif grants_b:
+		accent_c = Color("#4ade80")
+
+	GameState.draw_ocean_card(self, card_r, Color(0.016, 0.060, 0.145, 0.90), accent_c, 20, 3 if _hovered_active else 2, 14 if _hovered_active else 9)
+
+	# Badge pill + Depth chip inside card header
+	var bp_r := Rect2(card_r.position.x + 18.0, card_r.position.y + 16.0, 290.0, 30.0)
+	if is_he:
+		bp_r.position.x = card_r.end.x - 18.0 - bp_r.size.x
+	GameState.draw_ocean_card(self, bp_r, Color(accent_c.r, accent_c.g, accent_c.b, 0.20), accent_c, 10, 1, 0)
+	GameState.draw_ui_text(self, f_bold, Vector2(bp_r.position.x + 10.0, bp_r.position.y + 21.0), badge_txt, HORIZONTAL_ALIGNMENT_CENTER, bp_r.size.x - 20.0, 13, accent_c.lightened(0.18))
+	var dp_x: float = (card_r.position.x + 20.0) if is_he else (card_r.end.x - 110.0)
+	GameState.draw_ui_text(self, f_bold, Vector2(dp_x, card_r.position.y + 37.0), cur_depth_m, HORIZONTAL_ALIGNMENT_LEFT if is_he else HORIZONTAL_ALIGNMENT_RIGHT, 90.0, 14, Color("#7dd3fc"), TextServer.DIRECTION_LTR)
+
+	# Matchup headline: <P1>  VS  <Opponent> + Stage Title
+	var p1_short: String = GameState.get_short_fighter_name(str(p1_data.get("codename", "")), is_he)
+	var p2_short: String = ("אביסוס" if is_he else "ABYSSOS") if cfid == 99 else GameState.get_short_fighter_name(str(cfdata.get("codename", "")), is_he)
+	var vs_line: String = "%s   %s   %s" % [p1_short, GameState.t("vs_word"), p2_short]
+	GameState.draw_ui_text(self, f_bold, Vector2(card_r.position.x + 18.0, card_r.position.y + 88.0), vs_line, HORIZONTAL_ALIGNMENT_CENTER, card_r.size.x - 36.0, 28, Color.WHITE)
+	var st_title: String = str(cnode.get("title_he" if is_he else "title_en", ""))
+	GameState.draw_ui_text(self, f_bold, Vector2(card_r.position.x + 18.0, card_r.position.y + 116.0), st_title, HORIZONTAL_ALIGNMENT_CENTER, card_r.size.x - 36.0, 14, Color("#bae6fd"))
+
+	# Context-adaptive Primary Intel Box
+	var intel_box := Rect2(card_r.position.x + 22.0, card_r.position.y + 136.0, card_r.size.x - 44.0, card_h - 234.0)
+	var intel_hdr: String = GameState.t("arcade_tactic_lbl")
+	var intel_body: String = str(ArcadeData.get_matchup_tip(cfid).get("he" if is_he else "en", ""))
+	var intel_col: Color = accent_c
 	if mod_id != "":
 		var minfo: Dictionary = ArcadeData.get_modifier_info(mod_id)
-		call_col = minfo.get("col", Color("#fbbf24"))
-		call_hdr = "♦ " + str(minfo["name_he" if is_he else "name_en"])
-		call_body = str(minfo["desc_he" if is_he else "desc_en"])
-	elif str(cnode.get("kind", "")) == "boss":
-		call_col = Color("#f43f5e")
-		call_hdr = GameState.t("boss_intro")
-		call_body = str(cfdata["desc_he" if is_he else "desc_en"])
-	elif ArcadeData.grants_relic_after_stage(cur_d):
-		call_col = Color("#4ade80")
-	GameState.draw_ocean_card(self, call_box, Color(0.015, 0.045, 0.11, 0.85), call_col, 12, 1, 0)
-	GameState.draw_ui_text(self, f_bold, Vector2(call_box.position.x + 12.0, call_box.position.y + 24.0), call_hdr, HORIZONTAL_ALIGNMENT_CENTER, call_box.size.x - 24.0, 14, call_col)
-	GameState.draw_ui_multiline(self, f_reg, Vector2(call_box.position.x + 12.0, call_box.position.y + 46.0), call_body, HORIZONTAL_ALIGNMENT_CENTER, call_box.size.x - 24.0, 13, 3, Color("#e0f2fe"))
+		intel_col = minfo.get("col", Color("#38bdf8"))
+		intel_hdr = str(minfo["name_he" if is_he else "name_en"])
+		intel_body = str(minfo["desc_he" if is_he else "desc_en"])
+	elif kind_cur in ["rival", "sub_boss", "boss"]:
+		var dlines: Array[Dictionary] = ArcadeData.get_prefight_dialogue(GameState.p1_fighter_id, cnode)
+		var taunt_txt: String = ""
+		for dl in dlines:
+			if str(dl.get("speaker", "")) == "p2":
+				taunt_txt = str(dl.get("text_he" if is_he else "text_en", ""))
+				break
+		if taunt_txt == "" and not dlines.is_empty():
+			taunt_txt = str(dlines[0].get("text_he" if is_he else "text_en", ""))
+		if taunt_txt != "":
+			intel_hdr = p2_short
+			intel_body = "\"%s\"" % taunt_txt
+	GameState.draw_ocean_card(self, intel_box, Color(0.012, 0.042, 0.105, 0.85), Color(intel_col.r, intel_col.g, intel_col.b, 0.65), 14, 1, 0)
+	GameState.draw_ui_text(self, f_bold, Vector2(intel_box.position.x + 16.0, intel_box.position.y + 30.0), intel_hdr, HORIZONTAL_ALIGNMENT_CENTER, intel_box.size.x - 32.0, 15, intel_col)
+	GameState.draw_ui_multiline(self, f_reg, Vector2(intel_box.position.x + 18.0, intel_box.position.y + 62.0), intel_body, HORIZONTAL_ALIGNMENT_CENTER, intel_box.size.x - 36.0, 15, 3, Color("#f0f9ff"))
 
-	# Score & Continues Mini Pills inside Spotlight footer
-	var pill_w: float = (spot_r.size.x - 42.0) * 0.5
-	for si in range(2):
-		var px_s: float = spot_r.position.x + 16.0 + float(si) * (pill_w + 10.0)
-		var pr_s := Rect2(px_s, spot_r.end.y - 44.0, pill_w, 32.0)
-		var pc_s: Color = Color("#ffd166") if si == 0 else Color("#4ade80")
-		var pt_s: String = ("%s: %d" % [GameState.t("score"), GameState.arcade_score]) if si == 0 else ("%s: %d" % [GameState.t("continues_left"), GameState.arcade_continues])
-		GameState.draw_ocean_card(self, pr_s, Color(0.015, 0.045, 0.10, 0.88), Color(pc_s.r, pc_s.g, pc_s.b, 0.55), 9, 1, 0)
-		GameState.draw_ui_text(self, f_bold, Vector2(px_s + 6.0, pr_s.position.y + 22.0), pt_s, HORIZONTAL_ALIGNMENT_CENTER, pill_w - 12.0, 14, pc_s)
+	# Arena Hazard Strip at bottom of center card
+	var cur_st_id: int = int(cnode.get("stage_id", 0))
+	var hz_info: Dictionary = ArcadeData.get_stage_hazard_info(cur_st_id)
+	var hz_col: Color = hz_info.get("col", Color("#38bdf8"))
+	var hz_bar := Rect2(card_r.position.x + 22.0, card_r.end.y - 78.0, card_r.size.x - 44.0, 56.0)
+	GameState.draw_ocean_card(self, hz_bar, Color(0.012, 0.042, 0.105, 0.88), Color(hz_col.r, hz_col.g, hz_col.b, 0.55), 12, 1, 0)
+	var hz_icon_x: float = (hz_bar.end.x - 28.0) if is_he else (hz_bar.position.x + 28.0)
+	GameState.draw_vector_icon(self, str(hz_info.get("icon", "star")), Vector2(hz_icon_x, hz_bar.get_center().y), 11.0, hz_col, aa)
+	var hz_tx_x: float = (hz_bar.position.x + 12.0) if is_he else (hz_bar.position.x + 50.0)
+	var hz_tx_w: float = hz_bar.size.x - 62.0
+	var hz_align := HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT
+	GameState.draw_ui_text(self, f_bold, Vector2(hz_tx_x, hz_bar.position.y + 22.0), GameState.t("arcade_hazard_lbl"), hz_align, hz_tx_w, 11, hz_col)
+	var hz_line: String = "%s  •  %s" % [GameState.t("stage_%d" % cur_st_id), str(hz_info["name_he" if is_he else "name_en"])]
+	GameState.draw_ui_text(self, f_bold, Vector2(hz_tx_x, hz_bar.position.y + 44.0), hz_line, hz_align, hz_tx_w, 14, Color.WHITE)
 
-	# 4. Interactive Collected Blessings Strip (x=120..1258, y=482..614)
-	var rel_bar := Rect2(120.0, 482.0, 1138.0, 132.0)
-	GameState.draw_ocean_card(self, rel_bar, Color(0.02, 0.075, 0.165, 0.90), Color("#38bdf8"), 16, 2, 8)
-	var align := HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT
-	GameState.draw_ui_text(self, f_bold, Vector2(rel_bar.position.x + 18.0, rel_bar.position.y + 26.0), GameState.t("active_blessings"), align, rel_bar.size.x - 36.0, 16, Color("#ffd166"))
+	# 4. Fighter Nameplates beneath live animated fighters (zero overlap with center card!)
+	var np_y: float = 506.0 if has_relics else 536.0
+	var left_info: Dictionary = cfdata if is_he else p1_data
+	var right_info: Dictionary = p1_data if is_he else cfdata
+	var left_col: Color = accent_c if is_he else Color("#38bdf8")
+	var right_col: Color = Color("#38bdf8") if is_he else accent_c
+	var left_nm: String = ("אביסוס" if is_he else "ABYSSOS") if (is_he and cfid == 99) else str(left_info.get("name_he" if is_he else "name_en", ""))
+	var right_nm: String = ("אביסוס" if is_he else "ABYSSOS") if (not is_he and cfid == 99) else str(right_info.get("name_he" if is_he else "name_en", ""))
+	var l_plate := Rect2(46.0, np_y, 308.0, 42.0)
+	var r_plate := Rect2(926.0, np_y, 308.0, 42.0)
+	GameState.draw_ocean_card(self, l_plate, Color(0.014, 0.05, 0.12, 0.86), left_col, 12, 2, 6)
+	GameState.draw_ui_text(self, f_bold, Vector2(l_plate.position.x + 10.0, l_plate.position.y + 28.0), left_nm, HORIZONTAL_ALIGNMENT_CENTER, l_plate.size.x - 20.0, 17, Color.WHITE)
+	GameState.draw_ocean_card(self, r_plate, Color(0.014, 0.05, 0.12, 0.86), right_col, 12, 2, 6)
+	GameState.draw_ui_text(self, f_bold, Vector2(r_plate.position.x + 10.0, r_plate.position.y + 28.0), right_nm, HORIZONTAL_ALIGNMENT_CENTER, r_plate.size.x - 20.0, 17, Color.WHITE)
 
-	var leg_x: float = (rel_bar.position.x + 22.0) if is_he else (rel_bar.end.x - 240.0)
-	GameState.draw_vector_icon(self, "star", Vector2(leg_x + 8.0, rel_bar.position.y + 19.0), 6.0, Color("#ffd166"), aa)
-	var leg_txt: String = "ברכה   |   ♦ אתגר" if is_he else "Blessing   |   ♦ Trial"
-	GameState.draw_ui_text(self, f_bold, Vector2(leg_x + 20.0, rel_bar.position.y + 24.0), leg_txt, HORIZONTAL_ALIGNMENT_LEFT, 200.0, 13, Color("#bae6fd"))
-
+	# 5. Dynamic Collected Blessings Bar (ONLY rendered when at least 1 blessing is owned!)
 	_owned_relic_rects.clear()
-	if GameState.arcade_relics.is_empty():
-		GameState.draw_ui_text(self, f_reg, Vector2(rel_bar.position.x + 20.0, rel_bar.position.y + 82.0), GameState.t("no_blessings_yet"), HORIZONTAL_ALIGNMENT_CENTER, rel_bar.size.x - 40.0, 16, Color("#94a3b8"))
-	else:
-		_draw_blessing_badges(Rect2(rel_bar.position.x + 16.0, rel_bar.position.y + 38.0, rel_bar.size.x - 32.0, 62.0), GameState.arcade_relics, is_he, f_bold, f_reg, _hovered_owned_relic, _owned_relic_rects)
-		GameState.draw_ui_text(self, f_reg, Vector2(rel_bar.position.x + 20.0, rel_bar.end.y - 10.0), GameState.t("tap_blessing_hint"), HORIZONTAL_ALIGNMENT_CENTER, rel_bar.size.x - 40.0, 12, Color("#7dd3fc"))
+	if has_relics:
+		var rel_bar := Rect2(110.0, 562.0, 1060.0, 68.0)
+		GameState.draw_ocean_card(self, rel_bar, Color(0.018, 0.068, 0.155, 0.90), Color("#38bdf8"), 14, 2, 8)
+		_draw_blessing_badges(Rect2(rel_bar.position.x + 14.0, rel_bar.position.y + 7.0, rel_bar.size.x - 28.0, 54.0), GameState.arcade_relics, is_he, f_bold, f_reg, _hovered_owned_relic, _owned_relic_rects)
+
+	# 6. Timeline Node Hover/Tap Tooltip (drawn last so it always sits cleanly on top)
+	if _hovered_node >= 0 and _hovered_node < tree.size() and _hovered_node < _node_centers.size():
+		var hnd: Dictionary = tree[_hovered_node]
+		var hnc: Vector2 = _node_centers[_hovered_node]
+		var h_rev: bool = (_hovered_node <= cur_d + 1)
+		var h_fid: int = int(hnd.get("fighter_id", 0))
+		var h_fd: Dictionary = _get_fighter_info(h_fid)
+		var h_nm: String = (("אביסוס" if is_he else "ABYSSOS") if h_fid == 99 else GameState.get_short_fighter_name(str(h_fd.get("codename", "")), is_he)) if h_rev else GameState.t("arcade_unknown_foe")
+		var h_sub: String = "#%d • %s • %s" % [_hovered_node + 1, str(hnd.get("depth_m", "")), GameState.t("arcade_next_up") if _hovered_node == cur_d + 1 else (str(hnd.get("title_he" if is_he else "title_en", "")) if h_rev else "???")]
+		var tw: float = 290.0
+		var tx: float = clampf(hnc.x - tw * 0.5, 28.0, 1252.0 - tw)
+		var tr := Rect2(tx, 108.0, tw, 54.0)
+		GameState.draw_ocean_card(self, tr, Color(0.012, 0.044, 0.115, 0.96), Color("#7dd3fc"), 11, 2, 10)
+		GameState.draw_ui_text(self, f_bold, Vector2(tr.position.x + 10.0, tr.position.y + 22.0), h_nm, HORIZONTAL_ALIGNMENT_CENTER, tw - 20.0, 14, Color.WHITE)
+		GameState.draw_ui_text(self, f_reg, Vector2(tr.position.x + 10.0, tr.position.y + 42.0), h_sub, HORIZONTAL_ALIGNMENT_CENTER, tw - 20.0, 11, Color("#bae6fd"))
 
 
 func _draw_dialogue_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:

@@ -44,6 +44,9 @@ var arcade_run_parries: int = 0
 var arcade_run_total_dmg: int = 0
 var arcade_pending_relic: bool = false
 var arcade_pending_ending: bool = false
+var arcade_last_stage_gain: int = 0
+var arcade_last_stage_combo: int = 0
+var arcade_just_advanced: bool = false
 
 # Persistent player records & unlocks
 var arcade_wins: int = 0
@@ -135,6 +138,16 @@ const STRINGS: Dictionary = {
 		"ending_build_title": "ברכות שליוו את הניצחון",
 		"tap_blessing_hint": "לחץ או רחף על ברכה לצפייה בבונוס",
 		"blessing_ahead": "ברכה אחרי הקרב!",
+		"arcade_hazard_lbl": "סכנת זירה",
+		"arcade_tactic_lbl": "מודיעין קרב",
+		"arcade_trial_lbl": "אתגר מעמקים",
+		"arcade_rival_lbl": "יריב מושבע",
+		"arcade_gatekeeper_lbl": "שומר השער",
+		"arcade_boss_lbl": "בוס סופי",
+		"arcade_rank_est": "קצב",
+		"arcade_stage_cleared_fmt": "שלב %d הושלם  •  +%d נק'  •  קומבו %d",
+		"arcade_unknown_foe": "חבוי במעמקים",
+		"arcade_next_up": "היריב הבא",
 		"pause_moves_p1": "רשימת מהלכים",
 		"pause_opponent": "סקירת יריב",
 		"training_tip_title": "טיפים מהירים לאימון",
@@ -396,6 +409,16 @@ const STRINGS: Dictionary = {
 		"ending_build_title": "WINNING BUILD BLESSINGS",
 		"tap_blessing_hint": "Hover or tap a blessing icon for details",
 		"blessing_ahead": "Blessing Draft After Stage!",
+		"arcade_hazard_lbl": "ARENA HAZARD",
+		"arcade_tactic_lbl": "MATCHUP INTEL",
+		"arcade_trial_lbl": "ABYSSAL TRIAL",
+		"arcade_rival_lbl": "DESTINED RIVAL",
+		"arcade_gatekeeper_lbl": "GATEKEEPER",
+		"arcade_boss_lbl": "FINAL BOSS",
+		"arcade_rank_est": "PACE",
+		"arcade_stage_cleared_fmt": "STAGE %d CLEARED  •  +%d PTS  •  COMBO %d",
+		"arcade_unknown_foe": "Lurking in the Abyss",
+		"arcade_next_up": "UP NEXT",
 		"pause_moves_p1": "ACTIVE MOVE LIST",
 		"pause_opponent": "OPPONENT INTEL",
 		"training_tip_title": "TRAINING QUICK TIPS",
@@ -979,6 +1002,9 @@ func start_arcade_run(fighter_id: int) -> void:
 	arcade_run_total_dmg = 0
 	arcade_pending_relic = false
 	arcade_pending_ending = false
+	arcade_last_stage_gain = 0
+	arcade_last_stage_combo = 0
+	arcade_just_advanced = false
 	var tune: Dictionary = ArcadeData.get_difficulty_tuning(ai_difficulty, 0, false, false)
 	arcade_continues = int(tune["continues"])
 	arcade_tree = ArcadeData.generate_run_tree(fighter_id)
@@ -1459,6 +1485,21 @@ func draw_vector_icon(canvas: CanvasItem, kind: String, c: Vector2, r: float, co
 			for ly in [-0.46, 0.0, 0.46]:
 				canvas.draw_circle(c + Vector2(-r * 0.62, r * ly), maxf(2.0, r * 0.14), col)
 				canvas.draw_line(c + Vector2(-r * 0.26, r * ly), c + Vector2(r * 0.74, r * ly), col, w * 1.15, aa)
+		"check":
+			var ck_pts := PackedVector2Array([
+				c + Vector2(-r * 0.65, r * 0.04),
+				c + Vector2(-r * 0.16, r * 0.56),
+				c + Vector2(r * 0.72, -r * 0.52),
+			])
+			canvas.draw_polyline(ck_pts, col, maxf(2.2, r * 0.24), aa)
+		"diamond":
+			var dm := PackedVector2Array([
+				c + Vector2(0.0, -r * 0.88),
+				c + Vector2(r * 0.68, 0.0),
+				c + Vector2(0.0, r * 0.88),
+				c + Vector2(-r * 0.68, 0.0),
+			])
+			canvas.draw_colored_polygon(dm, col)
 		"star8":
 			draw_star_poly(canvas, c, r * 1.02, r * 0.45, 8, -PI * 0.5, col)
 		"star", _:

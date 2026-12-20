@@ -897,7 +897,11 @@ func _present_match_over() -> void:
 			var cur_node: Dictionary = GameState.arcade_current_node
 			var mod_bonus: int = 350 if str(cur_node.get("modifier", "")) != "" else 0
 			var hp_bonus: int = int(roundf((p1.hp / maxf(p1.max_hp, 1.0)) * 1000.0))
-			GameState.arcade_score += 1100 + hp_bonus + mod_bonus + p1.stat_max_combo * 35
+			var stage_gain: int = 1100 + hp_bonus + mod_bonus + p1.stat_max_combo * 35
+			GameState.arcade_score += stage_gain
+			GameState.arcade_last_stage_gain = stage_gain
+			GameState.arcade_last_stage_combo = p1.stat_max_combo
+			GameState.arcade_just_advanced = true
 			GameState.arcade_run_max_combo = maxi(GameState.arcade_run_max_combo, p1.stat_max_combo)
 			GameState.arcade_run_parries += p1.stat_parries
 			GameState.arcade_run_total_dmg += p1.stat_total_dmg

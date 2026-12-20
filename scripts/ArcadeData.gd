@@ -574,3 +574,75 @@ static func compute_rank(score: int, continues_used: int, diff: int) -> String:
 	if score >= 5600 or continues_used <= 2:
 		return "B"
 	return "C"
+
+
+## Projects a full 8-stage Arcade rank from partial run progress so the top timeline shows live S/A/B/C pace.
+static func compute_projected_rank(score: int, stages_cleared: int, continues_used: int, diff: int) -> String:
+	if stages_cleared <= 0 and score <= 0:
+		return "--"
+	var projected: int = int(roundf(float(score) * (8.0 / float(maxi(stages_cleared, 1)))))
+	return compute_rank(projected, continues_used, diff)
+
+
+## Returns localized arena hazard label, accent color, and vector icon name for a battle stage.
+static func get_stage_hazard_info(stage_id: int) -> Dictionary:
+	match stage_id:
+		GameState.StageId.CORAL_REEF:
+			return {"name_en": "Thermal Vents", "name_he": "פתחי גייזר תרמיים", "col": Color("#38bdf8"), "icon": "speed"}
+		GameState.StageId.SUNKEN_TEMPLE:
+			return {"name_en": "Breakable Pillars", "name_he": "עמודים שבירים", "col": Color("#2dd4bf"), "icon": "shield"}
+		GameState.StageId.ABYSSAL_TRENCH:
+			return {"name_en": "Riptide Currents", "name_he": "זרמי מעמקים", "col": Color("#60a5fa"), "icon": "ink"}
+		GameState.StageId.KRAKEN_THRONE:
+			return {"name_en": "Volatile Void Crystals", "name_he": "קריסטלי ריק נפיצים", "col": Color("#c084fc"), "icon": "power"}
+	return {"name_en": "Open Reef", "name_he": "שונית פתוחה", "col": Color("#38bdf8"), "icon": "star"}
+
+
+## Returns a concise 1-line tactical matchup tip (trait + counterplay) for each opponent fighter ID.
+static func get_matchup_tip(fighter_id: int) -> Dictionary:
+	match fighter_id:
+		0: # Titan
+			return {
+				"en": "Armor & long grab reach — poke mid-range and jump over Bull Rush.",
+				"he": "שריון ואחיזה ארוכה — עקוץ מטווח בינוני ודלג מעל הסתערות.",
+			}
+		1: # Spark
+			return {
+				"en": "Fast 5-hit chains & Venom — guard low and punish recovery.",
+				"he": "רצפים מהירים וארס — שמור הגנה והענש בסיום הקומבו.",
+			}
+		2: # Mirage
+			return {
+				"en": "Stealth whips & Ink Decoy — wait out the clone before rushing in.",
+				"he": "התחמקות וכפיל דיו — אל תסתער לתוך הכפיל.",
+			}
+		3: # Cloud
+			return {
+				"en": "Aerial hover & bubble traps — anti-air early to ground him.",
+				"he": "ריחוף ובועות לכידה — ירט אותו באוויר לפני שיתרחק.",
+			}
+		4: # Zephyr
+			return {
+				"en": "High air speed & tornadoes — block wind bursts and strike on landing.",
+				"he": "מהירות אוויר וטורנדו — חסום את הסופה והכה בנחיתה.",
+			}
+		5: # Terra
+			return {
+				"en": "Crystal reflect & rock spires — avoid raw shots and break close range.",
+				"he": "מגן קריסטל וזקיפים — הימנע מירי ישר ותקוף מקרוב.",
+			}
+		6: # Blaze
+			return {
+				"en": "Magma Heat burn & fireballs — watch his meter and close the gap fast.",
+				"he": "להבות שורפות וכדורי אש — עקוב אחרי מד החום וצמצם טווח.",
+			}
+		7: # Aqua
+			return {
+				"en": "Low shot-evading slide & heal — punish slides with low sweep or grab.",
+				"he": "גלישה נמוכה וריפוי — הענש גלישות במכה נמוכה או אחיזה.",
+			}
+		_: # Boss Abyssos (99)
+			return {
+				"en": "2-phase Kraken — dodge glowing floor runes and punish Void Orbs.",
+				"he": "בוס דו־שלבי — חמוק מסימני הקרקע והענש כדורי ריק.",
+			}
