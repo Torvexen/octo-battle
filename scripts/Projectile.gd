@@ -587,6 +587,56 @@ func _draw_shockwave(fade: float) -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Draws a hand-painted tentacle sprite bent smoothly along a polyline spine using ArmSystem's UV layout:
+## u = 0.0 (base) -> 1.0 (tip), v = 0.0 (dorsal) -> 1.0 (suckers, inverted when flip_v is true).
+func _draw_uv_tentacle(
+	pts: PackedVector2Array,
+	tex: Texture2D,
+	base_half_w: float,
+	tip_half_w: float,
+	tint_col: Color,
+	flip_v: bool = false
+) -> void:
+	var n: int = pts.size()
+	if n < 2 or tex == null:
+		return
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var cols := PackedColorArray()
+	verts.resize(n * 2)
+	uvs.resize(n * 2)
+	cols.resize(n * 2)
+	cols.fill(tint_col)
+	var v_neg: float = 1.0 if flip_v else 0.0
+	var v_pos: float = 0.0 if flip_v else 1.0
+	var denom: float = float(n - 1)
+	for j in range(n):
+		var tang: Vector2 = (pts[1] - pts[0]) if j == 0 else ((pts[n - 1] - pts[n - 2]) if j == n - 1 else (pts[j + 1] - pts[j - 1]))
+		tang = tang.normalized() if tang.length_squared() > 0.001 else Vector2.DOWN
+		var nm := Vector2(-tang.y, tang.x)
+		var u: float = float(j) / denom
+		var hw: float = lerpf(base_half_w, tip_half_w, pow(u, 0.85))
+		if j == 0:
+			hw *= 0.90
+		verts[j * 2] = pts[j] - nm * hw
+		verts[j * 2 + 1] = pts[j] + nm * hw
+		uvs[j * 2] = Vector2(u, v_neg)
+		uvs[j * 2 + 1] = Vector2(u, v_pos)
+	var indices := PackedInt32Array()
+	indices.resize((n - 1) * 6)
+	var k: int = 0
+	for j in range(n - 1):
+		var i0: int = j * 2
+		indices[k] = i0
+		indices[k + 1] = i0 + 1
+		indices[k + 2] = i0 + 2
+		indices[k + 3] = i0 + 1
+		indices[k + 4] = i0 + 3
+		indices[k + 5] = i0 + 2
+		k += 6
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, verts, cols, uvs, PackedInt32Array(), PackedFloat32Array(), tex.get_rid())
+
+
 func _draw_ink_clone(fade: float) -> void:
 	_ensure_fighter_sprites()
 	var armed: bool = (age >= 0.28)
@@ -594,41 +644,50 @@ func _draw_ink_clone(fade: float) -> void:
 	var ring_col: Color = color_main if armed else Color(0.55, 0.62, 0.92)
 	var bob: float = sin(age * 5.8) * 3.5
 
-	# Ink puddle base + swirling vortex anchor ring
+	# Ink puddle base + swirling vortex anchor ring + soft phantom aura
 	if GameState.tex_ink_puddle != null:
-		var pw: float = radius * 1.65
+		var pw: float = radius * 1.68
 		var ph: float = radius * 0.72
-		draw_texture_rect(GameState.tex_ink_puddle, Rect2(-pw, 16.0, pw * 2.0, ph), false, Color(0.08, 0.14, 0.24, 0.84 * fade))
+		draw_texture_rect(GameState.tex_ink_puddle, Rect2(-pw, 18.0, pw * 2.0, ph), false, Color(0.06, 0.14, 0.24, 0.86 * fade))
 	if GameState.tex_vortex_ring != null:
 		var vw: float = radius * (1.28 + 0.08 * sin(age * 9.0))
-		var vh: float = radius * 0.56
-		draw_texture_rect(GameState.tex_vortex_ring, Rect2(-vw, 12.0, vw * 2.0, vh), false, Color(ring_col.r, ring_col.g, ring_col.b, 0.85 * pulse * fade))
+		var vh: float = radius * 0.54
+		draw_texture_rect(GameState.tex_vortex_ring, Rect2(-vw, 14.0, vw * 2.0, vh), false, Color(ring_col.r, ring_col.g, ring_col.b, 0.84 * pulse * fade))
+	if GameState.tex_glow != null:
+		var gr: float = radius * 1.65
+		draw_texture_rect(GameState.tex_glow, Rect2(-gr, -24.0 + bob - gr, gr * 2.0, gr * 2.0), false, Color(ring_col.r, ring_col.g, ring_col.b, 0.34 * pulse * fade))
 	if GameState.tex_mist_puff != null:
 		var ms: float = radius * 1.38
-		draw_texture_rect(GameState.tex_mist_puff, Rect2(-ms, -26.0 - ms * 0.6 + bob, ms * 2.0, ms * 1.6), false, Color(color_dark.r * 0.85, color_main.g * 0.72, color_main.b, 0.42 * fade))
+		draw_texture_rect(GameState.tex_mist_puff, Rect2(-ms, -26.0 - ms * 0.58 + bob, ms * 2.0, ms * 1.55), false, Color(color_dark.r * 0.85, color_main.g * 0.75, color_main.b, 0.42 * fade))
 
-	# Painted phantom Mirage sprites (real silhouette instead of stick figure)
-	var phantom_tint := Color(color_dark.lerp(ring_col, 0.52).r, color_dark.lerp(ring_col, 0.52).g, color_dark.lerp(ring_col, 0.52).b, 0.82 * fade)
+	# 5 curved swaying UV-skinned phantom Mirage tentacles flowing beneath the mantle
+	var phantom_tint := Color(color_dark.lerp(ring_col, 0.58).r, color_dark.lerp(ring_col, 0.58).g, color_dark.lerp(ring_col, 0.58).b, 0.86 * fade)
+	var tent_tint := phantom_tint.darkened(0.08)
+	tent_tint.a = 0.84 * fade
 	if _mirage_tent_tex != null:
-		var sway: float = sin(age * 6.5) * 0.06
-		draw_set_transform(Vector2(0.0, 4.0 + bob * 0.45), sway, Vector2(1.0 + sin(age * 7.5) * 0.04, 1.0))
-		draw_texture_rect(_mirage_tent_tex, Rect2(-44.0, -14.0, 88.0, 56.0), false, phantom_tint)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var base_y: float = -2.0 + bob * 0.6
+		var spread_x: Array[float] = [-26.0, -13.0, 0.0, 13.0, 26.0]
+		for ti in range(5):
+			var sx: float = spread_x[ti]
+			var sway: float = sin(age * 6.2 + float(ti) * 1.35) * 9.0
+			var root_p := Vector2(sx * 0.42, base_y)
+			var c1 := Vector2(sx * 0.78 + sway * 0.35, base_y + 15.0)
+			var c2 := Vector2(sx * 1.08 - sway * 0.45, base_y + 30.0)
+			var tip_p := Vector2(sx * 1.18 + sway, base_y + 42.0 + float(ti % 2) * 3.0)
+			var spine: PackedVector2Array = GameState.sample_cubic_bezier(root_p, c1, c2, tip_p, 8)
+			_draw_uv_tentacle(spine, _mirage_tent_tex, 10.5, 4.2, tent_tint, ti < 2)
+
+	# Painted phantom Mirage mantle cleanly above the tentacles (real painted eye visible, no forehead stars)
 	if _mirage_mantle_tex != null:
-		var m_rect := Rect2(-38.0, -54.0 + bob, 76.0, 68.0)
+		var m_rect := Rect2(-40.0, -56.0 + bob, 80.0, 72.0)
+		draw_texture_rect(_mirage_mantle_tex, m_rect.grow(3.5), false, Color(ring_col.r, ring_col.g, ring_col.b, 0.24 * pulse * fade))
 		draw_texture_rect(_mirage_mantle_tex, m_rect, false, phantom_tint)
-		draw_texture_rect(_mirage_mantle_tex, m_rect.grow(3.0), false, Color(ring_col.r, ring_col.g, ring_col.b, 0.24 * pulse * fade))
 	elif GameState.tex_ink_blot != null:
 		draw_texture_rect(GameState.tex_ink_blot, Rect2(-36.0, -48.0 + bob, 72.0, 72.0), false, phantom_tint)
 
-	# Glowing cyan phantom eye flares
-	if GameState.tex_spark_star != null:
-		var es: float = 12.0 + 3.0 * pulse
-		draw_texture_rect(GameState.tex_spark_star, Rect2(-10.0 - es, -20.0 + bob - es, es * 2.0, es * 2.0), false, Color(0.55, 1.0, 0.96, fade))
-		draw_texture_rect(GameState.tex_spark_star, Rect2(8.0 - es, -20.0 + bob - es, es * 2.0, es * 2.0), false, Color(0.55, 1.0, 0.96, fade))
 	if armed and GameState.tex_shock_ring != null:
-		var sr: float = radius * (0.95 + 0.25 * fmod(age * 1.9, 1.0))
-		var sa: float = (1.0 - fmod(age * 1.9, 1.0)) * 0.65 * fade
+		var sr: float = radius * (0.95 + 0.24 * fmod(age * 1.85, 1.0))
+		var sa: float = (1.0 - fmod(age * 1.85, 1.0)) * 0.56 * fade
 		draw_texture_rect(GameState.tex_shock_ring, Rect2(-sr, -10.0 - sr, sr * 2.0, sr * 2.0), false, Color(ring_col.r, ring_col.g, ring_col.b, sa))
 
 
@@ -667,31 +726,29 @@ func _draw_volt_mine(fade: float) -> void:
 
 func _draw_ink_blade(fade: float) -> void:
 	var spin: float = age * 19.0
-	if GameState.tex_slash_arc != null:
-		var sr: float = radius * 1.55
-		draw_set_transform(Vector2.ZERO, spin, Vector2.ONE)
-		draw_texture_rect(GameState.tex_slash_arc, Rect2(-sr, -sr, sr * 2.0, sr * 2.0), false, Color(color_main.r, color_main.g, color_main.b, 0.85 * fade))
-		draw_set_transform(Vector2.ZERO, spin + PI, Vector2.ONE)
-		draw_texture_rect(GameState.tex_slash_arc, Rect2(-sr * 0.85, -sr * 0.85, sr * 1.7, sr * 1.7), false, Color(1.0, 1.0, 1.0, 0.55 * fade))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if GameState.tex_glow != null:
+		var gr: float = radius * 1.85
+		draw_texture_rect(GameState.tex_glow, Rect2(-gr, -gr, gr * 2.0, gr * 2.0), false, Color(color_main.r, color_main.g, color_main.b, 0.44 * fade))
 	if GameState.tex_ink_blot != null:
-		var br: float = radius * 1.28
-		draw_set_transform(Vector2.ZERO, -spin * 0.7, Vector2.ONE)
-		draw_texture_rect(GameState.tex_ink_blot, Rect2(-br, -br, br * 2.0, br * 2.0), false, Color(color_dark.r, color_dark.g, color_dark.b, 0.90 * fade))
+		var br: float = radius * 1.32
+		draw_set_transform(Vector2.ZERO, -spin * 0.72, Vector2.ONE)
+		draw_texture_rect(GameState.tex_ink_blot, Rect2(-br, -br, br * 2.0, br * 2.0), false, Color(color_dark.r, color_dark.g, color_dark.b, 0.92 * fade))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	for pass_i in range(2):
-		var sc: float = 1.0 if pass_i == 0 else 0.62
-		var col: Color = Color(color_dark.r, color_dark.g, color_dark.b, 0.94 * fade) if pass_i == 0 else Color(color_main.r, color_main.g, color_main.b, 0.90 * fade)
-		var b_pts := PackedVector2Array()
-		b_pts.resize(8)
-		for i in range(8):
-			var a: float = spin + float(i) * (TAU / 8.0) + (0.28 if i % 2 == 1 else 0.0)
-			var rr: float = radius * sc * (1.28 if i % 2 == 0 else 0.36)
-			b_pts[i] = Vector2(cos(a) * rr, sin(a) * rr)
-		draw_colored_polygon(b_pts, col)
+	if GameState.tex_slash_arc != null:
+		var sr: float = radius * 1.56
+		for bi in range(2):
+			var ba: float = spin + float(bi) * PI
+			draw_set_transform(Vector2.ZERO, ba, Vector2(1.12, 0.72))
+			var col_b: Color = Color(color_main.r, color_main.g, color_main.b, 0.94 * fade) if bi == 0 else Color(color_dark.lerp(color_main, 0.55).r, color_dark.lerp(color_main, 0.55).g, color_dark.lerp(color_main, 0.55).b, 0.90 * fade)
+			draw_texture_rect(GameState.tex_slash_arc, Rect2(-sr, -sr, sr * 2.0, sr * 2.0), false, col_b)
+		draw_set_transform(Vector2.ZERO, -spin * 1.15, Vector2(0.95, 0.62))
+		draw_texture_rect(GameState.tex_slash_arc, Rect2(-sr * 0.82, -sr * 0.82, sr * 1.64, sr * 1.64), false, Color(1.0, 1.0, 1.0, 0.70 * fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if GameState.tex_spark_star != null:
-		var gs: float = radius * 0.65
+		var gs: float = radius * 0.72
+		draw_set_transform(Vector2.ZERO, spin * 0.5, Vector2.ONE)
 		draw_texture_rect(GameState.tex_spark_star, Rect2(-gs, -gs, gs * 2.0, gs * 2.0), false, Color(1.0, 1.0, 1.0, fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_geyser(fade: float) -> void:
@@ -764,6 +821,13 @@ func _draw_tornado(fade: float) -> void:
 
 
 func _draw_boulder(fade: float) -> void:
+	if GameState.tex_glow != null:
+		var gr: float = radius * 1.75
+		draw_texture_rect(GameState.tex_glow, Rect2(-gr, -gr, gr * 2.0, gr * 2.0), false, Color(color_main.r, color_main.g, color_main.b, 0.36 * fade))
+	if GameState.tex_mist_puff != null:
+		var ms: float = radius * 1.48
+		draw_texture_rect(GameState.tex_mist_puff, Rect2(-ms, -ms * 0.92, ms * 2.0, ms * 1.84), false, Color(0.56, 0.46, 0.38, 0.44 * fade))
+
 	var rot: float = age * 9.5 * signf(velocity.x if absf(velocity.x) > 1.0 else 1.0)
 	draw_set_transform(Vector2.ZERO, rot, Vector2.ONE)
 
@@ -778,6 +842,8 @@ func _draw_boulder(fade: float) -> void:
 		var c_base := Vector2(cos(ca), sin(ca)) * (radius * 0.72)
 		var c_tip := Vector2(cos(ca), sin(ca)) * (radius * 1.28)
 		GameState.draw_beveled_crystal(self, c_base, c_tip, radius * 0.22, c_lit, c_dark, out_c, 2.2, _aa)
+		if GameState.tex_spark_star != null:
+			draw_texture_rect(GameState.tex_spark_star, Rect2(c_tip.x - 10.0, c_tip.y - 10.0, 20.0, 20.0), false, Color(c_lit.r, c_lit.g, c_lit.b, 0.75 * fade))
 
 	# Multi-faceted sculpted granite rock body
 	var rock_pts := PackedVector2Array()
@@ -825,10 +891,14 @@ func _draw_earth_spire(fade: float) -> void:
 	var c_dark: Color = color_main.darkened(0.24)
 	c_dark.a = fade
 
+	if GameState.tex_glow != null:
+		draw_texture_rect(GameState.tex_glow, Rect2(-radius * 1.6, 20.0 - sh * 0.9, radius * 3.2, sh * 1.1), false, Color(color_main.r, color_main.g, color_main.b, 0.30 * fade))
 	if GameState.tex_floor_crack != null:
 		draw_texture_rect(GameState.tex_floor_crack, Rect2(-radius * 1.5, 32.0, radius * 3.0, 38.0), false, Color(1.0, 0.85, 0.55, 0.85 * fade))
+	if GameState.tex_vortex_ring != null:
+		draw_texture_rect(GameState.tex_vortex_ring, Rect2(-radius * 1.4, 24.0, radius * 2.8, 42.0), false, Color(color_main.r, color_main.g, color_main.b, 0.55 * fade))
 	if GameState.tex_mist_puff != null:
-		draw_texture_rect(GameState.tex_mist_puff, Rect2(-radius * 1.35, 12.0, radius * 2.7, 52.0), false, Color(0.55, 0.45, 0.36, 0.52 * fade))
+		draw_texture_rect(GameState.tex_mist_puff, Rect2(-radius * 1.35, 12.0, radius * 2.7, 52.0), false, Color(0.58, 0.48, 0.38, 0.56 * fade))
 
 	# Flanking angled emerald crystal spikes
 	GameState.draw_beveled_crystal(self, Vector2(-radius * 0.42, 48.0), Vector2(-radius * 0.92, 48.0 - sh * 0.56), radius * 0.24, c_lit, c_dark, out_c, 2.2, _aa)
@@ -857,83 +927,80 @@ func _draw_earth_spire(fade: float) -> void:
 	draw_polyline(full_out, out_c, 3.6, _aa)
 	draw_line(Vector2(0.0, 48.0 - sh), Vector2(0.0, 48.0), Color(color_main.r, color_main.g, color_main.b, 0.95 * fade), 3.8, _aa)
 	if GameState.tex_spark_star != null:
-		draw_texture_rect(GameState.tex_spark_star, Rect2(-18.0, 48.0 - sh - 18.0, 36.0, 36.0), false, Color(c_lit.r, c_lit.g, c_lit.b, 0.90 * fade))
+		draw_texture_rect(GameState.tex_spark_star, Rect2(-22.0, 48.0 - sh - 22.0, 44.0, 44.0), false, Color(c_lit.r, c_lit.g, c_lit.b, 0.92 * fade))
 
 
 func _draw_fireball(fade: float) -> void:
 	var dir_x: float = signf(velocity.x) if absf(velocity.x) > 1.0 else 1.0
-	var sw1: float = sin(age * 24.0) * radius * 0.28
-	var sw2: float = cos(age * 29.0) * radius * 0.24
-
-	# 3 sculpted Bezier flame tongues licking backward
-	var specs: Array = [
-		{"oy": -radius * 0.48, "len": radius * 2.5, "w": radius * 0.38, "sw": sw1},
-		{"oy": radius * 0.48, "len": radius * 2.4, "w": radius * 0.38, "sw": -sw2},
-		{"oy": 0.0, "len": radius * 3.1, "w": radius * 0.78, "sw": sw2 * 0.7},
-	]
-	for sp in specs:
-		var base_p := Vector2(dir_x * radius * 0.18, float(sp["oy"]))
-		var tip_p := Vector2(-dir_x * float(sp["len"]), float(sp["oy"]) * 0.65 + float(sp["sw"]))
-		GameState.draw_flame_plume(
-			self, base_p, tip_p, float(sp["w"]), float(sp["sw"]),
-			Color(0.88, 0.16, 0.04, 0.86 * fade),
-			Color(1.0, 0.56, 0.10, 0.92 * fade),
-			Color(1.0, 0.96, 0.62, 0.94 * fade),
-			false
-		)
-
-	# Rotating spiked solar corona + blazing white-gold core
-	var spin_pts := PackedVector2Array()
-	spin_pts.resize(10)
-	for i in range(10):
-		var a: float = age * 12.0 + float(i) * (TAU / 10.0)
-		var rr: float = radius * (1.08 if i % 2 == 0 else 0.72)
-		spin_pts[i] = Vector2(cos(a) * rr, sin(a) * rr)
-	draw_colored_polygon(spin_pts, Color(1.0, 0.46, 0.06, 0.92 * fade))
-	draw_circle(Vector2(dir_x * 4.0, 0.0), radius * 0.68, Color(1.0, 0.82, 0.22, fade))
-	draw_circle(Vector2(dir_x * 6.0, 0.0), radius * 0.40, Color(1.0, 0.98, 0.82, fade))
+	var pulse: float = 0.90 + 0.10 * sin(age * 28.0)
+	if GameState.tex_glow != null:
+		var gr: float = radius * 2.15 * pulse
+		draw_texture_rect(GameState.tex_glow, Rect2(-gr, -gr, gr * 2.0, gr * 2.0), false, Color(1.0, 0.42, 0.08, 0.68 * fade))
+	# Layered horizontal painterly flame tongues trailing opposite to travel direction
+	if GameState.tex_water_plume != null:
+		var rot_tail: float = -PI * 0.5 if dir_x > 0.0 else PI * 0.5
+		var sw1: float = sin(age * 24.0) * 0.09
+		var sw2: float = cos(age * 29.0) * 0.08
+		draw_set_transform(Vector2(dir_x * radius * 0.25, 0.0), rot_tail + sw1, Vector2(1.0, 1.05 * pulse))
+		draw_texture_rect(GameState.tex_water_plume, Rect2(-radius * 1.15, -radius * 3.1, radius * 2.3, radius * 3.1), false, Color(0.92, 0.18, 0.04, 0.88 * fade))
+		draw_set_transform(Vector2(dir_x * radius * 0.30, -radius * 0.12), rot_tail - sw2, Vector2(0.82, 0.95 * pulse))
+		draw_texture_rect(GameState.tex_water_plume, Rect2(-radius * 0.95, -radius * 2.65, radius * 1.9, radius * 2.65), false, Color(1.0, 0.56, 0.10, 0.94 * fade))
+		draw_set_transform(Vector2(dir_x * radius * 0.32, 0.0), rot_tail + sw2 * 0.5, Vector2(0.58, 0.85))
+		draw_texture_rect(GameState.tex_water_plume, Rect2(-radius * 0.78, -radius * 2.1, radius * 1.56, radius * 2.1), false, Color(1.0, 0.94, 0.52, 0.92 * fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if GameState.tex_mist_puff != null:
+		for m_i in range(2):
+			var ox: float = -dir_x * radius * (1.05 + float(m_i) * 0.85)
+			var oy: float = sin(age * 18.0 + float(m_i) * 2.1) * radius * 0.22
+			var ms: float = radius * (1.05 + float(m_i) * 0.18)
+			draw_texture_rect(GameState.tex_mist_puff, Rect2(ox - ms, oy - ms, ms * 2.0, ms * 2.0), false, Color(1.0, 0.38, 0.08, (0.48 - float(m_i) * 0.12) * fade))
+	if GameState.tex_shock_ring != null:
+		var sr: float = radius * 1.18 * pulse
+		draw_set_transform(Vector2(dir_x * radius * 0.08, 0.0), age * 9.0 * dir_x, Vector2.ONE)
+		draw_texture_rect(GameState.tex_shock_ring, Rect2(-sr, -sr, sr * 2.0, sr * 2.0), false, Color(1.0, 0.68, 0.16, 0.82 * fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if GameState.tex_spark_star != null:
+		var cs: float = radius * 1.12 * pulse
+		draw_set_transform(Vector2(dir_x * radius * 0.16, 0.0), age * 12.0, Vector2.ONE)
+		draw_texture_rect(GameState.tex_spark_star, Rect2(-cs, -cs, cs * 2.0, cs * 2.0), false, Color(1.0, 0.96, 0.72, fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_tidal_wave(fade: float) -> void:
 	var dir_x: float = signf(velocity.x) if absf(velocity.x) > 1.0 else 1.0
-	var bob: float = sin(age * 16.0) * 5.0
-	# Rear translucent sapphire swell
-	var back_pts: PackedVector2Array = GameState.sample_cubic_bezier(
-		Vector2(-dir_x * radius * 1.45, 44.0),
-		Vector2(-dir_x * radius * 0.95, -radius * 0.45),
-		Vector2(-dir_x * radius * 0.25, -radius * 1.20 + bob),
-		Vector2(dir_x * radius * 0.45, -radius * 1.02 + bob),
-		8
-	)
-	var front_pts: PackedVector2Array = GameState.sample_cubic_bezier(
-		Vector2(dir_x * radius * 0.45, -radius * 1.02 + bob),
-		Vector2(dir_x * radius * 1.12, -radius * 0.78 + bob),
-		Vector2(dir_x * radius * 0.48, -radius * 0.12),
-		Vector2(dir_x * radius * 0.62, 44.0),
-		8
-	)
-	var wave_poly := PackedVector2Array()
-	wave_poly.append_array(back_pts)
-	wave_poly.append_array(front_pts)
-	draw_colored_polygon(wave_poly, Color(color_main.lerp(Color("#0369a1"), 0.35).r, color_main.lerp(Color("#0369a1"), 0.35).g, color_main.lerp(Color("#0369a1"), 0.35).b, 0.86 * fade))
-
-	# Bright translucent aqua inner curl
-	var inner_poly := PackedVector2Array()
-	for p in back_pts:
-		inner_poly.append(p * 0.80 + Vector2(0.0, 8.0))
-	for p in front_pts:
-		inner_poly.append(p * 0.80 + Vector2(0.0, 8.0))
-	draw_colored_polygon(inner_poly, Color(color_main.r, color_main.g, color_main.b, 0.78 * fade))
-
-	# Crisp Hokusai white foam claws & crest outline
-	var crest_line := PackedVector2Array()
-	crest_line.append_array(back_pts.slice(3, 8))
-	crest_line.append_array(front_pts.slice(0, 3))
-	draw_polyline(crest_line, Color(0.95, 0.99, 1.0, fade), 5.0, _aa)
-	for cl in range(4):
-		var c_pos := Vector2(dir_x * radius * (0.25 + float(cl) * 0.24), -radius * (1.05 - float(cl) * 0.15) + bob)
-		draw_circle(c_pos, 7.5 - float(cl) * 0.9, Color(1.0, 1.0, 1.0, 0.92 * fade))
-	draw_circle(Vector2(-dir_x * radius * 0.9, 40.0), 10.0, Color(0.92, 0.99, 1.0, 0.78 * fade))
+	var bob: float = sin(age * 14.0) * 4.0
+	var deep_c := color_main.lerp(Color("#0369a1"), 0.55)
+	if GameState.tex_glow != null:
+		var gr: float = radius * 1.95
+		draw_texture_rect(GameState.tex_glow, Rect2(-gr * 1.15, -gr * 0.85, gr * 2.3, gr * 1.7), false, Color(color_main.r, color_main.g, color_main.b, 0.42 * fade))
+	# Multi-layered painterly surging ocean plumes curving forward in dir_x
+	if GameState.tex_water_plume != null:
+		draw_set_transform(Vector2(-dir_x * radius * 0.28, 44.0 + bob * 0.35), dir_x * 0.42, Vector2(dir_x, 1.0))
+		draw_texture_rect(GameState.tex_water_plume, Rect2(-radius * 1.25, -radius * 2.25, radius * 2.5, radius * 2.25), false, Color(deep_c.r, deep_c.g, deep_c.b, 0.90 * fade))
+		draw_set_transform(Vector2(dir_x * radius * 0.08, 44.0 + bob * 0.5), dir_x * 0.54, Vector2(dir_x, 1.0))
+		draw_texture_rect(GameState.tex_water_plume, Rect2(-radius * 1.05, -radius * 2.05, radius * 2.1, radius * 2.05), false, Color(color_main.r, color_main.g, color_main.b, 0.92 * fade))
+		draw_set_transform(Vector2(dir_x * radius * 0.28, 44.0 + bob * 0.65), dir_x * 0.66, Vector2(dir_x, 1.0))
+		draw_texture_rect(GameState.tex_water_plume, Rect2(-radius * 0.78, -radius * 1.75, radius * 1.56, radius * 1.75), false, Color(0.84, 0.98, 1.0, 0.84 * fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Dual curling Hokusai foam crest ribbons along the leading lip
+	if GameState.tex_slash_arc != null:
+		draw_set_transform(Vector2(dir_x * radius * 0.18, -radius * 0.42 + bob), dir_x * 0.48, Vector2(dir_x * 1.15, 0.88))
+		draw_texture_rect(GameState.tex_slash_arc, Rect2(-radius * 1.22, -radius * 1.12, radius * 2.44, radius * 2.24), false, Color(0.88, 0.99, 1.0, 0.92 * fade))
+		draw_set_transform(Vector2(dir_x * radius * 0.36, -radius * 0.52 + bob), dir_x * 0.72, Vector2(dir_x * 0.95, 0.76))
+		draw_texture_rect(GameState.tex_slash_arc, Rect2(-radius * 1.0, -radius * 0.95, radius * 2.0, radius * 1.9), false, Color(1.0, 1.0, 1.0, 0.90 * fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Billowing sea spray mist at crest lip & churned base foam
+	if GameState.tex_mist_puff != null:
+		draw_texture_rect(GameState.tex_mist_puff, Rect2(dir_x * radius * 0.42 - radius * 0.95, -radius * 1.15 + bob, radius * 1.9, radius * 1.25), false, Color(0.92, 0.99, 1.0, 0.82 * fade))
+		draw_texture_rect(GameState.tex_mist_puff, Rect2(-radius * 1.35, 14.0, radius * 2.7, radius * 0.95), false, Color(0.88, 0.98, 1.0, 0.78 * fade))
+	# Rising crisp sea-foam bubbles
+	if GameState.tex_bubble != null:
+		for bi in range(4):
+			var bp: float = fmod(age * 2.6 + float(bi) * 0.25, 1.0)
+			var bx: float = dir_x * radius * (0.65 - bp * 1.25)
+			var by: float = -radius * (0.75 - bp * 0.55) + sin(age * 12.0 + float(bi)) * 8.0 + bp * 32.0
+			var bs: float = (9.5 - bp * 3.5)
+			draw_texture_rect(GameState.tex_bubble, Rect2(bx - bs, by - bs, bs * 2.0, bs * 2.0), false, Color(0.95, 1.0, 1.0, 0.90 * (1.0 - bp * 0.45) * fade))
 
 
 func _draw_super_wave(fade: float) -> void:
@@ -1005,41 +1072,29 @@ func _draw_abyss_tentacle(_fade: float) -> void:
 	var ctrl_a := base_p + Vector2(-24.0, -h * 0.36)
 	var ctrl_b := base_p + Vector2(20.0, -h * 0.72)
 	var spine: PackedVector2Array = GameState.sample_cubic_bezier(base_p, ctrl_a, ctrl_b, tip_p, 12)
-	var n: int = spine.size()
-	var pts := PackedVector2Array()
-	var rim_pts := PackedVector2Array()
-	pts.resize(n * 2)
-	rim_pts.resize(n * 2)
-	for j in range(n):
-		var frac: float = float(j) / float(n - 1)
-		var tang: Vector2 = (spine[1] - spine[0]) if j == 0 else ((spine[n - 1] - spine[n - 2]) if j == n - 1 else (spine[j + 1] - spine[j - 1]))
-		tang = tang.normalized() if tang.length_squared() > 0.001 else Vector2.UP
-		var nm := Vector2(-tang.y, tang.x)
-		var r_w: float = lerpf(radius * 0.76, 5.5, pow(frac, 0.85))
-		pts[j] = spine[j] + nm * r_w
-		pts[n * 2 - 1 - j] = spine[j] - nm * r_w
-		rim_pts[j] = spine[j] + nm * (r_w + 3.2)
-		rim_pts[n * 2 - 1 - j] = spine[j] - nm * (r_w + 3.2)
-	draw_colored_polygon(rim_pts, Color(0.08, 0.01, 0.16, 0.92 * rise))
-	draw_colored_polygon(pts, Color(0.32, 0.09, 0.56, 0.98 * rise))
-	# Soft painterly ridge highlight & bioluminescent golden sucker cups
-	var ridge_col := Color(0.68, 0.28, 0.96, 0.58 * rise)
-	for j in range(n - 1):
-		var frac_r: float = float(j) / float(n - 1)
-		draw_line(spine[j], spine[j + 1], ridge_col, lerpf(radius * 0.42, 3.0, frac_r), _aa)
-	if GameState.tex_sucker != null:
-		for s_i in range(2, n - 1, 2):
-			var tang_s: Vector2 = (spine[s_i + 1] - spine[s_i - 1]).normalized()
-			var nm_s := Vector2(-tang_s.y, tang_s.x)
-			var frac_s: float = float(s_i) / float(n - 1)
-			var s_pos: Vector2 = spine[s_i] + nm_s * lerpf(radius * 0.34, 4.0, frac_s)
-			var sr: float = lerpf(11.0, 5.5, frac_s) * rise
-			draw_texture_rect(GameState.tex_sucker, Rect2(s_pos.x - sr, s_pos.y - sr, sr * 2.0, sr * 2.0), false, Color(1.0, 0.86, 0.32, 0.95 * rise))
-			if GameState.tex_glow != null:
-				draw_texture_rect(GameState.tex_glow, Rect2(s_pos.x - sr * 1.4, s_pos.y - sr * 1.4, sr * 2.8, sr * 2.8), false, Color(1.0, 0.78, 0.18, 0.38 * rise))
+	if _kraken_tent_tex != null:
+		_draw_uv_tentacle(spine, _kraken_tent_tex, radius * 0.86, 12.0, Color(1.0, 0.95, 1.0, rise), false)
+	else:
+		var n: int = spine.size()
+		var pts := PackedVector2Array()
+		var rim_pts := PackedVector2Array()
+		pts.resize(n * 2)
+		rim_pts.resize(n * 2)
+		for j in range(n):
+			var frac: float = float(j) / float(n - 1)
+			var tang: Vector2 = (spine[1] - spine[0]) if j == 0 else ((spine[n - 1] - spine[n - 2]) if j == n - 1 else (spine[j + 1] - spine[j - 1]))
+			tang = tang.normalized() if tang.length_squared() > 0.001 else Vector2.UP
+			var nm := Vector2(-tang.y, tang.x)
+			var r_w: float = lerpf(radius * 0.76, 5.5, pow(frac, 0.85))
+			pts[j] = spine[j] + nm * r_w
+			pts[n * 2 - 1 - j] = spine[j] - nm * r_w
+			rim_pts[j] = spine[j] + nm * (r_w + 3.2)
+			rim_pts[n * 2 - 1 - j] = spine[j] - nm * (r_w + 3.2)
+		draw_colored_polygon(rim_pts, Color(0.08, 0.01, 0.16, 0.92 * rise))
+		draw_colored_polygon(pts, Color(0.32, 0.09, 0.56, 0.98 * rise))
 	if GameState.tex_spark_star != null:
-		var ts: float = 16.0 * rise
-		draw_texture_rect(GameState.tex_spark_star, Rect2(tip_p.x - ts, tip_p.y - ts, ts * 2.0, ts * 2.0), false, Color(1.0, 0.84, 0.36, 0.90 * rise))
+		var ts: float = 18.0 * rise
+		draw_texture_rect(GameState.tex_spark_star, Rect2(tip_p.x - ts, tip_p.y - ts, ts * 2.0, ts * 2.0), false, Color(1.0, 0.84, 0.36, 0.92 * rise))
 	if GameState.tex_vortex_ring != null:
 		var vw: float = radius * 1.38
 		draw_texture_rect(GameState.tex_vortex_ring, Rect2(-vw, floor_y_loc - vw * 0.34, vw * 2.0, vw * 0.68), false, Color(0.98, 0.78, 0.22, 0.90 * rise))

@@ -1691,8 +1691,15 @@ func draw_arm_layer(
 			if role == Role.GRAPPLE and pts.size() >= POINTS_PER_ARM:
 				var gp: Vector2 = pts[POINTS_PER_ARM - 2]
 				var g_col: Color = colors["accent"]
-				canvas.draw_arc(gp, 12.0 * body_scale, 0.0, TAU, 12 if _is_web else 18, Color(g_col.r, g_col.g, g_col.b, 0.78 * alpha_mult), 2.6, not _is_web)
-				canvas.draw_arc(gp, 7.0 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(1.0, 1.0, 1.0, 0.65 * alpha_mult), 1.6, not _is_web)
+				if GameState.tex_glow != null:
+					var gg: float = 18.0 * body_scale
+					canvas.draw_texture_rect(GameState.tex_glow, Rect2(gp.x - gg, gp.y - gg, gg * 2.0, gg * 2.0), false, Color(g_col.r, g_col.g, g_col.b, 0.56 * alpha_mult))
+				if GameState.tex_vortex_ring != null:
+					var gw: float = 16.0 * body_scale
+					var gh: float = 10.0 * body_scale
+					canvas.draw_texture_rect(GameState.tex_vortex_ring, Rect2(gp.x - gw, gp.y - gh, gw * 2.0, gh * 2.0), false, Color(g_col.lerp(Color.WHITE, 0.35).r, g_col.lerp(Color.WHITE, 0.35).g, g_col.lerp(Color.WHITE, 0.35).b, 0.85 * alpha_mult))
+				else:
+					canvas.draw_arc(gp, 12.0 * body_scale, 0.0, TAU, 12 if _is_web else 18, Color(g_col.r, g_col.g, g_col.b, 0.78 * alpha_mult), 2.6, not _is_web)
 		if pass_mode == 0:
 			_draw_body_core(canvas, colors, style, body_scale, alpha_mult)
 		return
@@ -1964,11 +1971,9 @@ func draw_arm_vfx_overlay(
 
 		if is_anchored and role == Role.LOCOMOTION:
 			var tip_pt: Vector2 = pts[POINTS_PER_ARM - 1]
-			var ar: float = 12.0 * body_scale
-			if shock_tex != null:
-				canvas.draw_texture_rect(shock_tex, Rect2(tip_pt.x - ar, tip_pt.y - ar * 0.55, ar * 2.0, ar * 1.1), false, Color(1.0, 0.88, 0.32, 0.82))
-			elif glow_tex != null:
-				canvas.draw_texture_rect(glow_tex, Rect2(tip_pt.x - ar, tip_pt.y - ar, ar * 2.0, ar * 2.0), false, Color(1.0, 0.84, 0.2, 0.5))
+			if glow_tex != null:
+				var ar: float = 7.5 * body_scale
+				canvas.draw_texture_rect(glow_tex, Rect2(tip_pt.x - ar, tip_pt.y - ar * 0.65, ar * 2.0, ar * 1.3), false, Color(1.0, 0.88, 0.38, 0.34))
 		elif role == Role.WALL_CLING:
 			var w_pt: Vector2 = pts[POINTS_PER_ARM - 1]
 			if shock_tex != null:

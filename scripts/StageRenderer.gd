@@ -1107,10 +1107,14 @@ func _draw_arena_walls(aa: bool) -> void:
 		var imp_f: float = wall_impact_flash[side_idx]
 		var imp_y: float = wall_impact_y[side_idx]
 
-		# Grounded contact shadow under wall base
-		draw_set_transform(Vector2(x_sh - dir_in * 78.0, Fighter.FLOOR_Y + 12.0), 0.0, Vector2(2.6, 0.34))
-		draw_circle(Vector2.ZERO, 48.0, Color(0.0, 0.02, 0.06, 0.44))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# Soft feathered contact shadow under wall base
+		if GameState.tex_glow != null:
+			var wx_c: float = x_sh - dir_in * 78.0
+			draw_texture_rect(GameState.tex_glow, Rect2(wx_c - 155.0, Fighter.FLOOR_Y - 12.0, 310.0, 50.0), false, Color(0.0, 0.02, 0.06, 0.62))
+		else:
+			draw_set_transform(Vector2(x_sh - dir_in * 78.0, Fighter.FLOOR_Y + 12.0), 0.0, Vector2(2.6, 0.34))
+			draw_circle(Vector2.ZERO, 48.0, Color(0.0, 0.02, 0.06, 0.44))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		if side_idx == 0:
 			var left_ext_edge: float = x_sh - draw_w + 18.0
@@ -1338,10 +1342,13 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 			var vx: float = float(vent.get("x", 0.0))
 			var vst: String = str(vent.get("state", "idle"))
 			var jit_x: float = sin(time * 42.0) * 2.4 if vst == "telegraph" else 0.0
-			# Soft warm ground shadow beneath vent mound
-			draw_set_transform(Vector2(vx, Fighter.FLOOR_Y + 8.0), 0.0, Vector2(2.3, 0.35))
-			draw_circle(Vector2.ZERO, 40.0, Color(0.02, 0.08, 0.14, 0.38))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			# Soft feathered warm ground shadow beneath vent mound
+			if GameState.tex_glow != null:
+				draw_texture_rect(GameState.tex_glow, Rect2(vx - 118.0, Fighter.FLOOR_Y - 14.0, 236.0, 44.0), false, Color(0.02, 0.07, 0.13, 0.56))
+			else:
+				draw_set_transform(Vector2(vx, Fighter.FLOOR_Y + 8.0), 0.0, Vector2(2.3, 0.35))
+				draw_circle(Vector2.ZERO, 40.0, Color(0.02, 0.08, 0.14, 0.38))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			if prop_vent_tex != null:
 				draw_texture_rect(prop_vent_tex, Rect2(vx - 88.0 + jit_x, Fighter.FLOOR_Y - 38.0, 176.0, 50.0), false)
 			else:
@@ -1395,9 +1402,12 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 			var php: int = int(pil.get("hp", 0))
 			var hit_cd_v: float = float(pil.get("hit_cd", 0.0))
 			var p_shk: float = sin(time * 62.0) * 4.5 if hit_cd_v > 0.12 else 0.0
-			draw_set_transform(Vector2(px_i, Fighter.FLOOR_Y + 9.0), 0.0, Vector2(1.75, 0.32))
-			draw_circle(Vector2.ZERO, 34.0, Color(0.01, 0.04, 0.09, 0.46))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if GameState.tex_glow != null:
+				draw_texture_rect(GameState.tex_glow, Rect2(px_i - 84.0, Fighter.FLOOR_Y - 10.0, 168.0, 38.0), false, Color(0.01, 0.04, 0.09, 0.62))
+			else:
+				draw_set_transform(Vector2(px_i, Fighter.FLOOR_Y + 9.0), 0.0, Vector2(1.75, 0.32))
+				draw_circle(Vector2.ZERO, 34.0, Color(0.01, 0.04, 0.09, 0.46))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			if php <= 0:
 				if prop_stump_tex != null:
 					draw_texture_rect(prop_stump_tex, Rect2(px_i - 44.0 + p_shk, Fighter.FLOOR_Y - 122.0, 88.0, 131.0), false)
@@ -1447,9 +1457,12 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 			var cx: float = float(cry.get("x", 0.0))
 			var ready_c: bool = bool(cry.get("ready", true))
 			var hover_bob: float = sin(time * 3.6 + cx * 0.01) * 5.0
-			draw_set_transform(Vector2(cx, Fighter.FLOOR_Y + 9.0), 0.0, Vector2(1.9, 0.34))
-			draw_circle(Vector2.ZERO, 34.0, Color(0.02, 0.01, 0.08, 0.48))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if GameState.tex_glow != null:
+				draw_texture_rect(GameState.tex_glow, Rect2(cx - 90.0, Fighter.FLOOR_Y - 12.0, 180.0, 42.0), false, Color(0.02, 0.01, 0.08, 0.64))
+			else:
+				draw_set_transform(Vector2(cx, Fighter.FLOOR_Y + 9.0), 0.0, Vector2(1.9, 0.34))
+				draw_circle(Vector2.ZERO, 34.0, Color(0.02, 0.01, 0.08, 0.48))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			var cw: float = 104.0
 			var ch: float = 196.0
 			var draw_rect_c := Rect2(cx - cw * 0.5, Fighter.FLOOR_Y - ch + 12.0 + (hover_bob if ready_c else 0.0), cw, ch)

@@ -496,27 +496,53 @@ func draw_base_aura(f: Fighter) -> void:
 	var colors: Dictionary = f.data["colors"]
 	var s: float = float(f.data["body_scale"])
 
-	# Spark's fading cyan-gold motion afterimages (behind body)
-	for af in f.afterimages:
-		var a: float = (1.0 - float(af["age"]) / 0.20) * 0.42
-		var rel: Vector2 = Vector2(af["pos"]) - f.position
-		var acc_c: Color = colors["accent"]
-		f.draw_circle(rel + Vector2(0.0, -54.0 * s), 28.0 * s, Color(acc_c.r, acc_c.g, acc_c.b, a))
-		f.draw_circle(rel + Vector2(0.0, -34.0 * s), 20.0 * s, Color(colors["body"].r, colors["body"].g, colors["body"].b, a * 0.7))
-
-	# Soft underwater seafloor shadow
-	var h_above: float = maxf(0.0, Fighter.FLOOR_Y - f.position.y)
-	var sh_scale: float = clampf(1.0 - h_above / 450.0, 0.35, 1.0)
-	f.draw_set_transform(Vector2(0.0, h_above), 0.0, Vector2(sh_scale * s, sh_scale * 0.28 * s))
-	f.draw_circle(Vector2.ZERO, 62.0, Color(0.0, 0.04, 0.10, 0.42 * sh_scale))
-	f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	var neck_h: float = get_neck_height(f.data)
-	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 23.0) * s + f._cached_bob_y + f._vis_head_off.y)
 	var glow_tex: Texture2D = GameState.tex_glow
 	var shock_tex: Texture2D = GameState.tex_shock_ring
 	var mist_tex: Texture2D = GameState.tex_mist_puff
 	var slash_tex: Texture2D = GameState.tex_slash_arc
+	var vortex_tex: Texture2D = GameState.tex_vortex_ring
+
+	# Spark's painterly electric speed afterimages (behind body)
+	for af in f.afterimages:
+		var a: float = (1.0 - float(af["age"]) / 0.20) * 0.48
+		var rel: Vector2 = Vector2(af["pos"]) - f.position
+		var acc_c: Color = colors["accent"]
+		if glow_tex != null:
+			var gr_af: float = 52.0 * s
+			f.draw_texture_rect(glow_tex, Rect2(rel.x - gr_af, rel.y - 46.0 * s - gr_af, gr_af * 2.0, gr_af * 2.0), false, Color(acc_c.r, acc_c.g, acc_c.b, a * 0.75))
+		if mist_tex != null:
+			var ms_af: float = 38.0 * s
+			f.draw_texture_rect(mist_tex, Rect2(rel.x - ms_af, rel.y - 46.0 * s - ms_af * 1.15, ms_af * 2.0, ms_af * 2.2), false, Color(acc_c.r, acc_c.g, acc_c.b, a * 0.65))
+		if slash_tex != null:
+			var sl_af: float = 42.0 * s
+			f.draw_set_transform(rel + Vector2(0.0, -48.0 * s), -float(f.facing) * 0.25, Vector2(float(f.facing), 1.0))
+			f.draw_texture_rect(slash_tex, Rect2(-sl_af, -sl_af, sl_af * 2.0, sl_af * 2.0), false, Color(1.0, 0.96, 0.65, a * 0.60))
+			f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Soft feathered underwater seafloor shadow
+	var h_above: float = maxf(0.0, Fighter.FLOOR_Y - f.position.y)
+	var sh_scale: float = clampf(1.0 - h_above / 450.0, 0.35, 1.0)
+	if glow_tex != null:
+		var sw_sh: float = 165.0 * sh_scale * s
+		var sh_sh: float = 46.0 * sh_scale * s
+		f.draw_texture_rect(glow_tex, Rect2(-sw_sh * 0.5, h_above - sh_sh * 0.5, sw_sh, sh_sh), false, Color(0.0, 0.03, 0.08, 0.62 * sh_scale))
+	else:
+		f.draw_set_transform(Vector2(0.0, h_above), 0.0, Vector2(sh_scale * s, sh_scale * 0.28 * s))
+		f.draw_circle(Vector2.ZERO, 62.0, Color(0.0, 0.04, 0.10, 0.42 * sh_scale))
+		f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Cohesive grounded suction-brace aura during CROUCH_ANCHOR (replaces noisy individual foot rings)
+	if f.is_anchored() and f.state != Fighter.State.KO:
+		var anc_p: float = 0.72 + 0.28 * sin(f.anim_time * 9.0)
+		var anc_w: float = (138.0 + sin(f.anim_time * 6.5) * 6.0) * s
+		var anc_h: float = 44.0 * s
+		if glow_tex != null:
+			f.draw_texture_rect(glow_tex, Rect2(-anc_w * 0.65, h_above - anc_h * 0.65, anc_w * 1.3, anc_h * 1.3), false, Color(1.0, 0.86, 0.34, 0.30 * anc_p))
+		if vortex_tex != null:
+			f.draw_texture_rect(vortex_tex, Rect2(-anc_w * 0.5, h_above - anc_h * 0.52, anc_w, anc_h), false, Color(1.0, 0.86, 0.34, 0.68 * anc_p))
+
+	var neck_h: float = get_neck_height(f.data)
+	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 23.0) * s + f._cached_bob_y + f._vis_head_off.y)
 
 	# Abyssal Rage / Gatekeeper Void / Phase 2 Boss Aura
 	if f.is_sub_boss and f.state != Fighter.State.KO:
