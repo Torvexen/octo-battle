@@ -695,6 +695,15 @@ func _step_fighting_tick(step_dt: float, inp1: Dictionary, inp2: Dictionary) -> 
 			music_intensity += 0.20
 		music_intensity = clampf(music_intensity, 0.0, 0.72)
 	SfxPlayer.set_combat_intensity(music_intensity)
+	if not is_training:
+		var is_climax_moment: bool = (
+			p1.rage_active or p2.rage_active
+			or (p1_wins == rounds_to_win - 1 and p2_wins == rounds_to_win - 1)
+			or p1.hp <= p1.max_hp * 0.35 or p2.hp <= p2.max_hp * 0.35
+			or round_clock <= 20.0
+		)
+		if is_climax_moment:
+			SfxPlayer.set_music_climax(true)
 	if stage != null:
 		stage.set_climax_heat(music_intensity)
 
@@ -1058,7 +1067,6 @@ func _check_tentacle_clash() -> void:
 		_trigger_shockwave(mid, 0.028, 0.56, 0.30)
 		stage.scatter_wildlife(mid, 1.15)
 		SfxPlayer.play("clash", 0.05, -3.0, -1.0, mid.x)
-		SfxPlayer.play_announcer("clash")
 		SfxPlayer.rumble(0, 0.5, 0.7, 0.16)
 		SfxPlayer.rumble(1, 0.5, 0.7, 0.16)
 		shake_mag = 12.0
@@ -1305,12 +1313,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			SfxPlayer.play("counter_hit", 0.03, -4.5, -1.0, hit_pt.x)
 		if is_gc:
 			SfxPlayer.play("guard_crush", 0.04, -2.5, 1.0, hit_pt.x)
-			SfxPlayer.play_announcer("guard_crush")
-		elif is_heavy and is_counter:
-			SfxPlayer.play_announcer("counter")
 		elif (not is_training) and (not _first_strike_awarded) and outcome == "hit":
 			_first_strike_awarded = true
-			SfxPlayer.play_announcer("first_strike")
 		if is_heavy or is_super or outcome == "ko":
 			SfxPlayer.play_vocal(str(defender.data.get("codename", "")), "hurt", defender.position.x)
 		SfxPlayer.rumble(defender.player_idx, 0.7 if outcome == "ko" else (0.45 if is_heavy else 0.2), 0.9 if outcome == "ko" else (0.65 if is_heavy else 0.25), 0.28 if outcome == "ko" else (0.14 if is_heavy else 0.08))
@@ -1368,6 +1372,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			if is_match_ko:
 				SfxPlayer.play_stinger("ko")
 				SfxPlayer.play_announcer("dramatic_finish")
+			elif attacker != null and attacker.hp >= attacker.max_hp:
+				SfxPlayer.play_announcer("perfect")
 			else:
 				SfxPlayer.play_announcer("ko")
 			_is_match_ko_slowmo = is_match_ko
@@ -1404,7 +1410,6 @@ func _on_super_triggered(attacker: Fighter) -> void:
 	stage.trigger_super_flash(attacker.data["colors"]["accent"])
 	SfxPlayer.play_stinger("super")
 	SfxPlayer.play_vocal(str(attacker.data.get("codename", "")), "super", attacker.position.x)
-	SfxPlayer.play_announcer("super")
 	hud.trigger_super_cutin(attacker)
 
 
@@ -1551,10 +1556,8 @@ func _step_projectiles(dt: float) -> void:
 							_trigger_super_finisher(owner_f, target, proj.position)
 						if bool(res.get("counter", false)):
 							SfxPlayer.play("counter_hit", 0.03, -4.5, -1.0, proj.position.x)
-							SfxPlayer.play_announcer("counter")
 						elif (not is_training) and (not _first_strike_awarded) and p_out == "hit":
 							_first_strike_awarded = true
-							SfxPlayer.play_announcer("first_strike")
 						SfxPlayer.play_vocal(str(target.data.get("codename", "")), "hurt", target.position.x)
 						SfxPlayer.rumble(target.player_idx, 0.4, 0.6, 0.14)
 						shake_mag = 10.0 if is_sup else 6.0
@@ -1576,6 +1579,8 @@ func _step_projectiles(dt: float) -> void:
 							if p_is_match_ko:
 								SfxPlayer.play_stinger("ko")
 								SfxPlayer.play_announcer("dramatic_finish")
+							elif owner_f != null and owner_f.hp >= owner_f.max_hp:
+								SfxPlayer.play_announcer("perfect")
 							else:
 								SfxPlayer.play_announcer("ko")
 							_is_match_ko_slowmo = p_is_match_ko
@@ -1607,8 +1612,6 @@ func _check_round_end() -> void:
 		p1_wins += 1
 		p1.state = Fighter.State.VICTORY
 		var is_perf_1: bool = (not time_up) and (p1.hp >= p1.max_hp)
-		if is_perf_1:
-			SfxPlayer.play_announcer("perfect")
 		SfxPlayer.play_vocal(str(p1.data.get("codename", "")), "victory", p1.position.x)
 		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_1 else GameState.t("ko"))
 		hud.show_banner(main_b, str(p1.data[k_name]) + " " + GameState.t("wins"), Color("#38bdf8"), 2.2)
@@ -1616,8 +1619,6 @@ func _check_round_end() -> void:
 		p2_wins += 1
 		p2.state = Fighter.State.VICTORY
 		var is_perf_2: bool = (not time_up) and (p2.hp >= p2.max_hp)
-		if is_perf_2:
-			SfxPlayer.play_announcer("perfect")
 		SfxPlayer.play_vocal(str(p2.data.get("codename", "")), "victory", p2.position.x)
 		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_2 else GameState.t("ko"))
 		hud.show_banner(main_b, str(p2.data[k_name]) + " " + GameState.t("wins"), Color("#f43f5e"), 2.2)

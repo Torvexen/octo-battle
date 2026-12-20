@@ -524,6 +524,34 @@ class StudioBus {
         const v = (Math.sin(t * baseF * TAU) * 0.7 + Math.sin(t * baseF * 2.4 * TAU) * 0.3) * Math.exp(-t * 38);
         this.addSample(idx, v * 0.22 * gain, pan, 0.26, 0);
       }
+    } else if (kind === "shaker") {
+      const n = Math.round(0.065 * SR);
+      let hp = 0, prev = 0;
+      for (let i = 0; i < n; i++) {
+        const idx = s0 + i;
+        if (idx >= this.totalSamples) break;
+        const t = i / SR;
+        const nz = this.rng() * 2 - 1;
+        const h = 0.80 * (hp + nz - prev);
+        hp = h;
+        prev = nz;
+        const env = Math.sin(Math.min(1, t / 0.065) * Math.PI) * Math.exp(-t * 24.0);
+        this.addSample(idx, h * env * 0.14 * gain, pan, 0.12, 0);
+      }
+    } else if (kind === "clap") {
+      const n = Math.round(0.18 * SR);
+      let hp = 0, prev = 0;
+      for (let i = 0; i < n; i++) {
+        const idx = s0 + i;
+        if (idx >= this.totalSamples) break;
+        const t = i / SR;
+        const nz = this.rng() * 2 - 1;
+        const h = 0.76 * (hp + nz - prev);
+        hp = h;
+        prev = nz;
+        const bursts = (t < 0.012 ? 0.9 : 0) + (t >= 0.012 && t < 0.025 ? 0.85 : 0) + (t >= 0.025 ? Math.exp(-(t - 0.025) * 20.0) : 0);
+        this.addSample(idx, h * bursts * 0.24 * gain, pan, 0.28, 0);
+      }
     }
   }
 
@@ -891,68 +919,80 @@ function buildMenuSelect() {
       }
     });
   }
-  return bus.masterToStereoPCM(0.20);
+  return bus.masterToStereoPCM(0.21);
 }
 
 // ============================================================================
-// TRACK 3 & 4: STAGE 0 CORAL REEF ("Sunlit Reef Jam") - 126 BPM, 16 bars, C Major Funk-Rock
+// TRACK 3: STAGE 0 CORAL REEF BASE ("Sunlit Reef Jam") - 124 BPM, 24 bars, C Major / Am Funk-Surf
+// TRACK 4: STAGE 0 CORAL REEF CLIMAX ("Reef Riptide") - 142 BPM, 24 bars, D Minor Surf-Punk
 // ============================================================================
 function buildStage0(intense = false) {
-  const bus = new StudioBus(126, 16, 2, 303);
-  const progA = [
-    ["C2", ["C4", "E4", "G4", "B4"]],
-    ["G1", ["B3", "D4", "G4", "B4"]],
-    ["A1", ["C4", "E4", "A4", "C5"]],
-    ["F1", ["A3", "C4", "F4", "A4"]],
-  ];
-  const progB = [
-    ["D2", ["D4", "F4", "A4", "C5"]],
-    ["G1", ["D4", "F4", "G4", "B4"]],
-    ["E2", ["E4", "G4", "B4", "D5"]],
-    ["A1", ["E4", "G4", "A4", "C#5"]],
-  ];
-  const leadA = [
-    [[0, 2, "C5"], [2, 2, "E5"], [4, 2, "G5"], [7, 2, "A5"], [9, 3, "G5"], [12, 2, "E5"], [14, 2, "G5"]],
-    [[0, 2, "D5"], [2, 2, "E5"], [4, 2, "G5"], [6, 3, "E5"], [10, 3, "D5"], [13, 3, "B4"]],
-    [[0, 2, "A4"], [2, 2, "C5"], [4, 2, "E5"], [7, 2, "F5"], [9, 3, "E5"], [12, 2, "C5"], [14, 2, "A4"]],
-    [[0, 2, "F4"], [2, 2, "A4"], [4, 2, "C5"], [6, 2, "E5"], [8, 3, "D5"], [11, 2, "C5"], [13, 3, "B4"]],
-  ];
-  const leadB = [
-    [[0, 2, "D5"], [2, 2, "F5"], [4, 3, "A5"], [8, 2, "G5"], [10, 2, "F5"], [12, 4, "E5"]],
-    [[0, 2, "G5"], [2, 2, "A5"], [4, 3, "B5"], [8, 2, "A5"], [10, 2, "G5"], [12, 4, "F5"]],
-    [[0, 2, "E5"], [2, 2, "G5"], [4, 3, "B5"], [8, 2, "D6"], [10, 2, "B5"], [12, 4, "A5"]],
-    [[0, 2, "C#6"], [3, 2, "B5"], [6, 2, "A5"], [8, 3, "G5"], [12, 4, "E5"]],
-  ];
+  if (!intense) {
+    const bus = new StudioBus(124, 24, 2, 303);
+    const progA = [
+      ["C2", ["C4", "E4", "G4", "B4"]],
+      ["G1", ["B3", "D4", "G4", "B4"]],
+      ["A1", ["C4", "E4", "A4", "C5"]],
+      ["F1", ["A3", "C4", "F4", "A4"]],
+    ];
+    const progB = [
+      ["D2", ["D4", "F4", "A4", "C5"]],
+      ["G1", ["D4", "F4", "G4", "B4"]],
+      ["E2", ["E4", "G4", "B4", "D5"]],
+      ["A1", ["E4", "G4", "A4", "C#5"]],
+    ];
+    const progC = [
+      ["F1", ["A3", "C4", "E4", "G4"]],
+      ["G1", ["B3", "D4", "F4", "A4"]],
+      ["E1", ["G3", "B3", "D4", "G4"]],
+      ["A1", ["C4", "E4", "G4", "B4"]],
+    ];
+    const leadA = [
+      [[0, 2, "C5"], [2, 2, "E5"], [4, 2, "G5"], [7, 2, "A5"], [9, 3, "G5"], [12, 2, "E5"], [14, 2, "G5"]],
+      [[0, 2, "D5"], [2, 2, "E5"], [4, 2, "G5"], [6, 3, "E5"], [10, 3, "D5"], [13, 3, "B4"]],
+      [[0, 2, "A4"], [2, 2, "C5"], [4, 2, "E5"], [7, 2, "F5"], [9, 3, "E5"], [12, 2, "C5"], [14, 2, "A4"]],
+      [[0, 2, "F4"], [2, 2, "A4"], [4, 2, "C5"], [6, 2, "E5"], [8, 3, "D5"], [11, 2, "C5"], [13, 3, "B4"]],
+    ];
+    const leadB = [
+      [[0, 2, "D5"], [2, 2, "F5"], [4, 3, "A5"], [8, 2, "G5"], [10, 2, "F5"], [12, 4, "E5"]],
+      [[0, 2, "G5"], [2, 2, "A5"], [4, 3, "B5"], [8, 2, "A5"], [10, 2, "G5"], [12, 4, "F5"]],
+      [[0, 2, "E5"], [2, 2, "G5"], [4, 3, "B5"], [8, 2, "D6"], [10, 2, "B5"], [12, 4, "A5"]],
+      [[0, 2, "C#6"], [3, 2, "B5"], [6, 2, "A5"], [8, 3, "G5"], [12, 4, "E5"]],
+    ];
+    const leadC = [
+      [[0, 3, "A5"], [3, 3, "G5"], [6, 2, "E5"], [8, 4, "C5"], [12, 2, "D5"], [14, 2, "E5"]],
+      [[0, 2, "F5"], [2, 2, "G5"], [4, 3, "A5"], [8, 2, "B5"], [10, 3, "D6"], [13, 3, "B5"]],
+      [[0, 2, "B5"], [3, 2, "A5"], [6, 2, "G5"], [8, 4, "E5"], [12, 4, "G5"]],
+      [[0, 2, "A5"], [2, 2, "B5"], [4, 2, "C6"], [6, 2, "D6"], [8, 4, "E6"], [12, 4, "C6"]],
+    ];
+    for (let b = 0; b < 24; b++) {
+      const sec = Math.floor(b / 8);
+      const [bN, chNotes] = (sec === 0 ? progA : sec === 1 ? progB : progC)[b % 4];
+      const bf = n2f(bN);
+      const isFill = (b % 4 === 3);
 
-  for (let b = 0; b < 16; b++) {
-    const isB = b >= 8;
-    const [bN, chNotes] = (isB ? progB : progA)[b % 4];
-    const bf = n2f(bN);
-    const isFill = (b % 4 === 3);
-
-    if (!intense) {
-      // Base: Tropical Steel-Pan melody, slap bass, funk-rock guitar strums & drums
       for (const [st, dur, mult, slap] of [[0, 3, 1, false], [3, 2, 2, true], [6, 2, 1.498, false], [8, 3, 1, false], [12, 2, 1.498, true], [14, 2, 2, true]]) {
-        bus.playPluck(b * 16 + st, dur, bf * mult, { gain: 0.28, slap, bright: slap ? 0.95 : 0.72, damp: 0.38, subBoost: 0.40 });
+        bus.playPluck(b * 16 + st, dur, bf * mult, { gain: 0.28, slap, bright: slap ? 0.95 : 0.72, damp: 0.38, subBoost: 0.42 });
       }
-      // Clean surf-funk guitar chord chops on offbeats
       for (const st of [2, 6, 10, 14]) {
         for (let v = 0; v < chNotes.length; v++) {
           bus.playPluck(b * 16 + st + v * 0.12, 2.0, chNotes[v], {
-            gain: 0.085, bright: 0.90, damp: 0.35, pan: -0.45 + v * 0.28, rev: 0.20, subBoost: 0.0,
+            gain: 0.08, bright: 0.90, damp: 0.35, pan: -0.46 + v * 0.30, rev: 0.20, subBoost: 0.0,
           });
         }
       }
-      bus.playPadChord(b * 16, 16, chNotes, { gain: 0.11, attack: 0.12, cutoff0: 900, cutoff1: 1900, rev: 0.34 });
-
-      // Funk-Rock Drums
+      bus.playPadChord(b * 16, 16, chNotes, { gain: sec === 2 ? 0.13 : 0.10, attack: 0.12, cutoff0: 900, cutoff1: sec === 2 ? 2300 : 1850, rev: 0.34 });
+      if (sec >= 1) {
+        bus.playWind(b * 16, 6, chNotes[2], { gain: 0.09, brass: true, pan: -0.34, rev: 0.26 });
+      }
       bus.playDrum(b * 16 + 0, "kick");
       bus.playDrum(b * 16 + 7, "kick", { gain: 0.85 });
       bus.playDrum(b * 16 + 8, "kick");
       bus.playDrum(b * 16 + 4, "snare");
       bus.playDrum(b * 16 + 12, "snare");
+      bus.playDrum(b * 16 + 12, "clap", { gain: 0.45, pan: -0.15 });
       for (let h = 0; h < 16; h += 2) {
-        bus.playDrum(b * 16 + h, h === 14 ? "open_hat" : "hat", { gain: h % 4 === 2 ? 0.85 : 0.6, pan: 0.32 });
+        bus.playDrum(b * 16 + h, h === 14 ? "open_hat" : "hat", { gain: h % 4 === 2 ? 0.85 : 0.58, pan: 0.32 });
       }
       if (isFill) {
         bus.playDrum(b * 16 + 13, "snare", { gain: 0.8 });
@@ -960,88 +1000,144 @@ function buildStage0(intense = false) {
         bus.playDrum(b * 16 + 15, "tom", { pitch: 0.85, pan: 0.25 });
       }
       if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.50, pan: -0.4 });
-
-      const phr = (isB ? leadB : leadA)[b % 4];
-      schedulePhrase(bus, b, phr, (st, dur, note) => {
-        bus.playFM(st, dur, note, {
-          gain: 0.20, modRatio: 2.0, modIndex: 3.0, modDecay: 6.5, decay: 3.4, bright: 0.55, pan: 0.10, rev: 0.26, dly: 0.16,
-        });
-      });
-    } else {
-      // Intense additive stem: overdriven surf-rock octave guitar harmony, brass stabs, double-time shaker/hats & fills!
-      for (let h = 1; h < 16; h += 2) {
-        bus.playDrum(b * 16 + h, "hat", { gain: 0.72, pan: -0.35 });
-      }
-      if (b % 2 === 0) bus.playDrum(b * 16, "crash", { gain: 0.55, pan: 0.45 });
-      if (isFill) {
-        for (let t = 12; t < 16; t++) bus.playDrum(b * 16 + t, "snare", { gain: 0.82, pan: -0.2 + (t - 12) * 0.15 });
-      }
-      bus.playDrum(b * 16 + 3, "kick", { gain: 0.65 });
-      bus.playDrum(b * 16 + 10, "kick", { gain: 0.65 });
-
-      const phr = (isB ? leadB : leadA)[b % 4];
+      const phr = (sec === 0 ? leadA : sec === 1 ? leadB : leadC)[b % 4];
       schedulePhrase(bus, b, phr, (st, dur, note, prev) => {
-        const oct = n2f(note) * 2.0;
-        bus.playSynthLead(st, dur, oct, {
-          gain: 0.15, pan: -0.26, rev: 0.28, dly: 0.22, cutoff0: 4200, cutoff1: 1600, drive: 2.0, squareMix: 0.4, slideFrom: prev ? n2f(prev) * 2.0 : null,
+        bus.playFM(st, dur, note, {
+          gain: 0.19, modRatio: 2.0, modIndex: 3.0, modDecay: 6.5, decay: 3.4, bright: 0.55, pan: 0.10, rev: 0.26, dly: 0.16,
         });
-        if (dur >= 3) {
-          bus.playWind(st, dur, note, { gain: 0.14, brass: true, pan: 0.30, rev: 0.26 });
+        if (sec === 2 && dur >= 2) {
+          bus.playSynthLead(st, dur, note, { gain: 0.10, pan: -0.22, rev: 0.24, cutoff0: 3200, cutoff1: 1100, squareMix: 0.28, slideFrom: prev });
         }
       });
-      if (b % 2 === 0) {
-        bus.playPowerChord(b * 16, 4, bf * 2, { gain: 0.13, drive: 2.4, palmMute: false });
+    }
+    return bus.masterToStereoPCM(0.21);
+  }
+
+  // CLIMAX ("Reef Riptide") - Standalone 142 BPM, 24 bars, D Minor Surf-Punk / Skate-Rock
+  const bus = new StudioBus(142, 24, 2, 313);
+  const progA = [
+    ["D2", ["D4", "F4", "A4", "C5"]],
+    ["Bb1", ["Bb3", "D4", "F4", "A4"]],
+    ["C2", ["C4", "E4", "G4", "B4"]],
+    ["A1", ["A3", "C#4", "E4", "G4"]],
+  ];
+  const progB = [
+    ["G1", ["G3", "Bb3", "D4", "F4"]],
+    ["A1", ["A3", "C4", "E4", "G4"]],
+    ["Bb1", ["Bb3", "D4", "F4", "A4"]],
+    ["C2", ["C4", "E4", "G4", "C5"]],
+  ];
+  const riffA = [
+    [[0, 2, "D5"], [2, 1, "F5"], [3, 1, "G5"], [4, 2, "A5"], [6, 2, "G5"], [8, 2, "F5"], [10, 2, "E5"], [12, 2, "D5"], [14, 2, "A4"]],
+    [[0, 2, "Bb4"], [2, 2, "D5"], [4, 2, "F5"], [6, 2, "A5"], [8, 3, "G5"], [11, 2, "F5"], [13, 3, "D5"]],
+    [[0, 2, "C5"], [2, 1, "E5"], [3, 1, "G5"], [4, 2, "Bb5"], [6, 2, "A5"], [8, 2, "G5"], [10, 2, "F5"], [12, 4, "E5"]],
+    [[0, 2, "A5"], [2, 2, "G5"], [4, 2, "F5"], [6, 2, "E5"], [8, 2, "C#5"], [10, 2, "E5"], [12, 4, "A5"]],
+  ];
+  const riffB = [
+    [[0, 2, "G5"], [2, 2, "Bb5"], [4, 2, "D6"], [6, 2, "C6"], [8, 2, "Bb5"], [10, 2, "A5"], [12, 4, "G5"]],
+    [[0, 2, "A5"], [2, 2, "C6"], [4, 2, "E6"], [6, 2, "D6"], [8, 2, "C6"], [10, 2, "Bb5"], [12, 4, "A5"]],
+    [[0, 1.5, "Bb5"], [1.5, 1.5, "C6"], [3, 1.5, "D6"], [4.5, 1.5, "F6"], [6, 2, "E6"], [8, 2, "D6"], [10, 2, "C6"], [12, 4, "Bb5"]],
+    [[0, 2, "C6"], [2, 2, "E6"], [4, 4, "G6"], [8, 2, "F6"], [10, 2, "E6"], [12, 4, "C6"]],
+  ];
+  for (let b = 0; b < 24; b++) {
+    const sec = Math.floor(b / 8);
+    const [bN, chNotes] = (sec === 1 ? progB : progA)[b % 4];
+    const bf = n2f(bN);
+    const isFill = (b % 4 === 3);
+
+    // Racing punk octave bass
+    for (let st = 0; st < 16; st += 2) {
+      bus.playBass(b * 16 + st, 1.8, bf * (st % 4 === 2 ? 2.0 : 1.0), { gain: 0.29, drive: 1.8, cutoff: 1200, decay: 3.4 });
+    }
+    // Roaring stereo distorted surf-punk power chords
+    for (const cs of [0, 2, 4, 6, 8, 10, 12, 14]) {
+      const openC = (cs === 0 || cs === 8 || cs === 12);
+      bus.playPowerChord(b * 16 + cs, openC ? 3.2 : 1.5, bN, { gain: openC ? 0.21 : 0.16, palmMute: !openC, drive: 3.8 });
+    }
+    if (sec >= 1) {
+      bus.playPadChord(b * 16, 16, chNotes, { gain: 0.12, attack: 0.08, cutoff0: 1100, cutoff1: 2600, rev: 0.30 });
+    }
+    // Punchy brass hits on downbeats & syncopations
+    if (b % 2 === 0 || sec === 2) {
+      for (const st of [0, 6]) {
+        bus.playWind(b * 16 + st, 2.5, chNotes[2], { gain: 0.14, brass: true, pan: st === 0 ? -0.35 : 0.35, rev: 0.24 });
       }
     }
+    // Driving double-time skate-punk drums
+    for (const k of [0, 3, 6, 8, 11, 14]) bus.playDrum(b * 16 + k, "kick", { gain: k % 8 === 0 ? 1.0 : 0.86 });
+    bus.playDrum(b * 16 + 4, "snare", { gain: 1.0 });
+    bus.playDrum(b * 16 + 12, "snare", { gain: 1.0 });
+    for (let h = 0; h < 16; h += 2) {
+      bus.playDrum(b * 16 + h, sec === 2 ? "ride" : (h % 4 === 2 ? "open_hat" : "hat"), { gain: 0.80, pan: 0.30 });
+    }
+    if (isFill) {
+      for (let t = 12; t < 16; t++) bus.playDrum(b * 16 + t, t < 14 ? "snare" : "tom", { pitch: 1.2 - (t - 12) * 0.12, pan: -0.3 + (t - 12) * 0.2 });
+    }
+    if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.62, pan: -0.45 });
+
+    const phr = (sec === 1 ? riffB : riffA)[b % 4];
+    schedulePhrase(bus, b, phr, (st, dur, note, prev) => {
+      bus.playSynthLead(st, dur, note, { gain: 0.19, pan: 0.10, rev: 0.24, dly: 0.20, cutoff0: 4200, cutoff1: 1200, drive: 2.2, squareMix: 0.36, slideFrom: prev });
+      if (sec === 2) {
+        bus.playSynthLead(st, dur, n2f(note) * 1.1892, { gain: 0.12, pan: -0.28, rev: 0.26, dly: 0.22, cutoff0: 3800, cutoff1: 1100, drive: 2.0, squareMix: 0.28 });
+      }
+    });
   }
-  return bus.masterToStereoPCM(intense ? 0.14 : 0.20);
+  return bus.masterToStereoPCM(0.21);
 }
 
 // ============================================================================
-// TRACK 5 & 6: STAGE 1 SUNKEN TEMPLE ("Sanctum of the Eight") - 118 BPM, 16 bars, D Dorian
+// TRACK 5: STAGE 1 SUNKEN TEMPLE BASE ("Sanctum of the Eight") - 114 BPM, 24 bars, D Dorian
+// TRACK 6: STAGE 1 SUNKEN TEMPLE CLIMAX ("Wrath of the Sanctum") - 138 BPM, 24 bars, E Phrygian Dominant
 // ============================================================================
 function buildStage1(intense = false) {
-  const bus = new StudioBus(118, 16, 2, 404);
-  const prog = [
-    ["D2", ["D3", "A3", "E4", "F4"]], // Dm9
-    ["C2", ["C3", "G3", "D4", "E4"]], // Cmaj9
-    ["Bb1", ["Bb2", "F3", "C4", "D4"]], // Bbmaj9
-    ["A1", ["A2", "E3", "C4", "G4"]], // Am7
-  ];
-  const fluteA = [
-    [[0, 4, "D5"], [4, 2, "E5"], [6, 2, "F5"], [8, 4, "A5"], [12, 2, "G5"], [14, 2, "F5"]],
-    [[0, 4, "E5"], [4, 2, "D5"], [6, 2, "C5"], [8, 4, "G5"], [12, 4, "E5"]],
-    [[0, 3, "F5"], [3, 3, "G5"], [6, 2, "A5"], [8, 4, "B5"], [12, 2, "A5"], [14, 2, "G5"]],
-    [[0, 4, "A5"], [4, 2, "G5"], [6, 2, "F5"], [8, 8, "E5"]],
-  ];
-  const fluteB = [
-    [[0, 3, "A5"], [3, 3, "B5"], [6, 2, "C6"], [8, 4, "D6"], [12, 2, "C6"], [14, 2, "A5"]],
-    [[0, 4, "G5"], [4, 2, "A5"], [6, 2, "B5"], [8, 4, "G5"], [12, 4, "E5"]],
-    [[0, 3, "F5"], [3, 3, "G5"], [6, 2, "A5"], [8, 3, "C6"], [11, 3, "B5"], [14, 2, "A5"]],
-    [[0, 4, "A5"], [4, 4, "E5"], [8, 8, "D5"]],
-  ];
+  if (!intense) {
+    const bus = new StudioBus(114, 24, 2, 404);
+    const progA = [
+      ["D2", ["D3", "A3", "E4", "F4"]],
+      ["C2", ["C3", "G3", "D4", "E4"]],
+      ["Bb1", ["Bb2", "F3", "C4", "D4"]],
+      ["A1", ["A2", "E3", "C4", "G4"]],
+    ];
+    const progB = [
+      ["F1", ["F3", "A3", "C4", "E4"]],
+      ["G1", ["G3", "B3", "D4", "F4"]],
+      ["D2", ["D3", "F3", "A3", "E4"]],
+      ["A1", ["A2", "C#3", "E3", "G3"]],
+    ];
+    const fluteA = [
+      [[0, 4, "D5"], [4, 2, "E5"], [6, 2, "F5"], [8, 4, "A5"], [12, 2, "G5"], [14, 2, "F5"]],
+      [[0, 4, "E5"], [4, 2, "D5"], [6, 2, "C5"], [8, 4, "G5"], [12, 4, "E5"]],
+      [[0, 3, "F5"], [3, 3, "G5"], [6, 2, "A5"], [8, 4, "B5"], [12, 2, "A5"], [14, 2, "G5"]],
+      [[0, 4, "A5"], [4, 2, "G5"], [6, 2, "F5"], [8, 8, "E5"]],
+    ];
+    const fluteB = [
+      [[0, 3, "A5"], [3, 3, "B5"], [6, 2, "C6"], [8, 4, "D6"], [12, 2, "C6"], [14, 2, "A5"]],
+      [[0, 4, "G5"], [4, 2, "A5"], [6, 2, "B5"], [8, 4, "G5"], [12, 4, "E5"]],
+      [[0, 3, "F5"], [3, 3, "G5"], [6, 2, "A5"], [8, 3, "C6"], [11, 3, "B5"], [14, 2, "A5"]],
+      [[0, 4, "A5"], [4, 4, "E5"], [8, 8, "D5"]],
+    ];
+    const fluteC = [
+      [[0, 2, "C6"], [2, 2, "D6"], [4, 4, "E6"], [8, 4, "D6"], [12, 4, "A5"]],
+      [[0, 3, "B5"], [3, 3, "G5"], [6, 2, "A5"], [8, 4, "B5"], [12, 4, "G5"]],
+      [[0, 4, "A5"], [4, 2, "F5"], [6, 2, "G5"], [8, 4, "A5"], [12, 4, "E5"]],
+      [[0, 3, "C#6"], [3, 3, "A5"], [6, 2, "E5"], [8, 8, "A5"]],
+    ];
+    for (let b = 0; b < 24; b++) {
+      const sec = Math.floor(b / 8);
+      const [bN, chNotes] = (sec === 2 ? progB : progA)[b % 4];
+      const isFill = (b % 4 === 3);
 
-  for (let b = 0; b < 16; b++) {
-    const isB = b >= 8;
-    const [bN, chNotes] = prog[b % 4];
-    const isFill = (b % 4 === 3);
-
-    if (!intense) {
       bus.playPadChord(b * 16, 16, chNotes, {
-        gain: 0.16, choir: true, attack: 0.20, cutoff0: 700, cutoff1: 1850, rev: 0.50,
+        gain: 0.16, choir: true, attack: 0.20, cutoff0: 700, cutoff1: sec === 2 ? 2250 : 1800, rev: 0.50,
       });
-      bus.playBass(b * 16, 12, bN, { gain: 0.25, cutoff: 480, decay: 1.8 });
-
-      // Plucked Japanese Koto arpeggio
+      bus.playBass(b * 16, 12, bN, { gain: 0.26, cutoff: 500, decay: 1.8 });
       for (let k = 0; k < 8; k++) {
         const kn = chNotes[k % chNotes.length];
-        const f = n2f(kn) * (k >= 4 ? 2.0 : 1.0);
-        bus.playPluck(b * 16 + k * 2, 3.0, f, {
+        bus.playPluck(b * 16 + k * 2, 3.0, n2f(kn) * (k >= 4 ? 2.0 : 1.0), {
           gain: 0.11, bright: 0.88, damp: 0.34, pan: (k % 2 === 0 ? -0.45 : 0.45), rev: 0.32, dly: 0.22, subBoost: 0.0,
         });
       }
-
-      // Booming Taiko + Bamboo woodblocks
       bus.playDrum(b * 16 + 0, "taiko", { gain: 1.0, pan: -0.15 });
       bus.playDrum(b * 16 + 6, "taiko", { gain: 0.72, pan: 0.20, pitch: 1.15 });
       bus.playDrum(b * 16 + 8, "taiko", { gain: 0.90, pan: 0.15 });
@@ -1055,178 +1151,253 @@ function buildStage1(intense = false) {
         bus.playDrum(b * 16 + 15, "tom", { pitch: 0.80, pan: 0.3 });
       }
       if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.55, pan: -0.35 });
-
-      const phr = (isB ? fluteB : fluteA)[b % 4];
+      const phr = (sec === 0 ? fluteA : sec === 1 ? fluteB : fluteC)[b % 4];
       schedulePhrase(bus, b, phr, (st, dur, note, prev) => {
         bus.playWind(st, dur, note, { gain: 0.22, pan: 0.06, rev: 0.42, dly: 0.22, prevNote: prev });
-      });
-    } else {
-      // Intense additive layer: battle Taiko war-rolls, heroic war-horns, high soaring counterpoint!
-      for (const tStep of [3, 13, 14, 15]) {
-        bus.playDrum(b * 16 + tStep, "taiko", { gain: 0.85, pitch: 1.25 - (tStep % 3) * 0.08, pan: (tStep % 2 === 0 ? -0.3 : 0.3) });
-      }
-      if (isFill) {
-        for (let k = 12; k < 16; k++) bus.playDrum(b * 16 + k, "snare", { gain: 0.72, pan: 0.2 });
-      }
-      if (b % 2 === 0) bus.playDrum(b * 16, "crash", { gain: 0.55, pan: 0.42 });
-
-      // Deep temple battle horns
-      bus.playWind(b * 16, 10, bN, { gain: 0.16, brass: true, pan: -0.32, rev: 0.35 });
-      const phr = (isB ? fluteB : fluteA)[b % 4];
-      schedulePhrase(bus, b, phr, (st, dur, note, prev) => {
-        const hi = n2f(note) * 2.0;
-        bus.playWind(st, dur, hi, { gain: 0.13, pan: -0.22, rev: 0.44, dly: 0.25, prevNote: prev ? n2f(prev) * 2.0 : null });
-        if (dur >= 3) {
-          bus.playWind(st, dur, n2f(note) * 0.749, { gain: 0.13, brass: true, pan: 0.28, rev: 0.30 });
+        if (sec === 2 && dur >= 3) {
+          bus.playWind(st, dur, n2f(note) * 0.5, { gain: 0.12, brass: true, pan: -0.28, rev: 0.34 });
         }
       });
     }
+    return bus.masterToStereoPCM(0.21);
   }
-  return bus.masterToStereoPCM(intense ? 0.14 : 0.20);
+
+  // CLIMAX ("Wrath of the Sanctum") - Standalone 138 BPM, 24 bars, E Phrygian Dominant War-Taiko & Shamisen Metal
+  const bus = new StudioBus(138, 24, 2, 414);
+  const progA = [
+    ["E1", ["E3", "G#3", "B3", "D4"]],
+    ["F1", ["F3", "A3", "C4", "E4"]],
+    ["G1", ["G3", "B3", "D4", "F4"]],
+    ["F1", ["F3", "A3", "C4", "E4"]],
+  ];
+  const progB = [
+    ["A1", ["A3", "C4", "E4", "G4"]],
+    ["G1", ["G3", "B3", "D4", "F4"]],
+    ["F1", ["F3", "A3", "C4", "E4"]],
+    ["E1", ["E3", "G#3", "B3", "E4"]],
+  ];
+  const warA = [
+    [[0, 2, "E5"], [2, 2, "F5"], [4, 2, "G#5"], [6, 2, "A5"], [8, 3, "B5"], [11, 2, "A5"], [13, 3, "G#5"]],
+    [[0, 2, "A5"], [2, 2, "G#5"], [4, 2, "F5"], [6, 2, "E5"], [8, 4, "F5"], [12, 4, "C5"]],
+    [[0, 2, "B5"], [2, 2, "A5"], [4, 2, "G5"], [6, 2, "F5"], [8, 2, "G5"], [10, 2, "A5"], [12, 4, "B5"]],
+    [[0, 2, "C6"], [2, 2, "B5"], [4, 2, "A5"], [6, 2, "G#5"], [8, 4, "F5"], [12, 4, "E5"]],
+  ];
+  const warB = [
+    [[0, 2, "E6"], [2, 2, "C6"], [4, 2, "A5"], [6, 2, "B5"], [8, 4, "C6"], [12, 2, "B5"], [14, 2, "A5"]],
+    [[0, 2, "D6"], [2, 2, "B5"], [4, 2, "G5"], [6, 2, "A5"], [8, 4, "B5"], [12, 4, "G5"]],
+    [[0, 2, "C6"], [2, 2, "A5"], [4, 2, "F5"], [6, 2, "G5"], [8, 4, "A5"], [12, 4, "F5"]],
+    [[0, 2, "B5"], [2, 2, "G#5"], [4, 2, "E5"], [6, 2, "G#5"], [8, 4, "B5"], [12, 4, "E6"]],
+  ];
+  for (let b = 0; b < 24; b++) {
+    const sec = Math.floor(b / 8);
+    const [bN, chNotes] = (sec === 1 ? progB : progA)[b % 4];
+    const bf = n2f(bN);
+    const isFill = (b % 4 === 3);
+
+    bus.playPadChord(b * 16, 16, chNotes, { gain: 0.16, choir: true, attack: 0.08, cutoff0: 950, cutoff1: 2400, rev: 0.42 });
+    bus.playBass(b * 16, 16, bN, { gain: 0.30, drive: 1.8, cutoff: 1050 });
+    // Heavy temple metal power chords + rapid shamisen/koto 16th ostinato
+    for (const cs of [0, 3, 6, 8, 12, 14]) {
+      bus.playPowerChord(b * 16 + cs, cs % 8 === 0 ? 3.5 : 1.5, bN, { gain: 0.19, palmMute: cs % 8 !== 0, drive: 3.6 });
+    }
+    for (let k = 0; k < 16; k += 2) {
+      const kn = chNotes[(k / 2 + b) % chNotes.length];
+      bus.playPluck(b * 16 + k, 1.5, n2f(kn) * (k % 4 === 0 ? 2.0 : 1.0), {
+        gain: 0.14, bright: 0.96, damp: 0.30, pan: k % 4 === 0 ? -0.52 : 0.52, rev: 0.25, subBoost: 0.0,
+      });
+    }
+    // Relentless war-taiko + double-time kick/snare
+    for (const k of [0, 2, 6, 8, 10, 14]) bus.playDrum(b * 16 + k, "taiko", { gain: k % 8 === 0 ? 1.0 : 0.78, pitch: k % 4 === 0 ? 1.0 : 1.18, pan: k % 4 === 0 ? -0.2 : 0.2 });
+    bus.playDrum(b * 16 + 4, "snare", { gain: 0.95 });
+    bus.playDrum(b * 16 + 12, "snare", { gain: 0.95 });
+    for (let h = 0; h < 16; h += 2) bus.playDrum(b * 16 + h, "wood", { gain: 0.68, pan: h % 4 === 0 ? 0.4 : -0.4, pitch: 1.15 });
+    if (isFill) {
+      for (let t = 12; t < 16; t++) bus.playDrum(b * 16 + t, "taiko", { gain: 0.9, pitch: 1.3 - (t - 12) * 0.1 });
+    }
+    if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.62, pan: 0.42 });
+    // War horns & soaring battle lead
+    bus.playWind(b * 16, 8, bN, { gain: 0.16, brass: true, pan: -0.32, rev: 0.34 });
+    const phr = (sec === 1 ? warB : warA)[b % 4];
+    schedulePhrase(bus, b, phr, (st, dur, note, prev) => {
+      bus.playWind(st, dur, note, { gain: 0.20, brass: sec >= 1, pan: 0.10, rev: 0.36, dly: 0.20, prevNote: prev });
+      if (sec === 2 && dur >= 2) {
+        bus.playSynthLead(st, dur, n2f(note) * 0.749, { gain: 0.13, pan: -0.26, rev: 0.26, cutoff0: 3600, cutoff1: 1100, drive: 2.0, squareMix: 0.32 });
+      }
+    });
+  }
+  return bus.masterToStereoPCM(0.21);
 }
 
 // ============================================================================
-// TRACK 7 & 8: STAGE 2 ABYSSAL TRENCH ("Bioluminescent Rush") - 164 BPM, 24 bars, B Phrygian DnB
+// TRACK 7: STAGE 2 ABYSSAL TRENCH BASE ("Bioluminescent Pulse") - 132 BPM, 24 bars, B Minor Electro-Break
+// TRACK 8: STAGE 2 ABYSSAL TRENCH CLIMAX ("Hadopelagic Overdrive") - 168 BPM, 24 bars, C# Minor Neuro DnB
 // ============================================================================
 function buildStage2(intense = false) {
-  const bus = new StudioBus(164, 24, 2, 505);
-  const prog = [
-    ["B1", ["B3", "C4", "D4", "F#4"]],  // Bm(b9) Phrygian
-    ["C2", ["C4", "E4", "G4", "B4"]],   // Cmaj7
-    ["A1", ["A3", "C4", "E4", "G4"]],   // Am7
-    ["F#1", ["F#3", "A3", "C#4", "E4"]], // F#m7
-    ["G1", ["G3", "B3", "D4", "F#4"]],  // Gmaj7
-    ["E1", ["E3", "G3", "B3", "D4"]],   // Em7
-    ["C2", ["C4", "E4", "G4", "B4"]],
-    ["F#1", ["F#3", "A#3", "C#4", "E4"]], // V7 turnaround
-  ];
-  const melA = [
-    [[0, 3, "B5"], [3, 3, "C6"], [6, 4, "D6"], [10, 6, "F#6"]],
-    [[0, 3, "E6"], [3, 3, "D6"], [6, 4, "C6"], [10, 6, "B5"]],
-    [[0, 3, "A5"], [3, 3, "B5"], [6, 4, "C6"], [10, 6, "E6"]],
-    [[0, 3, "D6"], [3, 3, "C#6"], [6, 4, "B5"], [10, 6, "A#5"]],
-  ];
-  const acidB = [
-    [[0, 2, "B4"], [2, 2, "B5"], [4, 2, "C5"], [6, 2, "B4"], [8, 2, "D5"], [10, 2, "F#5"], [12, 2, "C5"], [14, 2, "B4"]],
-    [[0, 2, "G4"], [2, 2, "B4"], [4, 2, "D5"], [6, 2, "G5"], [8, 2, "F#5"], [10, 2, "D5"], [12, 2, "C5"], [14, 2, "B4"]],
-    [[0, 2, "E4"], [2, 2, "G4"], [4, 2, "B4"], [6, 2, "E5"], [8, 2, "C5"], [10, 2, "G5"], [12, 2, "F#5"], [14, 2, "E5"]],
-    [[0, 2, "F#4"], [2, 2, "A#4"], [4, 2, "C#5"], [6, 2, "F#5"], [8, 2, "E5"], [10, 2, "C#5"], [12, 2, "B4"], [14, 2, "A#4"]],
-  ];
+  if (!intense) {
+    const bus = new StudioBus(132, 24, 2, 505);
+    const prog = [
+      ["B1", ["B3", "D4", "F#4", "A4"]],
+      ["G1", ["G3", "B3", "D4", "F#4"]],
+      ["A1", ["A3", "C#4", "E4", "G4"]],
+      ["F#1", ["F#3", "A3", "C#4", "E4"]],
+      ["E1", ["E3", "G3", "B3", "D4"]],
+      ["F#1", ["F#3", "A3", "C#4", "E4"]],
+      ["G1", ["G3", "B3", "D4", "F#4"]],
+      ["F#1", ["F#3", "A#3", "C#4", "E4"]],
+    ];
+    const melA = [
+      [[0, 3, "B5"], [3, 3, "D6"], [6, 4, "F#6"], [10, 6, "E6"]],
+      [[0, 3, "D6"], [3, 3, "B5"], [6, 4, "A5"], [10, 6, "G5"]],
+      [[0, 3, "A5"], [3, 3, "B5"], [6, 4, "C#6"], [10, 6, "E6"]],
+      [[0, 4, "F#6"], [4, 4, "E6"], [8, 4, "C#6"], [12, 4, "A#5"]],
+    ];
+    const melB = [
+      [[0, 2, "F#5"], [2, 2, "A5"], [4, 2, "B5"], [6, 2, "D6"], [8, 3, "C#6"], [12, 4, "B5"]],
+      [[0, 2, "G5"], [2, 2, "B5"], [4, 2, "D6"], [6, 2, "F#6"], [8, 3, "E6"], [12, 4, "D6"]],
+      [[0, 2, "E5"], [2, 2, "G5"], [4, 2, "B5"], [6, 2, "E6"], [8, 3, "D6"], [12, 4, "C#6"]],
+      [[0, 3, "F#6"], [3, 3, "E6"], [6, 2, "D6"], [8, 4, "C#6"], [12, 4, "A#5"]],
+    ];
+    for (let b = 0; b < 24; b++) {
+      const sec = Math.floor(b / 8);
+      const [bN, chNotes] = prog[b % 8];
+      const isFill = (b % 4 === 3);
 
-  for (let b = 0; b < 24; b++) {
-    const [bN, chNotes] = prog[b % 8];
-    const secB = (b >= 8 && b < 16);
-    const secC = (b >= 16);
-    const isFill = (b % 4 === 3);
-
-    if (!intense) {
-      // Base: Reese sub-bass + rolling DnB breakbeat + bioluminescent bell arps + deep pad
-      bus.playPadChord(b * 16, 16, chNotes, {
-        gain: 0.14, attack: 0.14, cutoff0: 550, cutoff1: secC ? 2200 : 1450, rev: 0.45,
-      });
-      bus.playBass(b * 16, 16, bN, { gain: 0.28, reese: true, drive: 1.5, cutoff: 820 });
-
-      // Bioluminescent delay bell arps
+      bus.playPadChord(b * 16, 16, chNotes, { gain: 0.14, attack: 0.14, cutoff0: 560, cutoff1: sec === 2 ? 2300 : 1550, rev: 0.45 });
+      bus.playBass(b * 16, 16, bN, { gain: 0.28, reese: true, drive: 1.5, cutoff: 840 });
       for (let k = 0; k < 8; k++) {
         const arpN = chNotes[(k + b) % chNotes.length];
         bus.playFM(b * 16 + k * 2, 2.2, n2f(arpN) * (k % 3 === 0 ? 2 : 1), {
-          gain: 0.085, modRatio: 3.0, modIndex: 1.8, modDecay: 8.0, decay: 4.5,
+          gain: 0.088, modRatio: 3.0, modIndex: 1.8, modDecay: 8.0, decay: 4.5,
           pan: (k % 2 === 0 ? -0.52 : 0.52), rev: 0.34, dly: 0.30,
         });
       }
-
-      // Two-step DnB breakbeat + ghost snares
       bus.playDrum(b * 16 + 0, "kick");
+      bus.playDrum(b * 16 + 6, "kick", { gain: 0.80 });
       bus.playDrum(b * 16 + 10, "kick");
       bus.playDrum(b * 16 + 4, "snare");
       bus.playDrum(b * 16 + 12, "snare");
-      bus.playDrum(b * 16 + 7, "ghost_snare", { pan: -0.18 });
-      bus.playDrum(b * 16 + 9, "ghost_snare", { pan: 0.18 });
+      bus.playDrum(b * 16 + 9, "ghost_snare", { pan: 0.20 });
       for (let h = 0; h < 16; h += 2) {
-        bus.playDrum(b * 16 + h, "hat", { gain: h % 4 === 2 ? 0.85 : 0.55, pan: 0.28 });
+        bus.playDrum(b * 16 + h, h === 14 ? "open_hat" : "hat", { gain: h % 4 === 2 ? 0.84 : 0.52, pan: 0.28 });
       }
       if (isFill) {
         for (let t = 12; t < 16; t++) bus.playDrum(b * 16 + t, "snare", { gain: 0.72 + (t - 12) * 0.07 });
       }
-      if (b % 8 === 0) bus.playDrum(b * 16, "crash", { gain: 0.60, pan: -0.4 });
-
-      if (secB || secC) {
-        schedulePhrase(bus, b, melA[b % 4], (st, dur, note, prev) => {
+      if (b % 8 === 0) bus.playDrum(b * 16, "crash", { gain: 0.58, pan: -0.4 });
+      if (sec >= 1) {
+        schedulePhrase(bus, b, (sec === 2 ? melB : melA)[b % 4], (st, dur, note, prev) => {
           bus.playSynthLead(st, dur, note, {
-            gain: 0.15, pan: 0.10, rev: 0.34, dly: 0.28, cutoff0: 3000, cutoff1: 900, squareMix: 0.25, slideFrom: prev,
+            gain: 0.16, pan: 0.10, rev: 0.34, dly: 0.28, cutoff0: 3100, cutoff1: 920, squareMix: 0.26, slideFrom: prev,
           });
         });
       }
-    } else {
-      // Intense additive stem: 303 Acid Lead Riff + riding breakbeat cymbals + snare rush!
-      for (let r = 0; r < 16; r += 2) {
-        bus.playDrum(b * 16 + r, "ride", { gain: r % 4 === 0 ? 0.75 : 0.52, pan: -0.38 });
-      }
-      if (isFill) {
-        for (let k = 8; k < 16; k++) bus.playDrum(b * 16 + k, "snare", { gain: 0.5 + (k - 8) * 0.06, pan: (k % 2 ? -0.25 : 0.25) });
-      }
-      if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.55, pan: 0.45 });
+    }
+    return bus.masterToStereoPCM(0.21);
+  }
 
-      schedulePhrase(bus, b, acidB[b % 4], (st, dur, note, prev) => {
-        bus.playSynthLead(st, dur, note, {
-          gain: 0.17, pan: -0.14, rev: 0.22, dly: 0.26, cutoff0: 4400, cutoff1: 680, res: 0.62, drive: 2.0, squareMix: 0.50, slideFrom: prev,
-        });
+  // CLIMAX ("Hadopelagic Overdrive") - Standalone 168 BPM, 24 bars, C# Minor Neuro Drum & Bass
+  const bus = new StudioBus(168, 24, 2, 515);
+  const prog = [
+    ["C#2", ["C#4", "E4", "G#4", "B4"]],
+    ["A1", ["A3", "C#4", "E4", "G#4"]],
+    ["B1", ["B3", "D#4", "F#4", "A4"]],
+    ["G#1", ["G#3", "C4", "D#4", "F#4"]],
+    ["F#1", ["F#3", "A3", "C#4", "E4"]],
+    ["A1", ["A3", "C#4", "E4", "G#4"]],
+    ["B1", ["B3", "D#4", "F#4", "B4"]],
+    ["G#1", ["G#3", "C4", "D#4", "G#4"]],
+  ];
+  const acidA = [
+    [[0, 2, "C#5"], [2, 2, "C#6"], [4, 2, "E5"], [6, 2, "G#5"], [8, 2, "B5"], [10, 2, "G#5"], [12, 2, "E5"], [14, 2, "C#5"]],
+    [[0, 2, "A4"], [2, 2, "C#5"], [4, 2, "E5"], [6, 2, "A5"], [8, 2, "G#5"], [10, 2, "E5"], [12, 2, "C#5"], [14, 2, "B4"]],
+    [[0, 2, "B4"], [2, 2, "D#5"], [4, 2, "F#5"], [6, 2, "B5"], [8, 2, "A5"], [10, 2, "F#5"], [12, 2, "D#5"], [14, 2, "B4"]],
+    [[0, 2, "G#4"], [2, 2, "C5"], [4, 2, "D#5"], [6, 2, "G#5"], [8, 2, "F#5"], [10, 2, "D#5"], [12, 2, "C5"], [14, 2, "G#4"]],
+  ];
+  const leadC = [
+    [[0, 4, "G#6"], [4, 2, "F#6"], [6, 2, "E6"], [8, 4, "C#6"], [12, 4, "E6"]],
+    [[0, 4, "A6"], [4, 2, "G#6"], [6, 2, "E6"], [8, 4, "C#6"], [12, 4, "B5"]],
+    [[0, 3, "B6"], [3, 3, "A6"], [6, 2, "G#6"], [8, 4, "F#6"], [12, 4, "D#6"]],
+    [[0, 4, "G#6"], [4, 4, "F#6"], [8, 4, "E6"], [12, 4, "C#6"]],
+  ];
+  for (let b = 0; b < 24; b++) {
+    const sec = Math.floor(b / 8);
+    const [bN, chNotes] = prog[b % 8];
+    const isFill = (b % 4 === 3);
+
+    bus.playPadChord(b * 16, 16, chNotes, { gain: 0.16, attack: 0.08, cutoff0: 1000, cutoff1: 2800, rev: 0.36 });
+    // Aggressive neuro Reese bass with mid-bar drop
+    bus.playBass(b * 16, 10, bN, { gain: 0.30, reese: true, drive: 2.2, cutoff: 1200 });
+    bus.playBass(b * 16 + 10, 6, n2f(bN) * 1.498, { gain: 0.28, reese: true, drive: 2.4, cutoff: 1500 });
+    // Furious 168 BPM Amen breakbeat + rides + snare rush fills
+    bus.playDrum(b * 16 + 0, "kick");
+    bus.playDrum(b * 16 + 10, "kick");
+    bus.playDrum(b * 16 + 4, "snare", { gain: 1.0 });
+    bus.playDrum(b * 16 + 12, "snare", { gain: 1.0 });
+    bus.playDrum(b * 16 + 7, "ghost_snare", { pan: -0.22 });
+    bus.playDrum(b * 16 + 9, "ghost_snare", { pan: 0.22 });
+    bus.playDrum(b * 16 + 15, "ghost_snare", { pan: -0.15 });
+    for (let h = 0; h < 16; h += 2) {
+      bus.playDrum(b * 16 + h, sec >= 1 ? "ride" : "hat", { gain: h % 4 === 0 ? 0.85 : 0.62, pan: h % 4 === 0 ? -0.32 : 0.32 });
+    }
+    if (isFill) {
+      for (let k = 8; k < 16; k++) bus.playDrum(b * 16 + k, "snare", { gain: 0.52 + (k - 8) * 0.06, pan: k % 2 ? -0.28 : 0.28 });
+    }
+    if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.60, pan: 0.44 });
+    // Blazing acid riff + soaring climax lead in Section C
+    schedulePhrase(bus, b, acidA[b % 4], (st, dur, note, prev) => {
+      bus.playSynthLead(st, dur, note, {
+        gain: 0.16, pan: -0.18, rev: 0.22, dly: 0.24, cutoff0: 4500, cutoff1: 720, res: 0.60, drive: 2.1, squareMix: 0.48, slideFrom: prev,
+      });
+    });
+    if (sec === 2) {
+      schedulePhrase(bus, b, leadC[b % 4], (st, dur, note, prev) => {
+        bus.playSynthLead(st, dur, note, { gain: 0.15, pan: 0.24, rev: 0.30, dly: 0.26, cutoff0: 4200, cutoff1: 1200, drive: 1.8, squareMix: 0.30, slideFrom: prev });
       });
     }
   }
-  return bus.masterToStereoPCM(intense ? 0.14 : 0.20);
+  return bus.masterToStereoPCM(0.21);
 }
 
 // ============================================================================
-// TRACK 9 & 10: BOSS ("Wrath of the Leviathan") - 146 BPM, 24 bars, A Harmonic Minor Metal
+// TRACK 9: BOSS BASE ("Wrath of the Leviathan") - 140 BPM, 24 bars, A Harmonic Minor Metal
+// TRACK 10: BOSS CLIMAX ("Abyssos Unleashed") - 164 BPM, 24 bars, B Harmonic Minor Symphonic Speed Metal
 // ============================================================================
 function buildBoss(intense = false) {
-  const bus = new StudioBus(146, 24, 2, 606);
-  const prog = [
-    ["A1", ["A3", "C4", "E4", "A4"]],   // Am
-    ["F1", ["F3", "A3", "C4", "F4"]],   // F
-    ["D2", ["D4", "F4", "A4", "D5"]],   // Dm
-    ["E1", ["E3", "G#3", "B3", "E4"]],  // E7 harmonic!
-    ["A1", ["A3", "C4", "E4", "A4"]],
-    ["G1", ["G3", "B3", "D4", "G4"]],   // G
-    ["F1", ["F3", "A3", "C4", "E4"]],   // Fmaj7
-    ["E1", ["E3", "G#3", "D4", "E4"]],  // E7
-  ];
-  const riffA = [
-    [[0, 2, "A4"], [2, 2, "B4"], [4, 2, "C5"], [6, 2, "E5"], [8, 2, "G#5"], [10, 2, "E5"], [12, 2, "C5"], [14, 2, "B4"]],
-    [[0, 2, "F4"], [2, 2, "A4"], [4, 2, "C5"], [6, 2, "F5"], [8, 2, "E5"], [10, 2, "C5"], [12, 2, "A4"], [14, 2, "G#4"]],
-    [[0, 2, "D5"], [2, 2, "E5"], [4, 2, "F5"], [6, 2, "A5"], [8, 2, "G#5"], [10, 2, "F5"], [12, 2, "E5"], [14, 2, "D5"]],
-    [[0, 3, "E5"], [3, 3, "G#5"], [6, 2, "B5"], [8, 4, "E6"], [12, 2, "D6"], [14, 2, "B5"]],
-  ];
-  const soloB = [
-    [[0, 1.5, "A5"], [1.5, 1.5, "C6"], [3, 1.5, "E6"], [4.5, 1.5, "A5"], [6, 2, "G#5"], [8, 2, "A5"], [10, 2, "B5"], [12, 2, "C6"], [14, 2, "E6"]],
-    [[0, 2, "F6"], [2, 2, "E6"], [4, 2, "D6"], [6, 2, "C6"], [8, 2, "B5"], [10, 2, "C6"], [12, 2, "D6"], [14, 2, "B5"]],
-    [[0, 2, "A5"], [2, 2, "G#5"], [4, 2, "A5"], [6, 2, "C6"], [8, 2, "D6"], [10, 2, "E6"], [12, 2, "F6"], [14, 2, "D6"]],
-    [[0, 3, "E6"], [3, 3, "G#6"], [6, 2, "E6"], [8, 4, "B5"], [12, 4, "G#5"]],
-  ];
+  if (!intense) {
+    const bus = new StudioBus(140, 24, 2, 606);
+    const prog = [
+      ["A1", ["A3", "C4", "E4", "A4"]],
+      ["F1", ["F3", "A3", "C4", "F4"]],
+      ["D2", ["D4", "F4", "A4", "D5"]],
+      ["E1", ["E3", "G#3", "B3", "E4"]],
+      ["A1", ["A3", "C4", "E4", "A4"]],
+      ["G1", ["G3", "B3", "D4", "G4"]],
+      ["F1", ["F3", "A3", "C4", "E4"]],
+      ["E1", ["E3", "G#3", "D4", "E4"]],
+    ];
+    const riffA = [
+      [[0, 2, "A4"], [2, 2, "B4"], [4, 2, "C5"], [6, 2, "E5"], [8, 2, "G#5"], [10, 2, "E5"], [12, 2, "C5"], [14, 2, "B4"]],
+      [[0, 2, "F4"], [2, 2, "A4"], [4, 2, "C5"], [6, 2, "F5"], [8, 2, "E5"], [10, 2, "C5"], [12, 2, "A4"], [14, 2, "G#4"]],
+      [[0, 2, "D5"], [2, 2, "E5"], [4, 2, "F5"], [6, 2, "A5"], [8, 2, "G#5"], [10, 2, "F5"], [12, 2, "E5"], [14, 2, "D5"]],
+      [[0, 3, "E5"], [3, 3, "G#5"], [6, 2, "B5"], [8, 4, "E6"], [12, 2, "D6"], [14, 2, "B5"]],
+    ];
+    const soloB = [
+      [[0, 1.5, "A5"], [1.5, 1.5, "C6"], [3, 1.5, "E6"], [4.5, 1.5, "A5"], [6, 2, "G#5"], [8, 2, "A5"], [10, 2, "B5"], [12, 2, "C6"], [14, 2, "E6"]],
+      [[0, 2, "F6"], [2, 2, "E6"], [4, 2, "D6"], [6, 2, "C6"], [8, 2, "B5"], [10, 2, "C6"], [12, 2, "D6"], [14, 2, "B5"]],
+      [[0, 2, "A5"], [2, 2, "G#5"], [4, 2, "A5"], [6, 2, "C6"], [8, 2, "D6"], [10, 2, "E6"], [12, 2, "F6"], [14, 2, "D6"]],
+      [[0, 3, "E6"], [3, 3, "G#6"], [6, 2, "E6"], [8, 4, "B5"], [12, 4, "G#5"]],
+    ];
+    for (let b = 0; b < 24; b++) {
+      const sec = Math.floor(b / 8);
+      const [bN, chNotes] = prog[b % 8];
+      const isFill = (b % 4 === 3);
 
-  for (let b = 0; b < 24; b++) {
-    const [bN, chNotes] = prog[b % 8];
-    const secB = (b >= 8 && b < 16);
-    const secC = (b >= 16);
-    const isFill = (b % 4 === 3);
-
-    if (!intense) {
-      // Base: Double-tracked metal guitar chugs, gothic choir/organ, thunderous metal kick/snare
-      bus.playPadChord(b * 16, 16, chNotes, {
-        gain: 0.14, choir: true, attack: 0.08, cutoff0: 950, cutoff1: 2100, rev: 0.42,
-      });
+      bus.playPadChord(b * 16, 16, chNotes, { gain: 0.14, choir: true, attack: 0.08, cutoff0: 950, cutoff1: 2150, rev: 0.42 });
       bus.playBass(b * 16, 16, bN, { gain: 0.30, drive: 1.8, cutoff: 1100 });
-
-      // Driving galloping palm-mute chugs + accented power chords
       for (const chStep of [0, 2, 3, 4, 6, 8, 10, 12, 14]) {
         const openChord = (chStep === 0 || chStep === 8);
-        bus.playPowerChord(b * 16 + chStep, openChord ? 3.5 : 1.5, bN, {
-          gain: openChord ? 0.22 : 0.18, palmMute: !openChord, drive: 4.0,
-        });
+        bus.playPowerChord(b * 16 + chStep, openChord ? 3.5 : 1.5, bN, { gain: openChord ? 0.22 : 0.18, palmMute: !openChord, drive: 4.0 });
       }
-
-      // Metal Drums
       for (const kStep of [0, 2, 6, 8, 10]) bus.playDrum(b * 16 + kStep, "kick");
       bus.playDrum(b * 16 + 4, "snare");
       bus.playDrum(b * 16 + 12, "snare");
@@ -1236,37 +1407,76 @@ function buildBoss(intense = false) {
         bus.playDrum(b * 16 + 14, "tom", { pitch: 0.95, pan: 0.0 });
         bus.playDrum(b * 16 + 15, "tom", { pitch: 0.72, pan: 0.35 });
       }
-      if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.65, pan: -0.45 });
-
-      const phr = (secC ? soloB : riffA)[b % 4];
-      schedulePhrase(bus, b, phr, (st, dur, note, prev) => {
-        bus.playSynthLead(st, dur, note, {
-          gain: 0.18, pan: 0.10, rev: 0.26, dly: 0.22, cutoff0: 3800, cutoff1: 1200, drive: 2.4, squareMix: 0.35, slideFrom: prev,
-        });
-      });
-    } else {
-      // Intense additive stem: Double-kick thrash drums, twin-guitar shred harmony (+3rd / +oct), heroic brass!
-      for (let d = 1; d < 16; d += 2) {
-        bus.playDrum(b * 16 + d, "kick", { gain: 0.75 });
-      }
-      if (b % 2 === 0) bus.playDrum(b * 16, "crash", { gain: 0.60, pan: 0.45 });
-      if (isFill) {
-        for (let s = 12; s < 16; s++) bus.playDrum(b * 16 + s, "snare", { gain: 0.85, pan: (s % 2 ? -0.3 : 0.3) });
-      }
-      if (secB || secC) {
-        bus.playWind(b * 16, 8, bN, { gain: 0.15, brass: true, pan: -0.25, rev: 0.30 });
-      }
-      const phr = (secC ? soloB : riffA)[b % 4];
-      schedulePhrase(bus, b, phr, (st, dur, note, prev) => {
-        // Twin guitar third-above harmony
-        const harmF = n2f(note) * 1.2599;
-        bus.playSynthLead(st, dur, harmF, {
-          gain: 0.16, pan: -0.32, rev: 0.26, dly: 0.24, cutoff0: 4200, cutoff1: 1400, drive: 2.6, squareMix: 0.38, slideFrom: prev ? n2f(prev) * 1.2599 : null,
-        });
+      if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.64, pan: -0.45 });
+      schedulePhrase(bus, b, (sec === 2 ? soloB : riffA)[b % 4], (st, dur, note, prev) => {
+        bus.playSynthLead(st, dur, note, { gain: 0.18, pan: 0.10, rev: 0.26, dly: 0.22, cutoff0: 3800, cutoff1: 1200, drive: 2.4, squareMix: 0.35, slideFrom: prev });
       });
     }
+    return bus.masterToStereoPCM(0.21);
   }
-  return bus.masterToStereoPCM(intense ? 0.15 : 0.21);
+
+  // CLIMAX ("Abyssos Unleashed") - Standalone 164 BPM, 24 bars, B Harmonic Minor Symphonic Speed Metal
+  const bus = new StudioBus(164, 24, 2, 616);
+  const prog = [
+    ["B1", ["B3", "D4", "F#4", "B4"]],
+    ["G1", ["G3", "B3", "D4", "G4"]],
+    ["E1", ["E3", "G3", "B3", "E4"]],
+    ["F#1", ["F#3", "A#3", "C#4", "F#4"]],
+    ["B1", ["B3", "D4", "F#4", "B4"]],
+    ["A1", ["A3", "C#4", "E4", "A4"]],
+    ["G1", ["G3", "B3", "D4", "F#4"]],
+    ["F#1", ["F#3", "A#3", "C#4", "E4"]],
+  ];
+  const shredA = [
+    [[0, 2, "B5"], [2, 2, "C#6"], [4, 2, "D6"], [6, 2, "F#6"], [8, 2, "A#6"], [10, 2, "F#6"], [12, 2, "D6"], [14, 2, "C#6"]],
+    [[0, 2, "G5"], [2, 2, "B5"], [4, 2, "D6"], [6, 2, "G6"], [8, 2, "F#6"], [10, 2, "D6"], [12, 2, "B5"], [14, 2, "A#5"]],
+    [[0, 2, "E5"], [2, 2, "G5"], [4, 2, "B5"], [6, 2, "E6"], [8, 2, "D6"], [10, 2, "C#6"], [12, 2, "B5"], [14, 2, "G5"]],
+    [[0, 2, "F#5"], [2, 2, "A#5"], [4, 2, "C#6"], [6, 2, "F#6"], [8, 4, "E6"], [12, 4, "C#6"]],
+  ];
+  const fanfareB = [
+    [[0, 4, "F#6"], [4, 2, "D6"], [6, 2, "B5"], [8, 4, "C#6"], [12, 4, "F#6"]],
+    [[0, 4, "G6"], [4, 2, "D6"], [6, 2, "B5"], [8, 4, "D6"], [12, 4, "G6"]],
+    [[0, 4, "E6"], [4, 2, "B5"], [6, 2, "G5"], [8, 4, "B5"], [12, 4, "E6"]],
+    [[0, 4, "F#6"], [4, 4, "A#6"], [8, 4, "F#6"], [12, 4, "C#6"]],
+  ];
+  for (let b = 0; b < 24; b++) {
+    const sec = Math.floor(b / 8);
+    const [bN, chNotes] = prog[b % 8];
+    const isFill = (b % 4 === 3);
+
+    bus.playPadChord(b * 16, 16, chNotes, { gain: 0.16, choir: true, attack: 0.06, cutoff0: 1100, cutoff1: 2700, rev: 0.42 });
+    bus.playBass(b * 16, 16, bN, { gain: 0.30, drive: 2.0, cutoff: 1200 });
+    // Harpsichord/FM gothic arpeggios
+    for (let k = 0; k < 8; k++) {
+      bus.playFM(b * 16 + k * 2, 1.8, n2f(chNotes[k % chNotes.length]) * 2.0, {
+        gain: 0.09, modRatio: 2.0, modIndex: 2.8, modDecay: 8.5, decay: 5.5, pan: k % 2 ? 0.55 : -0.55, rev: 0.28,
+      });
+    }
+    // Blistering speed-metal power chords
+    for (let cs = 0; cs < 16; cs += 2) {
+      const openC = (cs === 0 || cs === 8);
+      bus.playPowerChord(b * 16 + cs, openC ? 3.2 : 1.5, bN, { gain: openC ? 0.22 : 0.17, palmMute: !openC, drive: 4.2 });
+    }
+    // Relentless double-bass thrash drums
+    for (let d = 0; d < 16; d += 2) bus.playDrum(b * 16 + d, "kick", { gain: d % 4 === 0 ? 0.96 : 0.80 });
+    bus.playDrum(b * 16 + 4, "snare", { gain: 1.0 });
+    bus.playDrum(b * 16 + 12, "snare", { gain: 1.0 });
+    for (let h = 0; h < 16; h += 2) bus.playDrum(b * 16 + h, "ride", { gain: 0.72, pan: 0.36 });
+    if (isFill) {
+      for (let s = 12; s < 16; s++) bus.playDrum(b * 16 + s, "snare", { gain: 0.88, pan: s % 2 ? -0.3 : 0.3 });
+    }
+    if (b % 2 === 0) bus.playDrum(b * 16, "crash", { gain: 0.60, pan: b % 4 === 0 ? -0.45 : 0.45 });
+    // Twin-guitar harmonized lead + epic brass fanfare
+    const phr = (sec === 1 ? fanfareB : shredA)[b % 4];
+    schedulePhrase(bus, b, phr, (st, dur, note, prev) => {
+      bus.playSynthLead(st, dur, note, { gain: 0.17, pan: 0.28, rev: 0.26, dly: 0.22, cutoff0: 4400, cutoff1: 1300, drive: 2.5, squareMix: 0.36, slideFrom: prev });
+      bus.playSynthLead(st, dur, n2f(note) * 1.1892, { gain: 0.13, pan: -0.32, rev: 0.26, dly: 0.24, cutoff0: 4000, cutoff1: 1200, drive: 2.4, squareMix: 0.34 });
+      if (sec === 1) {
+        bus.playWind(st, dur, n2f(note) * 0.5, { gain: 0.15, brass: true, pan: 0.0, rev: 0.32 });
+      }
+    });
+  }
+  return bus.masterToStereoPCM(0.21);
 }
 
 // ============================================================================
@@ -1426,39 +1636,37 @@ function buildArcadeMap() {
 }
 
 // ============================================================================
-// TRACK 14 & 15: DESTINED RIVAL / GATEKEEPER ("Abyssal Rivalry") - 148 BPM, 16 bars, F# Phrygian
+// TRACK 14: ARCADE RIVAL BASE ("Abyssal Rivalry") - 136 BPM, 24 bars, F# Phrygian
+// TRACK 15: ARCADE RIVAL CLIMAX ("Rival Overdrive") - 156 BPM, 24 bars, G# Minor Showdown
 // ============================================================================
 function buildArcadeRival(intense = false) {
-  const bus = new StudioBus(148, 16, 2, 902);
-  const prog = [
-    ["F#1", ["F#3", "A3", "C#4", "E4"]],
-    ["G1", ["G3", "B3", "D4", "F#4"]],
-    ["E1", ["E3", "G3", "B3", "D4"]],
-    ["C#2", ["C#4", "F4", "G#4", "B4"]],
-  ];
-  const riffA = [
-    [[0, 2, "F#5"], [2, 2, "G5"], [4, 2, "A5"], [6, 2, "C#6"], [8, 2, "B5"], [10, 2, "A5"], [12, 2, "G5"], [14, 2, "F#5"]],
-    [[0, 3, "G5"], [3, 3, "B5"], [6, 2, "D6"], [8, 4, "C#6"], [12, 2, "B5"], [14, 2, "G5"]],
-    [[0, 2, "E5"], [2, 2, "G5"], [4, 2, "B5"], [6, 2, "E6"], [8, 2, "D6"], [10, 2, "C#6"], [12, 2, "B5"], [14, 2, "A5"]],
-    [[0, 3, "C#6"], [3, 3, "F6"], [6, 4, "G#6"], [10, 3, "F#6"], [13, 3, "E6"]],
-  ];
-  const riffB = [
-    [[0, 2, "A5"], [2, 2, "B5"], [4, 2, "C#6"], [6, 2, "E6"], [8, 2, "D6"], [10, 2, "C#6"], [12, 2, "B5"], [14, 2, "A5"]],
-    [[0, 2, "B5"], [2, 2, "D6"], [4, 2, "G6"], [6, 2, "F#6"], [8, 4, "E6"], [12, 4, "D6"]],
-    [[0, 2, "G5"], [2, 2, "B5"], [4, 2, "E6"], [6, 2, "D6"], [8, 2, "C#6"], [10, 2, "B5"], [12, 2, "A5"], [14, 2, "G5"]],
-    [[0, 2, "F6"], [2, 2, "G#6"], [4, 2, "C#6"], [6, 2, "F6"], [8, 4, "E6"], [12, 4, "C#6"]],
-  ];
-
-  for (let b = 0; b < 16; b++) {
-    const [bN, chNotes] = prog[b % 4];
-    const isFill = (b % 4 === 3);
-    if (!intense) {
-      bus.playPadChord(b * 16, 16, chNotes, {
-        gain: 0.13, attack: 0.10, cutoff0: 780, cutoff1: 1900, rev: 0.36,
-      });
+  if (!intense) {
+    const bus = new StudioBus(136, 24, 2, 902);
+    const prog = [
+      ["F#1", ["F#3", "A3", "C#4", "E4"]],
+      ["G1", ["G3", "B3", "D4", "F#4"]],
+      ["E1", ["E3", "G3", "B3", "D4"]],
+      ["C#2", ["C#4", "F4", "G#4", "B4"]],
+    ];
+    const riffA = [
+      [[0, 2, "F#5"], [2, 2, "G5"], [4, 2, "A5"], [6, 2, "C#6"], [8, 2, "B5"], [10, 2, "A5"], [12, 2, "G5"], [14, 2, "F#5"]],
+      [[0, 3, "G5"], [3, 3, "B5"], [6, 2, "D6"], [8, 4, "C#6"], [12, 2, "B5"], [14, 2, "G5"]],
+      [[0, 2, "E5"], [2, 2, "G5"], [4, 2, "B5"], [6, 2, "E6"], [8, 2, "D6"], [10, 2, "C#6"], [12, 2, "B5"], [14, 2, "A5"]],
+      [[0, 3, "C#6"], [3, 3, "F6"], [6, 4, "G#6"], [10, 3, "F#6"], [13, 3, "E6"]],
+    ];
+    const riffB = [
+      [[0, 2, "A5"], [2, 2, "B5"], [4, 2, "C#6"], [6, 2, "E6"], [8, 2, "D6"], [10, 2, "C#6"], [12, 2, "B5"], [14, 2, "A5"]],
+      [[0, 2, "B5"], [2, 2, "D6"], [4, 2, "G6"], [6, 2, "F#6"], [8, 4, "E6"], [12, 4, "D6"]],
+      [[0, 2, "G5"], [2, 2, "B5"], [4, 2, "E6"], [6, 2, "D6"], [8, 2, "C#6"], [10, 2, "B5"], [12, 2, "A5"], [14, 2, "G5"]],
+      [[0, 2, "F6"], [2, 2, "G#6"], [4, 2, "C#6"], [6, 2, "F6"], [8, 4, "E6"], [12, 4, "C#6"]],
+    ];
+    for (let b = 0; b < 24; b++) {
+      const sec = Math.floor(b / 8);
+      const [bN, chNotes] = prog[b % 4];
+      const isFill = (b % 4 === 3);
+      bus.playPadChord(b * 16, 16, chNotes, { gain: 0.13, attack: 0.10, cutoff0: 780, cutoff1: 1950, rev: 0.36 });
       for (let st = 0; st < 16; st += 2) {
-        const oct = (st % 4 === 2) ? 2.0 : 1.0;
-        bus.playBass(b * 16 + st, 1.8, n2f(bN) * oct, { gain: 0.28, drive: 1.7, cutoff: 1050, decay: 3.5 });
+        bus.playBass(b * 16 + st, 1.8, n2f(bN) * (st % 4 === 2 ? 2.0 : 1.0), { gain: 0.28, drive: 1.7, cutoff: 1050, decay: 3.5 });
       }
       bus.playDrum(b * 16 + 0, "kick");
       bus.playDrum(b * 16 + 6, "kick", { gain: 0.85 });
@@ -1466,34 +1674,66 @@ function buildArcadeRival(intense = false) {
       bus.playDrum(b * 16 + 4, "snare");
       bus.playDrum(b * 16 + 12, "snare");
       bus.playDrum(b * 16 + 7, "ghost_snare", { pan: -0.22 });
-      for (let h = 0; h < 16; h += 2) {
-        bus.playDrum(b * 16 + h, "hat", { gain: h % 4 === 2 ? 0.84 : 0.56, pan: 0.3 });
-      }
+      for (let h = 0; h < 16; h += 2) bus.playDrum(b * 16 + h, "hat", { gain: h % 4 === 2 ? 0.84 : 0.56, pan: 0.3 });
       if (isFill) {
         for (let t = 12; t < 16; t++) bus.playDrum(b * 16 + t, "snare", { gain: 0.72 + (t - 12) * 0.06 });
       }
       if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.58, pan: -0.4 });
-
-      schedulePhrase(bus, b, riffA[b % 4], (st, dur, note, prev) => {
-        bus.playSynthLead(st, dur, note, {
-          gain: 0.17, pan: 0.12, rev: 0.25, dly: 0.22, cutoff0: 3600, cutoff1: 1100, drive: 2.0, squareMix: 0.32, slideFrom: prev,
-        });
-      });
-    } else {
-      for (let h = 1; h < 16; h += 2) {
-        bus.playDrum(b * 16 + h, "open_hat", { gain: 0.50, pan: -0.35 });
-      }
-      if (b % 2 === 0) bus.playDrum(b * 16 + 8, "crash", { gain: 0.48, pan: 0.42 });
-      bus.playPowerChord(b * 16 + 0, 6.0, bN, { gain: 0.17, palmMute: false, drive: 3.4 });
-      bus.playPowerChord(b * 16 + 8, 6.0, bN, { gain: 0.17, palmMute: false, drive: 3.4 });
-      schedulePhrase(bus, b, riffB[b % 4], (st, dur, note, prev) => {
-        bus.playWind(st, dur, note, {
-          gain: 0.16, brass: true, pan: -0.28, rev: 0.28, dly: 0.22, prevNote: prev,
-        });
+      schedulePhrase(bus, b, (sec === 1 ? riffB : riffA)[b % 4], (st, dur, note, prev) => {
+        bus.playSynthLead(st, dur, note, { gain: 0.17, pan: 0.12, rev: 0.25, dly: 0.22, cutoff0: 3600, cutoff1: 1100, drive: 2.0, squareMix: 0.32, slideFrom: prev });
       });
     }
+    return bus.masterToStereoPCM(0.21);
   }
-  return bus.masterToStereoPCM(intense ? 0.15 : 0.21);
+
+  // CLIMAX ("Rival Overdrive") - Standalone 156 BPM, 24 bars, G# Minor Anime Rival Showdown
+  const bus = new StudioBus(156, 24, 2, 912);
+  const prog = [
+    ["G#1", ["G#3", "B3", "D#4", "F#4"]],
+    ["E1", ["E3", "G#3", "B3", "E4"]],
+    ["F#1", ["F#3", "A#3", "C#4", "F#4"]],
+    ["D#1", ["D#3", "G3", "A#3", "D#4"]],
+  ];
+  const heroA = [
+    [[0, 2, "G#5"], [2, 2, "B5"], [4, 2, "D#6"], [6, 2, "F#6"], [8, 2, "E6"], [10, 2, "D#6"], [12, 4, "B5"]],
+    [[0, 2, "E5"], [2, 2, "G#5"], [4, 2, "B5"], [6, 2, "E6"], [8, 4, "D#6"], [12, 4, "B5"]],
+    [[0, 2, "F#5"], [2, 2, "A#5"], [4, 2, "C#6"], [6, 2, "F#6"], [8, 2, "E6"], [10, 2, "C#6"], [12, 4, "A#5"]],
+    [[0, 2, "D#6"], [2, 2, "G6"], [4, 2, "A#6"], [6, 2, "G6"], [8, 4, "F#6"], [12, 4, "D#6"]],
+  ];
+  const heroB = [
+    [[0, 4, "D#6"], [4, 2, "E6"], [6, 2, "F#6"], [8, 4, "G#6"], [12, 4, "D#6"]],
+    [[0, 4, "E6"], [4, 2, "D#6"], [6, 2, "B5"], [8, 4, "G#5"], [12, 4, "B5"]],
+    [[0, 4, "C#6"], [4, 2, "D#6"], [6, 2, "E6"], [8, 4, "F#6"], [12, 4, "C#6"]],
+    [[0, 2, "D#6"], [2, 2, "F#6"], [4, 4, "G#6"], [8, 4, "F#6"], [12, 4, "D#6"]],
+  ];
+  for (let b = 0; b < 24; b++) {
+    const sec = Math.floor(b / 8);
+    const [bN, chNotes] = prog[b % 4];
+    const isFill = (b % 4 === 3);
+
+    bus.playPadChord(b * 16, 16, chNotes, { gain: 0.15, attack: 0.08, cutoff0: 1000, cutoff1: 2500, rev: 0.34 });
+    for (let st = 0; st < 16; st += 2) {
+      bus.playBass(b * 16 + st, 1.8, n2f(bN) * (st % 4 === 2 ? 2.0 : 1.0), { gain: 0.29, drive: 1.9, cutoff: 1180, decay: 3.4 });
+    }
+    for (const cs of [0, 2, 4, 6, 8, 10, 12, 14]) {
+      const openC = (cs === 0 || cs === 8);
+      bus.playPowerChord(b * 16 + cs, openC ? 3.2 : 1.5, bN, { gain: openC ? 0.21 : 0.16, palmMute: !openC, drive: 3.9 });
+    }
+    for (const k of [0, 2, 6, 8, 10, 14]) bus.playDrum(b * 16 + k, "kick", { gain: k % 8 === 0 ? 1.0 : 0.85 });
+    bus.playDrum(b * 16 + 4, "snare", { gain: 1.0 });
+    bus.playDrum(b * 16 + 12, "snare", { gain: 1.0 });
+    for (let h = 0; h < 16; h += 2) bus.playDrum(b * 16 + h, h % 4 === 2 ? "open_hat" : "ride", { gain: 0.68, pan: 0.34 });
+    if (isFill) {
+      for (let t = 12; t < 16; t++) bus.playDrum(b * 16 + t, "snare", { gain: 0.86, pan: t % 2 ? -0.3 : 0.3 });
+    }
+    if (b % 4 === 0) bus.playDrum(b * 16, "crash", { gain: 0.60, pan: -0.42 });
+    const phr = (sec === 1 ? heroB : heroA)[b % 4];
+    schedulePhrase(bus, b, phr, (st, dur, note, prev) => {
+      bus.playSynthLead(st, dur, note, { gain: 0.17, pan: 0.22, rev: 0.26, dly: 0.22, cutoff0: 4200, cutoff1: 1200, drive: 2.2, squareMix: 0.34, slideFrom: prev });
+      bus.playWind(st, dur, n2f(note) * 0.5, { gain: 0.14, brass: true, pan: -0.26, rev: 0.28 });
+    });
+  }
+  return bus.masterToStereoPCM(0.21);
 }
 
 // ============================================================================
@@ -1557,7 +1797,6 @@ const tracks = [
   ["stage_2_intense.wav", () => buildStage2(true)],
   ["boss_base.wav", () => buildBoss(false)],
   ["boss_intense.wav", () => buildBoss(true)],
-  ["bonus.wav", buildBonus],
   ["victory.wav", buildVictory],
   ["arcade_map.wav", buildArcadeMap],
   ["arcade_rival_base.wav", () => buildArcadeRival(false)],

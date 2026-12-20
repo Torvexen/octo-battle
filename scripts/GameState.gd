@@ -24,6 +24,8 @@ var stage_id: int = StageId.CORAL_REEF
 var language: String = "en" # "he" or "en"
 var sound_enabled: bool = true
 var music_enabled: bool = true
+var sound_volume: float = 0.85
+var music_volume: float = 0.85
 var match_length: int = MatchLength.STANDARD
 var rounds_to_win: int = 2
 var replay_playback_active: bool = false
@@ -95,6 +97,9 @@ const STRINGS: Dictionary = {
 		"guide_btn": "מדריך",
 		"settings_btn": "הגדרות",
 		"settings_title": "הגדרות",
+		"vol_music": "מוזיקה",
+		"vol_sfx": "אפקטים",
+		"vol_off": "כבוי",
 		"records_title": "שיאים והישגים",
 		"guide_tab_controls": "שליטה",
 		"guide_tab_mechanics": "חוקי הקרב",
@@ -353,6 +358,9 @@ const STRINGS: Dictionary = {
 		"guide_btn": "Guide",
 		"settings_btn": "Settings",
 		"settings_title": "SETTINGS",
+		"vol_music": "Music",
+		"vol_sfx": "SFX",
+		"vol_off": "OFF",
 		"records_title": "RECORDS & TROPHIES",
 		"guide_tab_controls": "Controls",
 		"guide_tab_mechanics": "Mechanics",
@@ -788,6 +796,8 @@ func load_save() -> void:
 		language = raw_lang if raw_lang in ["en", "he"] else "en"
 		sound_enabled = bool(cfg.get_value("settings", "sound_enabled", true))
 		music_enabled = bool(cfg.get_value("settings", "music_enabled", true))
+		sound_volume = clampf(float(cfg.get_value("settings", "sound_volume", 0.85)), 0.0, 1.0)
+		music_volume = clampf(float(cfg.get_value("settings", "music_volume", 0.85)), 0.0, 1.0)
 		ai_difficulty = clampi(int(cfg.get_value("settings", "ai_difficulty", AIDifficulty.MEDIUM)), 0, 2)
 		touch_mode = clampi(int(cfg.get_value("settings", "touch_mode", TouchMode.AUTO)), 0, 2)
 		match_length = clampi(int(cfg.get_value("settings", "match_length", MatchLength.STANDARD)), 0, 2)
@@ -842,6 +852,8 @@ func save_progress() -> void:
 	cfg.set_value("settings", "language", language)
 	cfg.set_value("settings", "sound_enabled", sound_enabled)
 	cfg.set_value("settings", "music_enabled", music_enabled)
+	cfg.set_value("settings", "sound_volume", sound_volume)
+	cfg.set_value("settings", "music_volume", music_volume)
 	cfg.set_value("settings", "ai_difficulty", ai_difficulty)
 	cfg.set_value("settings", "touch_mode", touch_mode)
 	cfg.set_value("settings", "match_length", match_length)
@@ -1617,6 +1629,28 @@ func make_ocean_btn_style(
 	sb.content_margin_top = float(pad_v)
 	sb.content_margin_bottom = float(pad_v)
 	return sb
+
+
+## Applies rounded ocean-themed track, fill bar, and focus styles to an HSlider control.
+func style_ocean_slider(sl: HSlider, fill_col: Color = Color("#38bdf8")) -> void:
+	sl.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	sl.custom_minimum_size = Vector2(maxf(sl.custom_minimum_size.x, 140.0), maxf(sl.custom_minimum_size.y, 28.0))
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.05, 0.12, 0.22, 0.92)
+	track.border_color = Color(fill_col.r, fill_col.g, fill_col.b, 0.42)
+	track.set_border_width_all(1)
+	track.set_corner_radius_all(6)
+	track.content_margin_top = 6
+	track.content_margin_bottom = 6
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(fill_col.r, fill_col.g, fill_col.b, 0.88)
+	fill.set_corner_radius_all(6)
+	var fill_hi := StyleBoxFlat.new()
+	fill_hi.bg_color = fill_col.lightened(0.22)
+	fill_hi.set_corner_radius_all(6)
+	sl.add_theme_stylebox_override("slider", track)
+	sl.add_theme_stylebox_override("grabber_area", fill)
+	sl.add_theme_stylebox_override("grabber_area_highlight", fill_hi)
 
 
 func style_ocean_button(

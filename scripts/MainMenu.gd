@@ -367,7 +367,7 @@ func _build_settings_modal() -> void:
 	_bind_backdrop_close(_settings_overlay, _settings_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 11)
+	vbox.add_theme_constant_override("separation", 9)
 	panel.add_child(vbox)
 
 	var title := Label.new()
@@ -449,38 +449,113 @@ func _build_settings_modal() -> void:
 		pace_row.add_child(pb)
 		_focus_map[p_key] = pb
 
-	# Audio Row
-	var audio_row := HBoxContainer.new()
-	audio_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	audio_row.add_theme_constant_override("separation", 12)
-	GameState.apply_row_dir(audio_row)
-	vbox.add_child(audio_row)
+	# Audio Volume Sliders (Music & SFX)
+	var mus_row := HBoxContainer.new()
+	mus_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	mus_row.add_theme_constant_override("separation", 10)
+	GameState.apply_row_dir(mus_row)
+	vbox.add_child(mus_row)
 
-	var snd_col: Color = Color("#0284c7") if GameState.sound_enabled else Color("#475569")
-	var btn_snd := _make_menu_btn(GameState.t("sound_on") if GameState.sound_enabled else GameState.t("sound_off"), snd_col, 40.0, false, 16)
-	btn_snd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_snd.pressed.connect(func():
-		GameState.sound_enabled = not GameState.sound_enabled
-		if GameState.sound_enabled:
-			SfxPlayer.play("ui_move", 0.04, -6.0)
-		GameState.save_progress()
-		_rebuild_ui("sound", "settings")
-	)
-	audio_row.add_child(btn_snd)
-	_focus_map["sound"] = btn_snd
-
-	var mus_col: Color = Color("#0284c7") if GameState.music_enabled else Color("#475569")
-	var btn_mus := _make_menu_btn(GameState.t("music_on") if GameState.music_enabled else GameState.t("music_off"), mus_col, 40.0, false, 16)
-	btn_mus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var mus_on_init: bool = GameState.music_enabled and GameState.music_volume > 0.001
+	var btn_mus := _make_menu_btn(GameState.t("vol_music"), Color("#0284c7") if mus_on_init else Color("#475569"), 36.0, false, 15)
+	btn_mus.custom_minimum_size = Vector2(134.0, 36.0)
+	var mus_slider := HSlider.new()
+	mus_slider.min_value = 0.0
+	mus_slider.max_value = 100.0
+	mus_slider.step = 5.0
+	mus_slider.value = roundf(GameState.music_volume * 100.0) if GameState.music_enabled else 0.0
+	mus_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mus_slider.custom_minimum_size = Vector2(220.0, 30.0)
+	GameState.style_ocean_slider(mus_slider, Color("#38bdf8"))
+	var mus_pct := Label.new()
+	mus_pct.custom_minimum_size = Vector2(56.0, 30.0)
+	mus_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mus_pct.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	GameState.apply_font(mus_pct, 15, true)
+	mus_pct.add_theme_color_override("font_color", Color("#bae6fd"))
+	mus_pct.text = ("%d%%" % int(roundf(GameState.music_volume * 100.0))) if mus_on_init else GameState.t("vol_off")
 	btn_mus.pressed.connect(func():
 		GameState.music_enabled = not GameState.music_enabled
-		SfxPlayer.refresh_bgm_mute()
+		if GameState.music_enabled and GameState.music_volume <= 0.001:
+			GameState.music_volume = 0.80
+		var on_now: bool = GameState.music_enabled and GameState.music_volume > 0.001
+		mus_slider.set_value_no_signal(roundf(GameState.music_volume * 100.0) if on_now else 0.0)
+		mus_pct.text = ("%d%%" % int(roundf(GameState.music_volume * 100.0))) if on_now else GameState.t("vol_off")
+		GameState.style_ocean_button(btn_mus, Color("#0284c7") if on_now else Color("#475569"), 10, false, Color("#f0f9ff"), 10, 4)
+		SfxPlayer.refresh_audio_levels()
 		SfxPlayer.play("ui_move", 0.04, -6.0)
 		GameState.save_progress()
-		_rebuild_ui("music", "settings")
 	)
-	audio_row.add_child(btn_mus)
+	mus_slider.value_changed.connect(func(v: float):
+		GameState.music_volume = clampf(v / 100.0, 0.0, 1.0)
+		GameState.music_enabled = (v > 0.5)
+		var on_now: bool = GameState.music_enabled and GameState.music_volume > 0.001
+		mus_pct.text = ("%d%%" % int(roundf(v))) if on_now else GameState.t("vol_off")
+		GameState.style_ocean_button(btn_mus, Color("#0284c7") if on_now else Color("#475569"), 10, false, Color("#f0f9ff"), 10, 4)
+		SfxPlayer.refresh_audio_levels()
+	)
+	mus_slider.drag_ended.connect(func(_changed: bool):
+		GameState.save_progress()
+	)
+	mus_row.add_child(btn_mus)
+	mus_row.add_child(mus_slider)
+	mus_row.add_child(mus_pct)
 	_focus_map["music"] = btn_mus
+
+	var sfx_row := HBoxContainer.new()
+	sfx_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	sfx_row.add_theme_constant_override("separation", 10)
+	GameState.apply_row_dir(sfx_row)
+	vbox.add_child(sfx_row)
+
+	var sfx_on_init: bool = GameState.sound_enabled and GameState.sound_volume > 0.001
+	var btn_snd := _make_menu_btn(GameState.t("vol_sfx"), Color("#0284c7") if sfx_on_init else Color("#475569"), 36.0, false, 15)
+	btn_snd.custom_minimum_size = Vector2(134.0, 36.0)
+	var sfx_slider := HSlider.new()
+	sfx_slider.min_value = 0.0
+	sfx_slider.max_value = 100.0
+	sfx_slider.step = 5.0
+	sfx_slider.value = roundf(GameState.sound_volume * 100.0) if GameState.sound_enabled else 0.0
+	sfx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sfx_slider.custom_minimum_size = Vector2(220.0, 30.0)
+	GameState.style_ocean_slider(sfx_slider, Color("#fbbf24"))
+	var sfx_pct := Label.new()
+	sfx_pct.custom_minimum_size = Vector2(56.0, 30.0)
+	sfx_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sfx_pct.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	GameState.apply_font(sfx_pct, 15, true)
+	sfx_pct.add_theme_color_override("font_color", Color("#fde68a"))
+	sfx_pct.text = ("%d%%" % int(roundf(GameState.sound_volume * 100.0))) if sfx_on_init else GameState.t("vol_off")
+	btn_snd.pressed.connect(func():
+		GameState.sound_enabled = not GameState.sound_enabled
+		if GameState.sound_enabled and GameState.sound_volume <= 0.001:
+			GameState.sound_volume = 0.80
+		var on_now: bool = GameState.sound_enabled and GameState.sound_volume > 0.001
+		sfx_slider.set_value_no_signal(roundf(GameState.sound_volume * 100.0) if on_now else 0.0)
+		sfx_pct.text = ("%d%%" % int(roundf(GameState.sound_volume * 100.0))) if on_now else GameState.t("vol_off")
+		GameState.style_ocean_button(btn_snd, Color("#0284c7") if on_now else Color("#475569"), 10, false, Color("#f0f9ff"), 10, 4)
+		SfxPlayer.refresh_audio_levels()
+		if on_now:
+			SfxPlayer.play("ui_move", 0.04, -6.0)
+		GameState.save_progress()
+	)
+	sfx_slider.value_changed.connect(func(v: float):
+		GameState.sound_volume = clampf(v / 100.0, 0.0, 1.0)
+		GameState.sound_enabled = (v > 0.5)
+		var on_now: bool = GameState.sound_enabled and GameState.sound_volume > 0.001
+		sfx_pct.text = ("%d%%" % int(roundf(v))) if on_now else GameState.t("vol_off")
+		GameState.style_ocean_button(btn_snd, Color("#0284c7") if on_now else Color("#475569"), 10, false, Color("#f0f9ff"), 10, 4)
+		SfxPlayer.refresh_audio_levels()
+	)
+	sfx_slider.drag_ended.connect(func(_changed: bool):
+		GameState.save_progress()
+		if GameState.sound_enabled and GameState.sound_volume > 0.001:
+			SfxPlayer.play("ui_move", 0.04, -6.0)
+	)
+	sfx_row.add_child(btn_snd)
+	sfx_row.add_child(sfx_slider)
+	sfx_row.add_child(sfx_pct)
+	_focus_map["sound"] = btn_snd
 
 	# Controls & Screen Row
 	var ctrl_row := HBoxContainer.new()

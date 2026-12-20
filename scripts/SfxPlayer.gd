@@ -5,8 +5,11 @@ extends Node
 ## (Desktop) or single-track climax switching (Web), and controller rumble.
 
 const SAMPLE_RATE: int = 44100
-const BASE_BGM_DB: float = -9.5
-const BASE_AMBIENCE_DB: float = -18.5
+const BASE_BGM_DB: float = -6.0
+const BASE_AMBIENCE_DB: float = -21.0
+const SFX_MASTER_TRIM_DB: float = -4.5
+const STINGER_DB: float = -7.5
+const ANNOUNCER_DB: float = -5.5
 const WEB_BGM_CACHE_MAX: int = 3
 
 const BGM_TRACKS: Dictionary = {
@@ -187,13 +190,33 @@ var _muffled_target: bool = false
 var _xfade_t: float = 1.0
 var _fade_old_intensity: float = 0.0
 var _duck_timer: float = 0.0
+var _duck_current: float = 1.0
 var _announcer_last_prio: int = 0
 var _announcer_flavor_cd: float = 0.0
+var _bgm_climax_playing: bool = false
+var _web_swap_pending_path: String = ""
+var _web_swap_fade: float = 1.0
 var _web_intense_active: bool = false
 var _web_switch_cd: float = 0.0
 var _web_audio_unlocked: bool = false
 var _is_web: bool = false
 var _cached_joypads: Array[int] = []
+
+
+func _get_music_vol_db() -> float:
+	return linear_to_db(maxf(GameState.music_volume, 0.0005))
+
+
+func _get_sfx_vol_db() -> float:
+	return linear_to_db(maxf(GameState.sound_volume, 0.0005))
+
+
+func _is_music_audible() -> bool:
+	return GameState.music_enabled and GameState.music_volume > 0.001
+
+
+func _is_sfx_audible() -> bool:
+	return GameState.sound_enabled and GameState.sound_volume > 0.001
 
 
 ## Detects the first pointer/key/gamepad press on Web to unlock browser audio before playing BGM/SFX.
@@ -314,7 +337,7 @@ func _ready() -> void:
 	_stinger_player.bus = &"Master"
 	if _is_web:
 		_stinger_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
-	_stinger_player.volume_db = -3.5
+	_stinger_player.volume_db = STINGER_DB
 	add_child(_stinger_player)
 
 	_announcer_player = AudioStreamPlayer.new()
@@ -322,7 +345,7 @@ func _ready() -> void:
 	_announcer_player.bus = &"Master"
 	if _is_web:
 		_announcer_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
-	_announcer_player.volume_db = -2.0
+	_announcer_player.volume_db = ANNOUNCER_DB
 	add_child(_announcer_player)
 
 	_load_sfx_samples()
@@ -367,6 +390,9 @@ func _exit_tree() -> void:
 func _process(dt: float) -> void:
 	if _duck_timer > 0.0:
 		_duck_timer = maxf(0.0, _duck_timer - dt)
+	var duck_tgt: float = 0.70 if _duck_timer > 0.0 else 1.0
+	_duck_current = lerpf(_duck_current, duck_tgt, clampf(dt * 9.0, 0.0, 1.0))
+
 	if _announcer_flavor_cd > 0.0:
 		_announcer_flavor_cd = maxf(0.0, _announcer_flavor_cd - dt)
 	if not _vocal_cd.is_empty():
@@ -380,18 +406,18 @@ func _process(dt: float) -> void:
 		for ek in expired:
 			_vocal_cd.erase(ek)
 
-	# Keep underwater ambience synced with sound mute toggle and duck/muffle state.
+	# Keep underwater ambience synced with sound mute/volume and duck/muffle state.
 	if _ambience_player != null and _current_ambience_stage >= 0:
-		if not GameState.sound_enabled:
+		if not _is_sfx_audible():
 			if _ambience_player.playing:
 				_ambience_player.stop()
 		elif (not _is_web or _web_audio_unlocked):
 			if not _ambience_player.playing and _ambience_streams.has(_current_ambience_stage):
 				_ambience_player.stream = _ambience_streams[_current_ambience_stage]
 				_ambience_player.play(0.0)
-			var amb_duck_db: float = -4.5 if _duck_timer > 0.0 else 0.0
+			var amb_duck_db: float = -3.0 if _duck_timer > 0.0 else 0.0
 			var amb_muf_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
-			var amb_tgt_db: float = BASE_AMBIENCE_DB + amb_duck_db + amb_muf_db
+			var amb_tgt_db: float = BASE_AMBIENCE_DB + _get_sfx_vol_db() + amb_duck_db + amb_muf_db
 			if absf(amb_tgt_db - _ambience_player.volume_db) >= 0.4:
 				_ambience_player.volume_db = amb_tgt_db
 
@@ -402,69 +428,53 @@ func _process(dt: float) -> void:
 		var log_tgt: float = log(target_hz)
 		_music_lpf.cutoff_hz = exp(lerpf(log_cur, log_tgt, clampf(dt * 7.5, 0.0, 1.0)))
 
-	if not GameState.music_enabled or _current_bgm == "":
+	if not _is_music_audible() or _current_bgm == "":
 		return
 
 	var eff_target: float = 1.0 if _climax_active else _intensity_target
 	var rate: float = (dt * 2.2) if eff_target >= _intensity_current else (dt * 0.9)
 	_intensity_current = move_toward(_intensity_current, eff_target, rate)
 
-	if _web_switch_cd > 0.0:
-		_web_switch_cd = maxf(0.0, _web_switch_cd - dt)
-	if _is_web and _web_switch_cd <= 0.0 and bgm_player != null and bgm_player.playing:
-		var info: Dictionary = BGM_TRACKS.get(_current_bgm, {})
-		var int_path: String = str(info.get("intense", ""))
-		if int_path != "":
-			var want_intense: bool = _web_intense_active
-			if not _web_intense_active and eff_target >= 0.68:
-				want_intense = true
-			elif _web_intense_active and eff_target <= 0.25:
-				want_intense = false
-			if want_intense != _web_intense_active:
-				var next_path: String = int_path if want_intense else str(info.get("base", ""))
-				var next_st: AudioStream = _load_bgm_stream(next_path)
-				if next_st != null:
-					var pos_s: float = bgm_player.get_playback_position()
-					var len_s: float = maxf(next_st.get_length(), 0.1)
-					var seek_s: float = fmod(maxf(0.0, pos_s), len_s)
-					bgm_player.stop()
-					bgm_player.stream = next_st
-					bgm_player.play(seek_s)
-					_web_intense_active = want_intense
-					_web_switch_cd = 1.8
+	# Smooth Web dip-and-swap transition into standalone climax / base tracks.
+	if _is_web and _web_swap_pending_path != "":
+		_web_swap_fade = maxf(0.0, _web_swap_fade - dt / 0.22)
+		if _web_swap_fade <= 0.01:
+			var next_st: AudioStream = _load_bgm_stream(_web_swap_pending_path)
+			_web_swap_pending_path = ""
+			if next_st != null and bgm_player != null:
+				bgm_player.stop()
+				bgm_player.stream = next_st
+				bgm_player.pitch_scale = 1.0
+				bgm_player.play(0.0)
+	elif _is_web and _web_swap_fade < 1.0:
+		_web_swap_fade = minf(1.0, _web_swap_fade + dt / 0.22)
 
 	if _xfade_t < 1.0:
-		_xfade_t = minf(1.0, _xfade_t + dt / 0.45)
+		_xfade_t = minf(1.0, _xfade_t + dt / 0.90)
 
-	var duck_gain: float = 0.44 if _duck_timer > 0.0 else 1.0
 	var muffle_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
+	var user_mus_db: float = _get_music_vol_db()
 	var in_fade_gain: float = sin(_xfade_t * PI * 0.5)
 	var out_fade_gain: float = cos(_xfade_t * PI * 0.5)
+	var web_gain: float = _web_swap_fade if _is_web else 1.0
 
 	if bgm_player != null and bgm_player.playing:
-		var base_trim_db: float = 0.0 if _is_web else (-1.8 * _intensity_current)
-		var gain: float = maxf(in_fade_gain * duck_gain, 0.0005)
-		var target_db: float = BASE_BGM_DB + muffle_db + base_trim_db + linear_to_db(gain)
+		var gain: float = maxf(in_fade_gain * _duck_current * web_gain, 0.0005)
+		var target_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(gain)
 		if (not _is_web) or absf(target_db - bgm_player.volume_db) >= 0.4:
 			bgm_player.volume_db = target_db
-
-	if bgm_intense_player != null and bgm_intense_player.playing:
-		var int_gain: float = maxf(_intensity_current * 0.95 * in_fade_gain * duck_gain, 0.0005)
-		bgm_intense_player.volume_db = BASE_BGM_DB + muffle_db + linear_to_db(int_gain)
 
 	if _fade_base_player != null and _fade_base_player.playing:
 		if _xfade_t >= 1.0:
 			_fade_base_player.stop()
 		else:
-			var ob_gain: float = maxf(out_fade_gain * duck_gain, 0.0005)
-			_fade_base_player.volume_db = BASE_BGM_DB + muffle_db - 1.8 * _fade_old_intensity + linear_to_db(ob_gain)
+			var ob_gain: float = maxf(out_fade_gain * _duck_current, 0.0005)
+			_fade_base_player.volume_db = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(ob_gain)
 
+	if bgm_intense_player != null and bgm_intense_player.playing:
+		bgm_intense_player.stop()
 	if _fade_intense_player != null and _fade_intense_player.playing:
-		if _xfade_t >= 1.0:
-			_fade_intense_player.stop()
-		else:
-			var oi_gain: float = maxf(_fade_old_intensity * 0.95 * out_fade_gain * duck_gain, 0.0005)
-			_fade_intense_player.volume_db = BASE_BGM_DB + muffle_db + linear_to_db(oi_gain)
+		_fade_intense_player.stop()
 
 
 ## Loads a BGM stream with an LRU eviction cap (WEB_BGM_CACHE_MAX) on Web builds to conserve Safari RAM.
@@ -514,20 +524,19 @@ func play_bgm(track_name: String) -> void:
 
 	_current_bgm = canonical
 	_climax_active = false
+	_bgm_climax_playing = false
+	_web_swap_pending_path = ""
+	_web_swap_fade = 1.0
+	_web_intense_active = false
 	_intensity_target = 0.0
 
 	if _is_web and not _web_audio_unlocked:
 		return
 
-	if not GameState.music_enabled:
-		if bgm_player != null:
-			bgm_player.stop()
-		if bgm_intense_player != null:
-			bgm_intense_player.stop()
-		if _fade_base_player != null:
-			_fade_base_player.stop()
-		if _fade_intense_player != null:
-			_fade_intense_player.stop()
+	if not _is_music_audible():
+		for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
+			if p != null:
+				p.stop()
 		return
 
 	var base_st: AudioStream = _load_bgm_stream(str(info.get("base", "")))
@@ -535,26 +544,27 @@ func play_bgm(track_name: String) -> void:
 		return
 
 	if _is_web:
-		# Single clean hardware WebAudio track (seamlessly swapped between base and intense when heated!).
 		for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
 			if p != null:
 				p.stop()
 		_xfade_t = 1.0
 		_fade_old_intensity = 0.0
 		_intensity_current = 0.0
-		_web_intense_active = false
 		_web_switch_cd = 0.0
 		bgm_player.stream = base_st
 		bgm_player.pitch_scale = 1.0
-		bgm_player.volume_db = BASE_BGM_DB + (-6.5 if _muffled_target else 0.0)
+		bgm_player.volume_db = BASE_BGM_DB + _get_music_vol_db() + (-6.5 if _muffled_target else 0.0)
 		bgm_player.play(0.0)
 		bgm_intense_player.stream = null
 		return
 
-	var int_st: AudioStream = _load_bgm_stream(str(info.get("intense", "")))
+	_switch_desktop_bgm_stream(base_st)
 
-	# Swap active and fade decks so outgoing track fades out from its exact playback position!
-	var had_old: bool = (bgm_player != null and bgm_player.playing)
+
+func _switch_desktop_bgm_stream(next_st: AudioStream) -> void:
+	if next_st == null or bgm_player == null:
+		return
+	var had_old: bool = bgm_player.playing
 	if had_old:
 		if _fade_base_player != null:
 			_fade_base_player.stop()
@@ -563,35 +573,27 @@ func play_bgm(track_name: String) -> void:
 		var tmp_b: AudioStreamPlayer = _fade_base_player
 		_fade_base_player = bgm_player
 		bgm_player = tmp_b
-		var tmp_i: AudioStreamPlayer = _fade_intense_player
-		_fade_intense_player = bgm_intense_player
-		bgm_intense_player = tmp_i
 		_fade_old_intensity = _intensity_current
 		_xfade_t = 0.0
 	else:
 		_xfade_t = 1.0
 		_fade_old_intensity = 0.0
-
-	_intensity_current = 0.0
-	bgm_player.stream = base_st
-	bgm_player.pitch_scale = 1.0
-	bgm_player.volume_db = BASE_BGM_DB if _xfade_t >= 1.0 else -60.0
-	bgm_player.play(0.0)
-
-	if int_st != null:
-		bgm_intense_player.stream = int_st
-		bgm_intense_player.pitch_scale = 1.0
-		bgm_intense_player.volume_db = -80.0
-		bgm_intense_player.play(0.0)
-	else:
+	if bgm_intense_player != null:
 		bgm_intense_player.stop()
 		bgm_intense_player.stream = null
+	bgm_player.stream = next_st
+	bgm_player.pitch_scale = 1.0
+	bgm_player.volume_db = (BASE_BGM_DB + _get_music_vol_db()) if _xfade_t >= 1.0 else -60.0
+	bgm_player.play(0.0)
 
 
 ## Stops all active and fading BGM decks and resets intensity/climax tracking.
 func stop_bgm() -> void:
 	_current_bgm = ""
 	_climax_active = false
+	_bgm_climax_playing = false
+	_web_swap_pending_path = ""
+	_web_swap_fade = 1.0
 	_intensity_target = 0.0
 	_intensity_current = 0.0
 	_muffled_target = false
@@ -625,7 +627,7 @@ func play_stage_ambience(stage_id: int) -> void:
 		return
 	_ambience_player.stop()
 	_ambience_player.stream = st
-	_ambience_player.volume_db = BASE_AMBIENCE_DB + (-6.5 if (_is_web and _muffled_target) else 0.0)
+	_ambience_player.volume_db = BASE_AMBIENCE_DB + _get_sfx_vol_db() + (-6.5 if (_is_web and _muffled_target) else 0.0)
 	_ambience_player.play(0.0)
 
 
@@ -638,7 +640,7 @@ func stop_stage_ambience() -> void:
 
 ## Plays a short musical stinger ("super", "wall_break", "ko") on the dedicated stinger channel.
 func play_stinger(key: String) -> void:
-	if not GameState.sound_enabled or _stinger_player == null:
+	if not _is_sfx_audible() or _stinger_player == null:
 		return
 	if _is_web and not _web_audio_unlocked:
 		return
@@ -655,44 +657,80 @@ func play_stinger(key: String) -> void:
 		return
 	_stinger_player.stop()
 	_stinger_player.stream = st
-	_stinger_player.volume_db = -3.5
+	_stinger_player.volume_db = STINGER_DB + _get_sfx_vol_db()
 	duck_music(0.55)
 	_stinger_player.play(0.0)
 
 
-## Applies GameState.music_enabled toggles immediately, resuming or halting BGM playback cleanly.
+## Applies Music/SFX volume sliders and mute toggles immediately across BGM and ambience decks.
+func refresh_audio_levels() -> void:
+	refresh_bgm_mute()
+	if _ambience_player != null and _current_ambience_stage >= 0:
+		if not _is_sfx_audible():
+			_ambience_player.stop()
+		else:
+			if not _ambience_player.playing and _ambience_streams.has(_current_ambience_stage):
+				_ambience_player.stream = _ambience_streams[_current_ambience_stage]
+				_ambience_player.play(0.0)
+			_ambience_player.volume_db = BASE_AMBIENCE_DB + _get_sfx_vol_db() + (-6.5 if (_is_web and _muffled_target) else 0.0)
+
+
+## Applies GameState.music_enabled and music_volume immediately, resuming or halting BGM playback cleanly.
 func refresh_bgm_mute() -> void:
 	if bgm_player == null:
 		return
-	if GameState.music_enabled:
-		if _current_bgm != "" and not bgm_player.playing:
+	if _is_music_audible():
+		var muffle_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
+		var tgt_db: float = BASE_BGM_DB + _get_music_vol_db() + muffle_db
+		if bgm_player.playing:
+			bgm_player.volume_db = tgt_db
+		elif _current_bgm != "":
 			var info: Dictionary = BGM_TRACKS.get(_current_bgm, {})
-			var base_st: AudioStream = _load_bgm_stream(str(info.get("base", "")))
-			var int_st: AudioStream = _load_bgm_stream(str(info.get("intense", "")))
-			if base_st != null:
-				bgm_player.stream = base_st
+			var key_want: String = "intense" if (_bgm_climax_playing and str(info.get("intense", "")) != "") else "base"
+			var st: AudioStream = _load_bgm_stream(str(info.get(key_want, "")))
+			if st != null:
+				bgm_player.stream = st
 				bgm_player.pitch_scale = 1.0
-				bgm_player.volume_db = BASE_BGM_DB + (-6.5 if (_is_web and _muffled_target) else 0.0)
+				bgm_player.volume_db = tgt_db
 				bgm_player.play(0.0)
-				if (not _is_web) and int_st != null and bgm_intense_player != null:
-					bgm_intense_player.stream = int_st
-					bgm_intense_player.pitch_scale = 1.0
-					bgm_intense_player.volume_db = -80.0
-					bgm_intense_player.play(0.0)
 	else:
 		for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
 			if p != null:
 				p.stop()
 
 
-## Sets normalized combat heat (0.0..1.0) driving intense layer volume on Desktop and climax swapping on Web.
+## Stores normalized combat heat (0.0..1.0) for stage ambience compatibility.
 func set_combat_intensity(target: float) -> void:
 	_intensity_target = clampf(target, 0.0, 1.0)
 
 
-## Enables final-climax acceleration and intense-layer priority during decisive match moments.
+## Crossfades between the current stage's standalone Base theme and its standalone Climax composition.
 func set_music_climax(active: bool) -> void:
+	if active == _climax_active and active == _bgm_climax_playing:
+		return
 	_climax_active = active
+	if _current_bgm == "":
+		return
+	var info: Dictionary = BGM_TRACKS.get(_current_bgm, {})
+	var int_path: String = str(info.get("intense", ""))
+	if int_path == "":
+		return
+	var want_climax: bool = active
+	if want_climax == _bgm_climax_playing:
+		return
+	_bgm_climax_playing = want_climax
+	_web_intense_active = want_climax
+	if not _is_music_audible():
+		return
+	if _is_web and not _web_audio_unlocked:
+		return
+	var target_path: String = int_path if want_climax else str(info.get("base", ""))
+	if _is_web:
+		_web_swap_pending_path = target_path
+	else:
+		var next_st: AudioStream = _load_bgm_stream(target_path)
+		if next_st != null:
+			_switch_desktop_bgm_stream(next_st)
 
 
 ## Mutes/muffles BGM subtly (via low-pass filter on Desktop or -6.5 dB attenuation on Web) while paused.
@@ -707,7 +745,7 @@ func duck_music(dur: float = 0.55) -> void:
 
 ## Plays a voice announcer clip from ANNOUNCER_CLIPS with priority protection and flavor cooldown.
 func play_announcer(key: String) -> void:
-	if not GameState.sound_enabled or _announcer_player == null:
+	if not _is_sfx_audible() or _announcer_player == null:
 		return
 	if _is_web and not _web_audio_unlocked:
 		return
@@ -733,7 +771,7 @@ func play_announcer(key: String) -> void:
 		_announcer_flavor_cd = 1.4
 	_announcer_player.stop()
 	_announcer_player.stream = st
-	_announcer_player.volume_db = -2.0
+	_announcer_player.volume_db = ANNOUNCER_DB + _get_sfx_vol_db()
 	duck_music(0.55)
 	_announcer_player.play(0.0)
 
@@ -783,12 +821,12 @@ func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0,
 		return
 	var pitch_mul: float = 0.85 if style == "titan" else 1.0
 	var p_eff: float = clampf(combo_pitch * pitch_mul, 0.82, 1.30)
-	play(key, 0.04, -6.5 if is_heavy else -9.5, p_eff, world_x)
+	play(key, 0.04, -7.0 if is_heavy else -9.5, p_eff, world_x)
 
 
 ## Plays a stylized aquatic vocalization ("attack", "super", "hurt", "victory") mapped by fighter archetype.
 func play_vocal(codename: String, kind: String, world_x: float = -1.0) -> void:
-	if not GameState.sound_enabled:
+	if not _is_sfx_audible():
 		return
 	if _is_web and not _web_audio_unlocked:
 		return
@@ -804,7 +842,7 @@ func play_vocal(codename: String, kind: String, world_x: float = -1.0) -> void:
 		return
 	if not is_major:
 		_vocal_cd[cd_key] = 0.55
-	var vol: float = -5.0 if is_major else -7.5
+	var vol: float = -6.0 if is_major else -8.0
 	var p_eff: float = clampf(base_pitch * _sfx_rng.randf_range(0.96, 1.04), 0.70, 1.28)
 	play(key, 0.0, vol, p_eff, world_x)
 
@@ -823,11 +861,12 @@ func _resolve_sfx_stream(sfx_name: String) -> AudioStream:
 func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0, world_x: float = -1.0) -> void:
 	if _is_web and not _web_audio_unlocked:
 		return
-	if not GameState.sound_enabled:
+	if not _is_sfx_audible():
 		return
 	var st: AudioStream = _resolve_sfx_stream(sfx_name)
 	if st == null:
 		return
+	var final_db: float = vol_db + SFX_MASTER_TRIM_DB + _get_sfx_vol_db()
 	var chosen_pitch: float = pitch_override if pitch_override > 0.0 else _sfx_rng.randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
 
 	if (not _is_web) and world_x >= 0.0 and not _players_2d.is_empty():
@@ -843,7 +882,7 @@ func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pi
 			p2.stop()
 		p2.global_position = Vector2(clampf(world_x, 80.0, 1200.0), 360.0)
 		p2.stream = st
-		p2.volume_db = vol_db
+		p2.volume_db = final_db
 		p2.pitch_scale = chosen_pitch
 		p2.play(0.0)
 		return
@@ -859,7 +898,7 @@ func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pi
 	if p.playing:
 		p.stop()
 	p.stream = st
-	p.volume_db = vol_db
+	p.volume_db = final_db
 	p.pitch_scale = chosen_pitch
 	p.play(0.0)
 

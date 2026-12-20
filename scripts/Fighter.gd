@@ -3510,7 +3510,6 @@ func receive_hit(
 				flash_color = Color("#fbbf24")
 				_vis_wobble = maxf(_vis_wobble, 0.90)
 				SfxPlayer.play("guard_crush", 0.04, -2.5, 1.0, position.x)
-				SfxPlayer.play_announcer("guard_crush")
 				spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
 				spawn_vfx.emit("callout", position + Vector2(0.0, -140.0), Color("#fbbf24"), GameState.t("call_crush"))
 				return {"result": "hit", "damage": crush_dmg}
@@ -3531,7 +3530,6 @@ func receive_hit(
 				flash_color = Color("#fbbf24")
 				_vis_wobble = maxf(_vis_wobble, 0.90)
 				SfxPlayer.play("guard_crush", 0.04, -2.5, 1.0, position.x)
-				SfxPlayer.play_announcer("guard_crush")
 				spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#fbbf24"), "")
 				spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#fbbf24"), GameState.t("guard_break"))
 				return {"result": "hit", "damage": chip}
