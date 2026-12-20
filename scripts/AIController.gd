@@ -70,10 +70,11 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		"ink_act_just": false,
 		"taunt_just": false,
 		"tap_dir": 0,
+		"ai_allow_parry": false,
 	}
 
 	if opp == null or me.state == Fighter.State.KO or opp.state == Fighter.State.KO:
-		return inp
+		return _with_parry_intent(inp, me)
 
 	# Fair difficulty-scaled single-roll live Throw Tech while held in GRAPPLED
 	if me.state == Fighter.State.GRAPPLED:
@@ -83,7 +84,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			if randf() < tech_ch:
 				inp["grapple_just"] = true
 		_prev_state = me.state
-		return inp
+		return _with_parry_intent(inp, me)
 	else:
 		_grapple_tech_rolled = false
 
@@ -94,7 +95,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	if can_burst_diff and me.burst_ready and me.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and opp.combo_hits >= 3 and me.hp < me.max_hp * 0.72 and randf() < burst_chance:
 		_prev_state = me.state
 		inp["burst_just"] = true
-		return inp
+		return _with_parry_intent(inp, me)
 
 	# Post-hitstun defensive reflex prevents zero-to-death mashed strings on Medium/Hard
 	if _prev_state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
@@ -114,7 +115,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				inp["up_just"] = true
 			else:
 				inp["heavy_just"] = true
-		return inp
+		return _with_parry_intent(inp, me)
 	_wall_cling_wait = 0.0
 
 	think_timer -= dt
@@ -212,7 +213,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	# Immediate post-hitstun defense when opponent keeps rushing in
 	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
 		inp["block_held"] = true
-		return inp
+		return _with_parry_intent(inp, me)
 
 	# Mid-air follow-up when close to opponent (Spark Dive-Kick / Cloud Glide Spread / Zephyr Cyclone / Air S / Air Throw!)
 	if not me.grounded:
@@ -230,7 +231,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["light_just"] = true
 				think_timer = randf_range(react_min, react_max)
 				breather_timer = post_atk_breather
-				return inp
+				return _with_parry_intent(inp, me)
 
 	# Archetype Hit-Cancel habits + OCTO-FLOW Ink Surge / Rekka / Branching Mix-ups!
 	if not me.cancel_window:
@@ -241,28 +242,28 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		if cur_m_tag == "spec_rekka_1":
 			inp["special_just"] = true
 			inp["down"] = (randf() < 0.52)
-			return inp
+			return _with_parry_intent(inp, me)
 		if codename == "spark" and me.trait_active_flag and randf() < aggro_prob * 0.65:
 			inp["dash_just"] = true
-			return inp
+			return _with_parry_intent(inp, me)
 		elif codename == "zephyr" and me.grounded and cur_m_tag in ["light2", "light3", "light4", "air_cutter", "anti_air"] and randf() < aggro_prob * 0.65:
 			inp["up_just"] = true
-			return inp
+			return _with_parry_intent(inp, me)
 		elif difficulty >= GameState.AIDifficulty.MEDIUM and me.ink >= 55.0 and me.ink < 95.0 and not me.surge_used_this_combo:
 			var surge_c: float = 0.45 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.24
 			if randf() < surge_c:
 				inp["ink_act_just"] = true
-				return inp
+				return _with_parry_intent(inp, me)
 		elif cur_m_tag in ["light", "light2", "poke"] and randf() < aggro_prob * 0.45:
 			inp["heavy_just"] = true
 			if randf() < 0.35:
 				inp["down"] = true
 			elif randf() < 0.55:
 				inp["move_x"] = dir_to_opp
-			return inp
+			return _with_parry_intent(inp, me)
 
 	if think_timer > 0.0:
-		return inp
+		return _with_parry_intent(inp, me)
 
 	think_timer = randf_range(react_min, react_max)
 
@@ -278,13 +279,13 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 						inp["heavy_just"] = true
 						move_hold = 0.0
 						breather_timer = post_atk_breather
-						return inp
+						return _with_parry_intent(inp, me)
 		elif st_type == "vents":
 			for item in stage_props.get("items", []):
 				if str(item.get("state", "idle")) == "telegraph" and absf(me.position.x - float(item.get("x", 0.0))) < 55.0 and me.grounded:
 					move_hold = dir_to_opp
 					inp["move_x"] = move_hold
-					return inp
+					return _with_parry_intent(inp, me)
 		elif st_type == "current" and str(stage_props.get("state", "idle")) == "active":
 			var c_dir: float = float(stage_props.get("dir", 1))
 			if (me.position.x < 210.0 and c_dir < 0.0) or (me.position.x > 1070.0 and c_dir > 0.0):
@@ -292,7 +293,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				inp["down"] = true
 				move_hold = -c_dir
 				inp["move_x"] = move_hold
-				return inp
+				return _with_parry_intent(inp, me)
 
 	# 1. React to incoming projectiles & stationary floor hazards (Aqua slides under high/mid shots)
 	for p in incoming_projs:
@@ -306,7 +307,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["special_just"] = true
 					inp["down"] = true
 					move_hold = 0.0
-					return inp
+					return _with_parry_intent(inp, me)
 				if randf() < block_prob:
 					if is_stationary and me.grounded:
 						inp["up_just"] = true
@@ -318,7 +319,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 						block_timer = 0.32
 						inp["block_held"] = true
 						move_hold = 0.0
-					return inp
+					return _with_parry_intent(inp, me)
 
 	# 2. Height-aware guard reaction -> Block High/Mid/Low accurately by difficulty!
 	var opp_attacking: bool = opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]
@@ -340,7 +341,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			elif codename == "titan" and difficulty != GameState.AIDifficulty.EASY and randf() < 0.30:
 				crouch_timer = 0.22
 				inp["down"] = true
-			return inp
+			return _with_parry_intent(inp, me)
 
 	# 3. Anti-Air if opponent jumps near us
 	if not opp.grounded and dist < 150.0 and opp.position.y < Fighter.FLOOR_Y - 75.0 and me.grounded and breather_timer <= 0.0:
@@ -349,7 +350,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			inp["heavy_just"] = true
 			move_hold = 0.0
 			breather_timer = post_atk_breather
-			return inp
+			return _with_parry_intent(inp, me)
 
 	# 4. Unleash 8-Arm Super when full & in range
 	var super_range: float = 340.0 if codename in ["cloud", "aqua"] else (260.0 if codename in ["mirage", "blaze", "kraken"] else 195.0)
@@ -357,7 +358,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		inp["super_just"] = true
 		move_hold = 0.0
 		breather_timer = post_atk_breather * 1.4
-		return inp
+		return _with_parry_intent(inp, me)
 
 	# Abyssos Boss Specialized Phase-Aware AI (always respects difficulty breathers & telegraphs!)
 	if codename == "kraken":
@@ -367,7 +368,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			inp["down"] = (randf() < (0.62 if me.boss_phase >= 2 else 0.48))
 			move_hold = 0.0
 			breather_timer = post_atk_breather * (0.95 if me.boss_phase >= 2 else 1.15)
-			return inp
+			return _with_parry_intent(inp, me)
 
 	# 4b. Blaze unleashes FREE EX Inferno when Magma Heat hits 100%!
 	if codename == "blaze" and me.trait_value >= 100.0 and dist < 290.0 and breather_timer <= 0.0 and randf() < special_prob:
@@ -375,7 +376,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		inp["down"] = (dist < 145.0)
 		move_hold = 0.0
 		breather_timer = post_atk_breather
-		return inp
+		return _with_parry_intent(inp, me)
 
 	# 5. Preferred fighting distance per species
 	var ideal_min: float = 92.0
@@ -391,7 +392,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			inp["down"] = true
 			move_hold = 0.0
 			breather_timer = post_atk_breather
-			return inp
+			return _with_parry_intent(inp, me)
 	elif codename in ["spark", "zephyr"]:
 		ideal_min = 72.0
 		ideal_max = 138.0
@@ -414,12 +415,12 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	# Immediate post-hitstun defense when opponent keeps rushing in
 	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
 		inp["block_held"] = true
-		return inp
+		return _with_parry_intent(inp, me)
 
 	# Occasional EX Prime before offensive pressure (35..90 Ink)
 	if difficulty >= GameState.AIDifficulty.MEDIUM and me.ink >= 40.0 and me.ink < 95.0 and me.ex_prime_timer <= 0.0 and me.special_cooldown <= 0.35 and dist < 260.0 and randf() < 0.14:
 		inp["ink_act_just"] = true
-		return inp
+		return _with_parry_intent(inp, me)
 
 	# 6. Close-range combat choices + High/Low Mix-ups (6H Overhead, 2H Low) & 6S
 	var close_grab_dist: float = 148.0 if codename == "titan" else 118.0
@@ -430,13 +431,13 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				inp["move_x"] = dir_to_opp
 				move_hold = -dir_to_opp
 				breather_timer = post_atk_breather
-				return inp
+				return _with_parry_intent(inp, me)
 			elif randf() < 0.22:
 				inp["up_just"] = true
 				move_hold = -dir_to_opp
 				inp["move_x"] = move_hold
 				breather_timer = post_atk_breather * 0.8
-				return inp
+				return _with_parry_intent(inp, me)
 		var opp_guarded: bool = opp.is_guarding() or opp.is_anchored()
 		var titan_grab_bias: float = 0.22 if codename == "titan" else 0.0
 		if opp_guarded:
@@ -447,7 +448,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				inp["move_x"] = -dir_to_opp if (me.position.x < 260.0 or me.position.x > 1020.0) else 0.0
 				move_hold = 0.0
 				breather_timer = post_atk_breather
-				return inp
+				return _with_parry_intent(inp, me)
 			elif difficulty >= GameState.AIDifficulty.MEDIUM and mix_roll < 0.82:
 				inp["heavy_just"] = true
 				if opp.is_crouch_guarding():
@@ -456,7 +457,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["down"] = true # 2H Low Sweep!
 				move_hold = 0.0
 				breather_timer = post_atk_breather
-				return inp
+				return _with_parry_intent(inp, me)
 
 		if randf() < aggro_prob:
 			var roll: float = randf()
@@ -489,7 +490,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				inp["light_just"] = true
 			move_hold = 0.0
 			breather_timer = post_atk_breather
-			return inp
+			return _with_parry_intent(inp, me)
 
 	# 7. Mid-range pokes & Free/EX Specials (5S Shot, 6S Approach, 2S Tactical)
 	if dist >= 118.0 and dist <= 275.0:
@@ -502,7 +503,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["heavy_just"] = true
 				move_hold = -dir_to_opp if dist < 190.0 else 0.0
 				breather_timer = post_atk_breather
-				return inp
+				return _with_parry_intent(inp, me)
 			elif codename == "titan" and (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and dist < 230.0 and randf() < special_prob:
 				inp["special_just"] = true
 				if dist < 185.0 and randf() < 0.45:
@@ -511,7 +512,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["down"] = (dist < 210.0 and difficulty != GameState.AIDifficulty.EASY and randf() < 0.45)
 				move_hold = 0.0
 				breather_timer = post_atk_breather
-				return inp
+				return _with_parry_intent(inp, me)
 			elif codename == "spark" and (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and randf() < special_prob:
 				inp["special_just"] = true
 				if randf() < 0.45:
@@ -520,7 +521,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["down"] = (difficulty != GameState.AIDifficulty.EASY and randf() < 0.50)
 				move_hold = dir_to_opp
 				breather_timer = post_atk_breather
-				return inp
+				return _with_parry_intent(inp, me)
 			elif codename == "mirage" or codename in ["zephyr", "terra", "blaze", "aqua"]:
 				if (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and randf() < special_prob * 0.8:
 					inp["special_just"] = true
@@ -534,12 +535,12 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				else:
 					move_hold = dir_to_opp
 				breather_timer = post_atk_breather
-				return inp
+				return _with_parry_intent(inp, me)
 			elif dist < 162.0:
 				inp["heavy_just"] = true
 				move_hold = 0.0
 				breather_timer = post_atk_breather
-				return inp
+				return _with_parry_intent(inp, me)
 
 	# 8. Long-range zoning or closing distance
 	if dist > ideal_max:
@@ -547,7 +548,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			crouch_timer = 0.45
 			inp["down"] = true
 			move_hold = 0.0
-			return inp
+			return _with_parry_intent(inp, me)
 		if codename == "cloud" and randf() < aggro_prob * 0.55:
 			if (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and randf() < special_prob * 0.6:
 				inp["special_just"] = true
@@ -556,14 +557,14 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				inp["heavy_just"] = true
 			move_hold = 0.0
 			breather_timer = post_atk_breather
-			return inp
+			return _with_parry_intent(inp, me)
 		elif dist > 260.0 and (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and not me.free_proj_active and randf() < special_prob * 0.35:
 			# Every fighter can fire their Free Special projectile at long range (without spamming if already on screen)!
 			inp["special_just"] = true
 			inp["down"] = false
 			move_hold = 0.0
 			breather_timer = post_atk_breather
-			return inp
+			return _with_parry_intent(inp, me)
 		move_hold = dir_to_opp
 		if dist > 300.0 and adapt_w >= 0.9 and _opp_proj_pressure > 0.45 and me.grounded and randf() < 0.34:
 			inp["dash_just"] = true
@@ -589,5 +590,11 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	# Immediate post-hitstun defense when opponent keeps rushing in
 	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
 		inp["block_held"] = true
-		return inp
+		return _with_parry_intent(inp, me)
+	return _with_parry_intent(inp, me)
+
+
+func _with_parry_intent(inp: Dictionary, me: Fighter) -> Dictionary:
+	if bool(inp.get("block_held", false)) and not me.prev_block_held and me.parry_cooldown <= 0.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
+		inp["ai_allow_parry"] = (difficulty == GameState.AIDifficulty.HARD and randf() < 0.22)
 	return inp

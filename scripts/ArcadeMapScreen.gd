@@ -263,10 +263,10 @@ func _switch_mode(new_mode: int) -> void:
 			_dive_bubbles.clear()
 			for bi in range(18):
 				_dive_bubbles.append({
-					"x": randf_range(30.0, 1250.0),
-					"y": randf_range(300.0, 760.0),
-					"spd": randf_range(220.0, 420.0),
-					"r": randf_range(4.0, 11.0),
+					"x": GameState.vrandf_range(30.0, 1250.0),
+					"y": GameState.vrandf_range(300.0, 760.0),
+					"spd": GameState.vrandf_range(220.0, 420.0),
+					"r": GameState.vrandf_range(4.0, 11.0),
 				})
 		else:
 			_dive_t = 1.0
@@ -618,17 +618,6 @@ func _draw() -> void:
 		_draw_relic_view(is_he, f_bold, f_reg)
 	elif mode == Mode.ENDING:
 		_draw_ending_view(is_he, f_bold, f_reg)
-
-
-func _node_center(depth: int, is_he: bool) -> Vector2:
-	# 2-tier Descent Path inside center zone x=122..846 (mirrored smoothly for Hebrew RTL)
-	var xs: Array[float] = [208.0, 388.0, 568.0, 748.0]
-	var row: int = 0 if depth < 4 else 1
-	var col: int = depth if row == 0 else (7 - depth)
-	var x_ltr: float = xs[clampi(col, 0, 3)]
-	var cx: float = (956.0 - x_ltr) if is_he else x_ltr
-	var cy: float = 166.0 if row == 0 else 364.0
-	return Vector2(cx, cy)
 
 
 ## Draws compact collected blessing icon badges inside row_rect, populating out_rects for hover/tap inspection.

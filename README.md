@@ -84,11 +84,24 @@ Export a Release build for `Web` targeting `docs/index.html` (or run the helper 
 powershell -ExecutionPolicy Bypass -File .\tools\export_web.ps1
 ```
 
+### Running Tests
+
+Run the headless regression suite (8 suites covering fighter assets, audio, adaptive AI, deterministic replays, balance sims, input latching, UI/glyph checks, and multi-device safe-area layouts):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\run_tests.ps1
+```
+
 ## Project Structure
 
 - `scenes/` - Main entry scene (`Main.tscn`).
-- `scripts/` - Core simulation, fighter state/traits/rendering (`Fighter.gd`, `FighterTraits.gd`, `FighterRenderer.gd`), directional move builders (`MoveData.gd`), 8-arm metachronal gait and UV-skinned tentacle IK (`ArmSystem.gd`), adaptive AI (`AIController.gd`), replay system (`ReplaySystem.gd`), stage/VFX/HUD layers, audio engine, and Arcade campaign logic.
+- `scripts/` - Modular game architecture:
+  - Core & shared services: `GameState.gd` (facade/save/state), `Localization.gd` (EN/HE strings), `UITheme.gd`, `VfxTextures.gd`, `InputConfig.gd`, `ReplaySystem.gd`, `SfxPlayer.gd`.
+  - Fighters & 8-arm combat: `Fighter.gd`, `FighterMoves.gd`, `FighterCombat.gd`, `FighterShowcase.gd`, `FighterTraits.gd`, `FighterRenderer.gd`, `FighterRoster.gd`, `MoveData.gd`, `ArmSystem.gd`, `ArmRenderer.gd`, `Projectile.gd`, `ProjectileRenderer.gd`, `AIController.gd`.
+  - Battle & presentation: `BattleArena.gd`, `TrainingManager.gd`, `StageMechanics.gd`, `BattlePostFX.gd`, `StageRenderer.gd`, `VfxManager.gd`, `BattleHUD.gd`, `TouchControls.gd`.
+  - Menus & campaign: `MainMenu.gd`, `CharacterSelect.gd`, `ArcadeMapScreen.gd`, `ArcadeData.gd`, `Main.gd`.
+- `tests/` - Automated headless regression test scripts (excluded from Web exports).
 - `shaders/` - GLSL shaders for fighter silhouettes (`fighter_unified.gdshader`), painted mantle palette tinting (`mantle_tint.gdshader`), UV-skinned tentacle palette tinting (`tentacle_tint.gdshader`), liquid ink meters (`ink_meter.gdshader`), and underwater caustics (`underwater_caustics.gdshader`).
 - `assets/` - Painted stage backgrounds, fighter portraits, fighter mantle and tentacle sprites (`assets/fighters/`), stage props and cracked walls (`assets/props/`), painterly VFX textures (`assets/vfx/`), layered Foley SFX, ambience loops, vocalizations, stingers, and announcer voice cues (`assets/sfx/`), UI fonts (`assets/fonts/`), and soundtrack WAV tracks (`assets/music/`).
-- `tools/` - Soundtrack synthesis script (`generate_soundtrack.mjs`), Foley SFX/ambience/vocal pack generator (`generate_sfx_pack.mjs`), painterly VFX texture generator (`generate_vfx_textures.mjs`), and Web export helper (`export_web.ps1`).
+- `tools/` - Test runner (`run_tests.ps1`), soundtrack synthesis script (`generate_soundtrack.mjs`), Foley SFX/ambience/vocal pack generator (`generate_sfx_pack.mjs`), painterly VFX texture generator (`generate_vfx_textures.mjs`), and Web export helper (`export_web.ps1`).
 - `docs/` - Compiled HTML5 / WebAssembly build served via GitHub Pages.

@@ -95,18 +95,18 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 	match kind:
 		"hit_light":
 			_spawn_streaks(pos, col, 9, 340.0)
-			_spawn_slash(pos, col, 118.0, 30.0, randf_range(-0.85, 0.85), 0.16, randf() < 0.5)
+			_spawn_slash(pos, col, 118.0, 30.0, GameState.vrandf_range(-0.85, 0.85), 0.16, GameState.vrandf() < 0.5)
 			_spawn_light_pulse(pos, col, 96.0, 0.28, 0.18)
-			starbursts.append({"pos": pos, "r": 36.0, "col": col, "life": 0.14, "age": 0.0, "rot": randf() * TAU, "pts": 6})
+			starbursts.append({"pos": pos, "r": 36.0, "col": col, "life": 0.14, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 6})
 			rings.append({"pos": pos, "r": 10.0, "max_r": 62.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 4.5})
 		"hit_heavy":
 			_spawn_streaks(pos, col, 16, 520.0)
 			_spawn_streaks(pos, Color.WHITE, 9, 410.0)
-			var base_a: float = randf_range(-0.65, 0.65)
+			var base_a: float = GameState.vrandf_range(-0.65, 0.65)
 			_spawn_slash(pos, col, 178.0, 46.0, base_a, 0.22, false)
 			_spawn_slash(pos, col.lightened(0.35), 146.0, 32.0, base_a + 1.05, 0.18, true)
 			_spawn_light_pulse(pos, col, 165.0, 0.42, 0.26)
-			starbursts.append({"pos": pos, "r": 64.0, "col": col, "life": 0.20, "age": 0.0, "rot": randf() * TAU, "pts": 8})
+			starbursts.append({"pos": pos, "r": 64.0, "col": col, "life": 0.20, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 8})
 			rings.append({"pos": pos, "r": 16.0, "max_r": 115.0, "col": col, "life": 0.25, "age": 0.0, "w": 7.0})
 			rings.append({"pos": pos, "r": 10.0, "max_r": 78.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 4.0})
 		"counter_flash":
@@ -114,23 +114,23 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			_spawn_slash(pos, Color("#fde047"), 215.0, 44.0, -0.58, 0.26, false)
 			_spawn_slash(pos, Color.WHITE, 215.0, 38.0, 0.62, 0.24, true)
 			_spawn_light_pulse(pos, Color("#fde047"), 210.0, 0.50, 0.28)
-			starbursts.append({"pos": pos, "r": 84.0, "col": Color("#fde047"), "life": 0.24, "age": 0.0, "rot": randf() * TAU, "pts": 8})
+			starbursts.append({"pos": pos, "r": 84.0, "col": Color("#fde047"), "life": 0.24, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 8})
 			rings.append({"pos": pos, "r": 14.0, "max_r": 145.0, "col": Color("#fde047"), "life": 0.28, "age": 0.0, "w": 7.5})
 		"guard_crush_burst":
 			_spawn_slash(pos, Color("#fb7185"), 198.0, 48.0, -0.35, 0.26, false)
 			_spawn_slash(pos, Color("#fbbf24"), 172.0, 36.0, 0.78, 0.22, true)
 			_spawn_light_pulse(pos, Color("#fb7185"), 190.0, 0.48, 0.30)
 			for gc_i in range(10):
-				var ga: float = randf() * TAU
+				var ga: float = GameState.vrandf() * TAU
 				particles.append({
 					"pos": pos,
-					"vel": Vector2(cos(ga), sin(ga)) * randf_range(180.0, 440.0),
-					"r": randf_range(7.0, 14.0),
+					"vel": Vector2(cos(ga), sin(ga)) * GameState.vrandf_range(180.0, 440.0),
+					"r": GameState.vrandf_range(7.0, 14.0),
 					"col": Color("#fbbf24") if gc_i % 2 == 0 else Color("#fb7185"),
-					"life": randf_range(0.28, 0.48),
+					"life": GameState.vrandf_range(0.28, 0.48),
 					"age": 0.0,
 					"mode": "shard",
-					"rot": randf() * TAU,
+					"rot": GameState.vrandf() * TAU,
 				})
 			rings.append({"pos": pos, "r": 16.0, "max_r": 152.0, "col": Color("#fb7185"), "life": 0.30, "age": 0.0, "w": 8.0})
 			rings.append({"pos": pos, "r": 10.0, "max_r": 102.0, "col": Color("#fef08a"), "life": 0.22, "age": 0.0, "w": 4.5})
@@ -149,41 +149,41 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 		"super_ring":
 			rings.append({"pos": pos, "r": 20.0, "max_r": 235.0, "col": col, "life": 0.44, "age": 0.0, "w": 9.0})
 			rings.append({"pos": pos, "r": 14.0, "max_r": 155.0, "col": Color.WHITE, "life": 0.30, "age": 0.0, "w": 5.0})
-			starbursts.append({"pos": pos, "r": 95.0, "col": col, "life": 0.28, "age": 0.0, "rot": randf() * TAU, "pts": 10})
+			starbursts.append({"pos": pos, "r": 95.0, "col": col, "life": 0.28, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 10})
 			_spawn_streaks(pos, col, 22, 600.0)
 		"ink_burst":
 			for i in range(16):
-				var a: float = randf() * TAU
-				var spd: float = randf_range(75.0, 270.0)
+				var a: float = GameState.vrandf() * TAU
+				var spd: float = GameState.vrandf_range(75.0, 270.0)
 				particles.append({
 					"pos": pos,
 					"vel": Vector2(cos(a), sin(a)) * spd,
-					"r": randf_range(9.0, 23.0),
+					"r": GameState.vrandf_range(9.0, 23.0),
 					"col": col,
-					"life": randf_range(0.32, 0.58),
+					"life": GameState.vrandf_range(0.32, 0.58),
 					"age": 0.0,
 					"mode": "ink",
-					"rot": randf() * TAU,
+					"rot": GameState.vrandf() * TAU,
 				})
 		"bubble_pop":
 			for i in range(6):
 				particles.append({
-					"pos": pos + Vector2(randf_range(-16, 16), randf_range(-10, 10)),
-					"vel": Vector2(randf_range(-65, 65), randf_range(-160, -55)),
-					"r": randf_range(4.5, 11.0),
+					"pos": pos + Vector2(GameState.vrandf_range(-16, 16), GameState.vrandf_range(-10, 10)),
+					"vel": Vector2(GameState.vrandf_range(-65, 65), GameState.vrandf_range(-160, -55)),
+					"r": GameState.vrandf_range(4.5, 11.0),
 					"col": col,
-					"life": randf_range(0.35, 0.68),
+					"life": GameState.vrandf_range(0.35, 0.68),
 					"age": 0.0,
 					"mode": "bubble",
 				})
 		"foot_dust":
 			for fd_i in range(3):
 				particles.append({
-					"pos": pos + Vector2(randf_range(-8.0, 8.0), randf_range(-4.0, 0.0)),
-					"vel": Vector2(randf_range(-48.0, 48.0), randf_range(-38.0, -12.0)),
-					"r": randf_range(4.0, 7.5),
+					"pos": pos + Vector2(GameState.vrandf_range(-8.0, 8.0), GameState.vrandf_range(-4.0, 0.0)),
+					"vel": Vector2(GameState.vrandf_range(-48.0, 48.0), GameState.vrandf_range(-38.0, -12.0)),
+					"r": GameState.vrandf_range(4.0, 7.5),
 					"col": Color(0.82, 0.88, 0.92).lerp(col, 0.25),
-					"life": randf_range(0.22, 0.36),
+					"life": GameState.vrandf_range(0.22, 0.36),
 					"age": 0.0,
 					"mode": "dust",
 				})
@@ -191,56 +191,56 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			for lp_i in range(7):
 				var side_l: float = -1.0 if lp_i % 2 == 0 else 1.0
 				particles.append({
-					"pos": pos + Vector2(randf_range(-20.0, 20.0), randf_range(-6.0, 0.0)),
-					"vel": Vector2(side_l * randf_range(55.0, 155.0), randf_range(-42.0, -10.0)),
-					"r": randf_range(6.0, 11.0),
+					"pos": pos + Vector2(GameState.vrandf_range(-20.0, 20.0), GameState.vrandf_range(-6.0, 0.0)),
+					"vel": Vector2(side_l * GameState.vrandf_range(55.0, 155.0), GameState.vrandf_range(-42.0, -10.0)),
+					"r": GameState.vrandf_range(6.0, 11.0),
 					"col": Color(0.84, 0.90, 0.96).lerp(col, 0.28),
-					"life": randf_range(0.26, 0.44),
+					"life": GameState.vrandf_range(0.26, 0.44),
 					"age": 0.0,
 					"mode": "dust",
 				})
 		"cast_fire":
 			rings.append({"pos": pos, "r": 8.0, "max_r": 46.0, "col": Color("#fb923c"), "life": 0.16, "age": 0.0, "w": 4.5})
 			for cf_i in range(6):
-				var ca: float = randf() * TAU
+				var ca: float = GameState.vrandf() * TAU
 				particles.append({
 					"pos": pos,
-					"vel": Vector2(cos(ca) * randf_range(70.0, 180.0), sin(ca) * randf_range(70.0, 160.0) - 50.0),
-					"r": randf_range(5.0, 10.0),
+					"vel": Vector2(cos(ca) * GameState.vrandf_range(70.0, 180.0), sin(ca) * GameState.vrandf_range(70.0, 160.0) - 50.0),
+					"r": GameState.vrandf_range(5.0, 10.0),
 					"col": Color("#f97316") if cf_i % 2 == 0 else Color("#fde047"),
-					"life": randf_range(0.18, 0.32),
+					"life": GameState.vrandf_range(0.18, 0.32),
 					"age": 0.0,
 					"mode": "flame",
 				})
 		"cast_water":
 			rings.append({"pos": pos, "r": 10.0, "max_r": 52.0, "col": Color("#38bdf8"), "life": 0.18, "age": 0.0, "w": 4.5})
 			for cw_i in range(6):
-				var wa: float = randf_range(-PI * 0.9, -PI * 0.1)
+				var wa: float = GameState.vrandf_range(-PI * 0.9, -PI * 0.1)
 				particles.append({
 					"pos": pos,
-					"vel": Vector2(cos(wa), sin(wa)) * randf_range(110.0, 240.0),
-					"r": randf_range(4.5, 8.5),
+					"vel": Vector2(cos(wa), sin(wa)) * GameState.vrandf_range(110.0, 240.0),
+					"r": GameState.vrandf_range(4.5, 8.5),
 					"col": Color("#38bdf8") if cw_i % 2 == 0 else Color("#e0f2fe"),
-					"life": randf_range(0.22, 0.36),
+					"life": GameState.vrandf_range(0.22, 0.36),
 					"age": 0.0,
 					"mode": "droplet",
 				})
 		"cast_earth":
 			rings.append({"pos": pos, "r": 10.0, "max_r": 54.0, "col": col, "life": 0.18, "age": 0.0, "w": 5.0})
 			for ce_i in range(6):
-				var ea: float = randf_range(-PI * 0.9, -PI * 0.1)
+				var ea: float = GameState.vrandf_range(-PI * 0.9, -PI * 0.1)
 				particles.append({
 					"pos": pos,
-					"vel": Vector2(cos(ea), sin(ea)) * randf_range(110.0, 250.0),
-					"r": randf_range(5.0, 9.0),
+					"vel": Vector2(cos(ea), sin(ea)) * GameState.vrandf_range(110.0, 250.0),
+					"r": GameState.vrandf_range(5.0, 9.0),
 					"col": col if ce_i % 3 == 0 else Color(0.42, 0.33, 0.28),
-					"life": randf_range(0.24, 0.38),
+					"life": GameState.vrandf_range(0.24, 0.38),
 					"age": 0.0,
 					"mode": "shard",
-					"rot": randf() * TAU,
+					"rot": GameState.vrandf() * TAU,
 				})
 		"cast_air":
-			crescents.append({"pos": pos, "r": 36.0, "ang": randf() * TAU, "spin": 10.0, "col": col, "life": 0.18, "age": 0.0})
+			crescents.append({"pos": pos, "r": 36.0, "ang": GameState.vrandf() * TAU, "spin": 10.0, "col": col, "life": 0.18, "age": 0.0})
 			rings.append({"pos": pos, "r": 10.0, "max_r": 54.0, "col": Color(0.88, 0.99, 1.0), "life": 0.18, "age": 0.0, "w": 4.0})
 		"cast_electric":
 			_spawn_streaks(pos, col, 8, 280.0)
@@ -248,33 +248,33 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 		"cast_ink":
 			rings.append({"pos": pos, "r": 10.0, "max_r": 48.0, "col": col, "life": 0.18, "age": 0.0, "w": 4.0})
 			for ci_i in range(6):
-				var ia: float = randf() * TAU
+				var ia: float = GameState.vrandf() * TAU
 				particles.append({
 					"pos": pos,
-					"vel": Vector2(cos(ia), sin(ia)) * randf_range(60.0, 170.0),
-					"r": randf_range(6.0, 12.0),
+					"vel": Vector2(cos(ia), sin(ia)) * GameState.vrandf_range(60.0, 170.0),
+					"r": GameState.vrandf_range(6.0, 12.0),
 					"col": Color("#1b1336") if ci_i % 2 == 0 else col,
-					"life": randf_range(0.22, 0.36),
+					"life": GameState.vrandf_range(0.22, 0.36),
 					"age": 0.0,
 					"mode": "ink",
-					"rot": randf() * TAU,
+					"rot": GameState.vrandf() * TAU,
 				})
 		"cast_bubble":
 			rings.append({"pos": pos, "r": 8.0, "max_r": 40.0, "col": col, "life": 0.16, "age": 0.0, "w": 3.5})
 			for cb_i in range(4):
 				particles.append({
-					"pos": pos + Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0)),
-					"vel": Vector2(randf_range(-55.0, 55.0), randf_range(-120.0, -40.0)),
-					"r": randf_range(4.0, 8.0),
+					"pos": pos + Vector2(GameState.vrandf_range(-10.0, 10.0), GameState.vrandf_range(-10.0, 10.0)),
+					"vel": Vector2(GameState.vrandf_range(-55.0, 55.0), GameState.vrandf_range(-120.0, -40.0)),
+					"r": GameState.vrandf_range(4.0, 8.0),
 					"col": col,
-					"life": randf_range(0.26, 0.44),
+					"life": GameState.vrandf_range(0.26, 0.44),
 					"age": 0.0,
 					"mode": "bubble",
 				})
 		"proj_explode_electric":
 			_spawn_streaks(pos, col, 12, 420.0)
 			_spawn_streaks(pos, Color.WHITE, 6, 320.0)
-			starbursts.append({"pos": pos, "r": 52.0, "col": col, "life": 0.18, "age": 0.0, "rot": randf() * TAU, "pts": 7})
+			starbursts.append({"pos": pos, "r": 52.0, "col": col, "life": 0.18, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 7})
 			rings.append({"pos": pos, "r": 12.0, "max_r": 86.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.5})
 			rings.append({"pos": pos, "r": 8.0, "max_r": 56.0, "col": Color.WHITE, "life": 0.16, "age": 0.0, "w": 3.5})
 		"spark":
@@ -282,10 +282,10 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 		"hit_air":
 			for c_i in range(3):
 				crescents.append({
-					"pos": pos + Vector2(randf_range(-14.0, 14.0), randf_range(-14.0, 14.0)),
-					"r": randf_range(34.0, 56.0),
-					"ang": randf() * TAU,
-					"spin": randf_range(5.0, 11.0) * (1.0 if c_i % 2 == 0 else -1.0),
+					"pos": pos + Vector2(GameState.vrandf_range(-14.0, 14.0), GameState.vrandf_range(-14.0, 14.0)),
+					"r": GameState.vrandf_range(34.0, 56.0),
+					"ang": GameState.vrandf() * TAU,
+					"spin": GameState.vrandf_range(5.0, 11.0) * (1.0 if c_i % 2 == 0 else -1.0),
 					"col": col.lerp(Color.WHITE, 0.35),
 					"life": 0.24,
 					"age": 0.0,
@@ -293,118 +293,118 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			_spawn_streaks(pos, Color(0.88, 0.99, 1.0), 8, 380.0)
 			rings.append({"pos": pos, "r": 12.0, "max_r": 76.0, "col": Color(0.85, 0.99, 1.0), "life": 0.20, "age": 0.0, "w": 4.0})
 		"hit_earth":
-			_spawn_slash(pos, Color("#22c55e").lerp(col, 0.4), 142.0, 36.0, randf_range(-0.5, 0.5), 0.20, false)
+			_spawn_slash(pos, Color("#22c55e").lerp(col, 0.4), 142.0, 36.0, GameState.vrandf_range(-0.5, 0.5), 0.20, false)
 			_spawn_light_pulse(pos, col, 130.0, 0.34, 0.24)
 			for sh_i in range(9):
-				var sa: float = randf_range(-PI * 0.95, -PI * 0.05) if sh_i < 6 else randf() * TAU
-				var spd: float = randf_range(160.0, 390.0)
+				var sa: float = GameState.vrandf_range(-PI * 0.95, -PI * 0.05) if sh_i < 6 else GameState.vrandf() * TAU
+				var spd: float = GameState.vrandf_range(160.0, 390.0)
 				particles.append({
-					"pos": pos + Vector2(randf_range(-12, 12), randf_range(-12, 12)),
+					"pos": pos + Vector2(GameState.vrandf_range(-12, 12), GameState.vrandf_range(-12, 12)),
 					"vel": Vector2(cos(sa), sin(sa)) * spd,
-					"r": randf_range(6.0, 12.0),
+					"r": GameState.vrandf_range(6.0, 12.0),
 					"col": Color("#22c55e") if sh_i % 3 == 0 else Color(0.38, 0.30, 0.26),
-					"life": randf_range(0.28, 0.48),
+					"life": GameState.vrandf_range(0.28, 0.48),
 					"age": 0.0,
 					"mode": "shard",
-					"rot": randf() * TAU,
+					"rot": GameState.vrandf() * TAU,
 				})
 			rings.append({"pos": pos, "r": 14.0, "max_r": 92.0, "col": col, "life": 0.24, "age": 0.0, "w": 6.5})
 		"hit_fire":
-			_spawn_slash(pos, Color("#fb923c"), 154.0, 38.0, randf_range(-0.7, 0.7), 0.20, randf() < 0.5)
+			_spawn_slash(pos, Color("#fb923c"), 154.0, 38.0, GameState.vrandf_range(-0.7, 0.7), 0.20, GameState.vrandf() < 0.5)
 			_spawn_light_pulse(pos, Color("#fb923c"), 165.0, 0.42, 0.26)
 			for fl_i in range(11):
-				var fa: float = randf() * TAU
-				var f_spd: float = randf_range(90.0, 310.0)
+				var fa: float = GameState.vrandf() * TAU
+				var f_spd: float = GameState.vrandf_range(90.0, 310.0)
 				particles.append({
-					"pos": pos + Vector2(randf_range(-14, 14), randf_range(-14, 14)),
+					"pos": pos + Vector2(GameState.vrandf_range(-14, 14), GameState.vrandf_range(-14, 14)),
 					"vel": Vector2(cos(fa) * f_spd, sin(fa) * f_spd - 90.0),
-					"r": randf_range(7.0, 15.0),
+					"r": GameState.vrandf_range(7.0, 15.0),
 					"col": Color("#ef4444") if fl_i % 3 == 0 else (Color("#f97316") if fl_i % 3 == 1 else Color("#fde047")),
-					"life": randf_range(0.26, 0.44),
+					"life": GameState.vrandf_range(0.26, 0.44),
 					"age": 0.0,
 					"mode": "flame",
 				})
-			starbursts.append({"pos": pos, "r": 48.0, "col": Color("#fb923c"), "life": 0.16, "age": 0.0, "rot": randf() * TAU, "pts": 7})
+			starbursts.append({"pos": pos, "r": 48.0, "col": Color("#fb923c"), "life": 0.16, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 7})
 			rings.append({"pos": pos, "r": 14.0, "max_r": 86.0, "col": Color("#fb923c"), "life": 0.22, "age": 0.0, "w": 5.5})
 		"hit_water":
-			_spawn_slash(pos, Color("#38bdf8"), 148.0, 36.0, randf_range(-0.6, 0.6), 0.20, randf() < 0.5)
+			_spawn_slash(pos, Color("#38bdf8"), 148.0, 36.0, GameState.vrandf_range(-0.6, 0.6), 0.20, GameState.vrandf() < 0.5)
 			_spawn_light_pulse(pos, Color("#38bdf8"), 140.0, 0.36, 0.24)
 			for dr_i in range(11):
-				var da: float = randf_range(-PI * 0.96, -PI * 0.04) if dr_i < 7 else randf() * TAU
-				var d_spd: float = randf_range(150.0, 380.0)
+				var da: float = GameState.vrandf_range(-PI * 0.96, -PI * 0.04) if dr_i < 7 else GameState.vrandf() * TAU
+				var d_spd: float = GameState.vrandf_range(150.0, 380.0)
 				particles.append({
-					"pos": pos + Vector2(randf_range(-10, 10), randf_range(-10, 10)),
+					"pos": pos + Vector2(GameState.vrandf_range(-10, 10), GameState.vrandf_range(-10, 10)),
 					"vel": Vector2(cos(da), sin(da)) * d_spd,
-					"r": randf_range(5.0, 10.5),
+					"r": GameState.vrandf_range(5.0, 10.5),
 					"col": Color("#38bdf8") if dr_i % 2 == 0 else Color("#bae6fd"),
-					"life": randf_range(0.28, 0.48),
+					"life": GameState.vrandf_range(0.28, 0.48),
 					"age": 0.0,
 					"mode": "droplet",
 				})
-			crescents.append({"pos": pos, "r": 42.0, "ang": randf() * TAU, "spin": 6.5, "col": Color("#bae6fd"), "life": 0.22, "age": 0.0})
+			crescents.append({"pos": pos, "r": 42.0, "ang": GameState.vrandf() * TAU, "spin": 6.5, "col": Color("#bae6fd"), "life": 0.22, "age": 0.0})
 			rings.append({"pos": pos, "r": 12.0, "max_r": 88.0, "col": Color("#38bdf8"), "life": 0.25, "age": 0.0, "w": 5.0})
 			rings.append({"pos": pos, "r": 8.0, "max_r": 58.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 3.0})
 		"hit_electric":
-			_spawn_slash(pos, Color("#38bdf8"), 152.0, 32.0, randf_range(-0.9, 0.9), 0.17, false)
-			_spawn_slash(pos, Color("#fde047"), 124.0, 22.0, randf_range(-0.9, 0.9), 0.14, true)
+			_spawn_slash(pos, Color("#38bdf8"), 152.0, 32.0, GameState.vrandf_range(-0.9, 0.9), 0.17, false)
+			_spawn_slash(pos, Color("#fde047"), 124.0, 22.0, GameState.vrandf_range(-0.9, 0.9), 0.14, true)
 			_spawn_light_pulse(pos, Color("#38bdf8"), 155.0, 0.44, 0.22)
 			_spawn_streaks(pos, Color("#38bdf8"), 12, 460.0)
 			_spawn_streaks(pos, Color("#fde047"), 7, 360.0)
-			starbursts.append({"pos": pos, "r": 54.0, "col": Color("#38bdf8"), "life": 0.17, "age": 0.0, "rot": randf() * TAU, "pts": 8})
+			starbursts.append({"pos": pos, "r": 54.0, "col": Color("#38bdf8"), "life": 0.17, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 8})
 			rings.append({"pos": pos, "r": 10.0, "max_r": 86.0, "col": Color("#fde047"), "life": 0.20, "age": 0.0, "w": 4.8})
 			rings.append({"pos": pos, "r": 8.0, "max_r": 54.0, "col": Color.WHITE, "life": 0.15, "age": 0.0, "w": 3.0})
 		"hit_ink":
 			for ik_i in range(10):
-				var ia: float = randf() * TAU
+				var ia: float = GameState.vrandf() * TAU
 				particles.append({
-					"pos": pos + Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0)),
-					"vel": Vector2(cos(ia), sin(ia)) * randf_range(95.0, 260.0),
-					"r": randf_range(7.0, 15.0),
+					"pos": pos + Vector2(GameState.vrandf_range(-10.0, 10.0), GameState.vrandf_range(-10.0, 10.0)),
+					"vel": Vector2(cos(ia), sin(ia)) * GameState.vrandf_range(95.0, 260.0),
+					"r": GameState.vrandf_range(7.0, 15.0),
 					"col": Color("#1b1336") if ik_i % 2 == 0 else col,
-					"life": randf_range(0.28, 0.48),
+					"life": GameState.vrandf_range(0.28, 0.48),
 					"age": 0.0,
 					"mode": "ink",
-					"rot": randf() * TAU,
+					"rot": GameState.vrandf() * TAU,
 				})
 			rings.append({"pos": pos, "r": 12.0, "max_r": 82.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.0})
 		"hit_void":
-			_spawn_slash(pos, Color("#c084fc"), 168.0, 42.0, randf_range(-0.8, 0.8), 0.22, randf() < 0.5)
+			_spawn_slash(pos, Color("#c084fc"), 168.0, 42.0, GameState.vrandf_range(-0.8, 0.8), 0.22, GameState.vrandf() < 0.5)
 			_spawn_light_pulse(pos, Color("#a855f7"), 175.0, 0.44, 0.28)
 			for vd_i in range(8):
-				var va: float = randf() * TAU
+				var va: float = GameState.vrandf() * TAU
 				particles.append({
-					"pos": pos + Vector2(randf_range(-12.0, 12.0), randf_range(-12.0, 12.0)),
-					"vel": Vector2(cos(va), sin(va)) * randf_range(130.0, 340.0),
-					"r": randf_range(6.0, 12.0),
+					"pos": pos + Vector2(GameState.vrandf_range(-12.0, 12.0), GameState.vrandf_range(-12.0, 12.0)),
+					"vel": Vector2(cos(va), sin(va)) * GameState.vrandf_range(130.0, 340.0),
+					"r": GameState.vrandf_range(6.0, 12.0),
 					"col": Color("#a855f7") if vd_i % 2 == 0 else Color("#f43f5e"),
-					"life": randf_range(0.28, 0.46),
+					"life": GameState.vrandf_range(0.28, 0.46),
 					"age": 0.0,
 					"mode": "shard",
-					"rot": randf() * TAU,
+					"rot": GameState.vrandf() * TAU,
 				})
-			starbursts.append({"pos": pos, "r": 58.0, "col": Color("#c084fc"), "life": 0.19, "age": 0.0, "rot": randf() * TAU, "pts": 9})
+			starbursts.append({"pos": pos, "r": 58.0, "col": Color("#c084fc"), "life": 0.19, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 9})
 			rings.append({"pos": pos, "r": 14.0, "max_r": 96.0, "col": Color("#ffd166"), "life": 0.25, "age": 0.0, "w": 6.0})
 		"gold_coins":
 			for i in range(12):
-				var a: float = randf_range(-PI * 0.92, -PI * 0.08)
-				var spd: float = randf_range(180.0, 420.0)
+				var a: float = GameState.vrandf_range(-PI * 0.92, -PI * 0.08)
+				var spd: float = GameState.vrandf_range(180.0, 420.0)
 				particles.append({
-					"pos": pos + Vector2(randf_range(-28, 28), randf_range(-20, 10)),
+					"pos": pos + Vector2(GameState.vrandf_range(-28, 28), GameState.vrandf_range(-20, 10)),
 					"vel": Vector2(cos(a) * spd, sin(a) * spd),
-					"r": randf_range(6.0, 11.0),
+					"r": GameState.vrandf_range(6.0, 11.0),
 					"col": Color("#fbbf24") if i % 3 != 0 else Color("#fef08a"),
-					"life": randf_range(0.42, 0.75),
+					"life": GameState.vrandf_range(0.42, 0.75),
 					"age": 0.0,
 					"mode": "coin",
 				})
 		"rage_flame":
 			for i in range(5):
 				particles.append({
-					"pos": pos + Vector2(randf_range(-26, 26), randf_range(-12, 16)),
-					"vel": Vector2(randf_range(-40, 40), randf_range(-170, -80)),
-					"r": randf_range(6.0, 12.0),
+					"pos": pos + Vector2(GameState.vrandf_range(-26, 26), GameState.vrandf_range(-12, 16)),
+					"vel": Vector2(GameState.vrandf_range(-40, 40), GameState.vrandf_range(-170, -80)),
+					"r": GameState.vrandf_range(6.0, 12.0),
 					"col": Color("#f43f5e") if i % 2 == 0 else Color("#fbbf24"),
-					"life": randf_range(0.28, 0.50),
+					"life": GameState.vrandf_range(0.28, 0.50),
 					"age": 0.0,
 					"mode": "flame",
 				})
@@ -443,14 +443,14 @@ func _trim_particles() -> void:
 
 func _spawn_streaks(pos: Vector2, col: Color, count: int, max_spd: float) -> void:
 	for i in range(count):
-		var a: float = randf() * TAU
-		var spd: float = randf_range(max_spd * 0.38, max_spd)
+		var a: float = GameState.vrandf() * TAU
+		var spd: float = GameState.vrandf_range(max_spd * 0.38, max_spd)
 		particles.append({
 			"pos": pos,
 			"vel": Vector2(cos(a), sin(a)) * spd,
-			"r": randf_range(4.0, 9.0),
+			"r": GameState.vrandf_range(4.0, 9.0),
 			"col": col,
-			"life": randf_range(0.16, 0.30),
+			"life": GameState.vrandf_range(0.16, 0.30),
 			"age": 0.0,
 			"mode": "streak",
 		})

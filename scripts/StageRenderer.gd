@@ -96,29 +96,29 @@ func trigger_wall_hit_fx(side_idx: int, shattered: bool, impact_y: float = 380.0
 
 	var silt_cnt: int = 10 if shattered else 5
 	for _s in range(silt_cnt):
-		var sy: float = randf_range(160.0, Fighter.FLOOR_Y - 25.0) if shattered else clampf(imp_y + randf_range(-65.0, 65.0), 155.0, Fighter.FLOOR_Y - 25.0)
+		var sy: float = GameState.vrandf_range(160.0, Fighter.FLOOR_Y - 25.0) if shattered else clampf(imp_y + GameState.vrandf_range(-65.0, 65.0), 155.0, Fighter.FLOOR_Y - 25.0)
 		wall_silt.append({
-			"kind": "bubble" if randf() < 0.30 else "silt",
-			"pos": Vector2(inner_x - dir_in * randf_range(10.0, 48.0), sy),
-			"vel": Vector2(dir_in * randf_range(40.0, 190.0 if shattered else 120.0), randf_range(-65.0, 25.0)),
-			"r": randf_range(8.0, 16.0),
-			"r_end": randf_range(28.0, 56.0 if shattered else 38.0),
+			"kind": "bubble" if GameState.vrandf() < 0.30 else "silt",
+			"pos": Vector2(inner_x - dir_in * GameState.vrandf_range(10.0, 48.0), sy),
+			"vel": Vector2(dir_in * GameState.vrandf_range(40.0, 190.0 if shattered else 120.0), GameState.vrandf_range(-65.0, 25.0)),
+			"r": GameState.vrandf_range(8.0, 16.0),
+			"r_end": GameState.vrandf_range(28.0, 56.0 if shattered else 38.0),
 			"col": s_col,
-			"life": randf_range(0.55, 1.05),
+			"life": GameState.vrandf_range(0.55, 1.05),
 			"age": 0.0,
 		})
 
 	var cnt: int = 16 if shattered else 9
 	for _i in range(cnt):
-		var cy_c: float = randf_range(175.0, 540.0) if shattered else clampf(imp_y + randf_range(-60.0, 60.0), 160.0, Fighter.FLOOR_Y - 20.0)
+		var cy_c: float = GameState.vrandf_range(175.0, 540.0) if shattered else clampf(imp_y + GameState.vrandf_range(-60.0, 60.0), 160.0, Fighter.FLOOR_Y - 20.0)
 		wall_crumbs.append({
-			"pos": Vector2(inner_x - dir_in * randf_range(12.0, 46.0), cy_c),
-			"vel": Vector2((dir_in if not shattered else -dir_in) * randf_range(70.0, 310.0 if shattered else 170.0), randf_range(-210.0 if shattered else -95.0, 60.0)),
-			"r": randf_range(4.0, 10.5 if shattered else 6.8),
+			"pos": Vector2(inner_x - dir_in * GameState.vrandf_range(12.0, 46.0), cy_c),
+			"vel": Vector2((dir_in if not shattered else -dir_in) * GameState.vrandf_range(70.0, 310.0 if shattered else 170.0), GameState.vrandf_range(-210.0 if shattered else -95.0, 60.0)),
+			"r": GameState.vrandf_range(4.0, 10.5 if shattered else 6.8),
 			"col": c_col,
-			"rot": randf_range(0.0, TAU),
-			"rot_vel": randf_range(-8.0, 8.0),
-			"life": randf_range(0.55, 1.05),
+			"rot": GameState.vrandf_range(0.0, TAU),
+			"rot_vel": GameState.vrandf_range(-8.0, 8.0),
+			"life": GameState.vrandf_range(0.55, 1.05),
 			"age": 0.0,
 		})
 
@@ -146,10 +146,10 @@ func trigger_wall_hit_fx(side_idx: int, shattered: bool, impact_y: float = 380.0
 					var world_cy: float = y_top + ((v0 + v1) * 0.5) * draw_h
 					var dist_y: float = absf(world_cy - imp_y)
 					var dist_boost: float = lerpf(1.35, 0.72, clampf(dist_y / 320.0, 0.0, 1.0))
-					var vx: float = (-dir_in) * randf_range(240.0, 560.0) * dist_boost
+					var vx: float = (-dir_in) * GameState.vrandf_range(240.0, 560.0) * dist_boost
 					if cx_i == 1 and (ry_i == 0 or ry_i == 3):
-						vx = dir_in * randf_range(90.0, 210.0)
-					var vy: float = clampf((world_cy - imp_y) * 1.15, -240.0, 180.0) + randf_range(-90.0, 40.0)
+						vx = dir_in * GameState.vrandf_range(90.0, 210.0)
+					var vy: float = clampf((world_cy - imp_y) * 1.15, -240.0, 180.0) + GameState.vrandf_range(-90.0, 40.0)
 					wall_chunks.append({
 						"tex": src_tex,
 						"src": src_r,
@@ -158,8 +158,8 @@ func trigger_wall_hit_fx(side_idx: int, shattered: bool, impact_y: float = 380.0
 						"pos": Vector2(world_cx, world_cy),
 						"vel": Vector2(vx, vy),
 						"rot": 0.0,
-						"rot_vel": (-dir_in) * randf_range(1.8, 5.2) * (1.0 if ry_i % 2 == 0 else -1.0),
-						"life": randf_range(0.65, 0.95),
+						"rot_vel": (-dir_in) * GameState.vrandf_range(1.8, 5.2) * (1.0 if ry_i % 2 == 0 else -1.0),
+						"life": GameState.vrandf_range(0.65, 0.95),
 						"age": 0.0,
 					})
 
@@ -186,24 +186,24 @@ func trigger_pillar_shatter_fx(px_i: float) -> void:
 	})
 	for _s in range(8):
 		wall_silt.append({
-			"kind": "bubble" if randf() < 0.35 else "silt",
-			"pos": Vector2(px_i + randf_range(-28.0, 28.0), randf_range(Fighter.FLOOR_Y - 220.0, Fighter.FLOOR_Y - 25.0)),
-			"vel": Vector2(randf_range(-130.0, 130.0), randf_range(-90.0, 20.0)),
-			"r": randf_range(8.0, 15.0),
-			"r_end": randf_range(26.0, 48.0),
+			"kind": "bubble" if GameState.vrandf() < 0.35 else "silt",
+			"pos": Vector2(px_i + GameState.vrandf_range(-28.0, 28.0), GameState.vrandf_range(Fighter.FLOOR_Y - 220.0, Fighter.FLOOR_Y - 25.0)),
+			"vel": Vector2(GameState.vrandf_range(-130.0, 130.0), GameState.vrandf_range(-90.0, 20.0)),
+			"r": GameState.vrandf_range(8.0, 15.0),
+			"r_end": GameState.vrandf_range(26.0, 48.0),
 			"col": s_col,
-			"life": randf_range(0.55, 0.95),
+			"life": GameState.vrandf_range(0.55, 0.95),
 			"age": 0.0,
 		})
 	for _c in range(10):
 		wall_crumbs.append({
-			"pos": Vector2(px_i + randf_range(-26.0, 26.0), randf_range(Fighter.FLOOR_Y - 210.0, Fighter.FLOOR_Y - 30.0)),
-			"vel": Vector2(randf_range(-220.0, 220.0), randf_range(-240.0, -40.0)),
-			"r": randf_range(4.0, 8.5),
+			"pos": Vector2(px_i + GameState.vrandf_range(-26.0, 26.0), GameState.vrandf_range(Fighter.FLOOR_Y - 210.0, Fighter.FLOOR_Y - 30.0)),
+			"vel": Vector2(GameState.vrandf_range(-220.0, 220.0), GameState.vrandf_range(-240.0, -40.0)),
+			"r": GameState.vrandf_range(4.0, 8.5),
 			"col": c_col,
-			"rot": randf_range(0.0, TAU),
-			"rot_vel": randf_range(-9.0, 9.0),
-			"life": randf_range(0.55, 0.95),
+			"rot": GameState.vrandf_range(0.0, TAU),
+			"rot_vel": GameState.vrandf_range(-9.0, 9.0),
+			"life": GameState.vrandf_range(0.55, 0.95),
 			"age": 0.0,
 		})
 	var src_tex: Texture2D = prop_pillar_cracked_tex if prop_pillar_cracked_tex != null else prop_pillar_tex
@@ -233,10 +233,10 @@ func trigger_pillar_shatter_fx(px_i: float) -> void:
 					"size": Vector2(cw, ch),
 					"flip_x": false,
 					"pos": Vector2(world_cx, world_cy),
-					"vel": Vector2(dir_x * randf_range(120.0, 290.0), randf_range(-260.0, -70.0) - float(rows - ry_i) * 28.0),
+					"vel": Vector2(dir_x * GameState.vrandf_range(120.0, 290.0), GameState.vrandf_range(-260.0, -70.0) - float(rows - ry_i) * 28.0),
 					"rot": 0.0,
-					"rot_vel": dir_x * randf_range(3.2, 7.2),
-					"life": randf_range(0.62, 0.90),
+					"rot_vel": dir_x * GameState.vrandf_range(3.2, 7.2),
+					"life": GameState.vrandf_range(0.62, 0.90),
 					"age": 0.0,
 				})
 
@@ -304,7 +304,7 @@ func set_camera_x(x: float) -> void:
 
 ## Records persistent floor scorch, crack, or ink puddle decals on the arena ground plane.
 func add_floor_decal(x_pos: float, kind: String, col: Color) -> void:
-	decals.append({"x": clampf(x_pos, 95.0, 1185.0), "kind": kind, "col": col, "life": 6.0, "age": 0.0, "seed": randf() * 10.0})
+	decals.append({"x": clampf(x_pos, 95.0, 1185.0), "kind": kind, "col": col, "life": 6.0, "age": 0.0, "seed": GameState.vrandf() * 10.0})
 	if decals.size() > 10:
 		decals.remove_at(0)
 
@@ -385,12 +385,12 @@ func setup(p_stage_id: int) -> void:
 			g_spd = 16.0
 	_giant_sil = {
 		"kind": g_kind,
-		"x": randf_range(160.0, 1080.0),
+		"x": GameState.vrandf_range(160.0, 1080.0),
 		"y": g_y,
-		"vx": g_spd * (1.0 if randf() < 0.5 else -1.0),
+		"vx": g_spd * (1.0 if GameState.vrandf() < 0.5 else -1.0),
 		"sz": g_sz,
 		"col": g_col,
-		"phase": randf_range(0.0, TAU),
+		"phase": GameState.vrandf_range(0.0, TAU),
 	}
 	_fg_motes.clear()
 	var mote_cnt: int = 7 if _is_web else 12
@@ -401,14 +401,14 @@ func setup(p_stage_id: int) -> void:
 		GameState.StageId.KRAKEN_THRONE: mote_col = Color("#c084fc")
 	for m_i in range(mote_cnt):
 		_fg_motes.append({
-			"x": randf_range(-260.0, 1540.0),
-			"y": randf_range(90.0, 690.0),
-			"r": randf_range(6.0, 14.0),
-			"vx": randf_range(-18.0, 18.0),
-			"vy": randf_range(-16.0, -5.0),
+			"x": GameState.vrandf_range(-260.0, 1540.0),
+			"y": GameState.vrandf_range(90.0, 690.0),
+			"r": GameState.vrandf_range(6.0, 14.0),
+			"vx": GameState.vrandf_range(-18.0, 18.0),
+			"vy": GameState.vrandf_range(-16.0, -5.0),
 			"col": mote_col,
-			"a": randf_range(0.14, 0.26),
-			"p": randf_range(0.0, TAU),
+			"a": GameState.vrandf_range(0.14, 0.26),
+			"p": GameState.vrandf_range(0.0, TAU),
 		})
 
 	bubbles.clear()
@@ -417,18 +417,18 @@ func setup(p_stage_id: int) -> void:
 	decals.clear()
 	for i in range(38):
 		bubbles.append({
-			"x": randf_range(-160.0, 1440.0),
-			"y": randf_range(40.0, 620.0),
-			"r": randf_range(2.5, 9.0),
-			"spd": randf_range(24.0, 70.0),
-			"phase": randf_range(0.0, TAU),
+			"x": GameState.vrandf_range(-160.0, 1440.0),
+			"y": GameState.vrandf_range(40.0, 620.0),
+			"r": GameState.vrandf_range(2.5, 9.0),
+			"spd": GameState.vrandf_range(24.0, 70.0),
+			"phase": GameState.vrandf_range(0.0, TAU),
 		})
 	for k in range(6):
-		var side_x: float = randf_range(18.0, 125.0) if k < 3 else randf_range(1155.0, 1262.0)
+		var side_x: float = GameState.vrandf_range(18.0, 125.0) if k < 3 else GameState.vrandf_range(1155.0, 1262.0)
 		kelp_strands.append({
 			"x": side_x,
-			"h": randf_range(85.0, 155.0),
-			"phase": randf_range(0.0, TAU),
+			"h": GameState.vrandf_range(85.0, 155.0),
+			"phase": GameState.vrandf_range(0.0, TAU),
 			"col": Color("#0f766e") if stage_id == 0 else (Color("#134e4a") if stage_id == 1 else Color("#312e81")),
 		})
 	if stage_id == GameState.StageId.CORAL_REEF:
@@ -436,44 +436,44 @@ func setup(p_stage_id: int) -> void:
 			var dir_f: float = 1.0 if f_i % 2 == 0 else -1.0
 			critters.append({
 				"kind": "fish",
-				"x": randf_range(40.0, 1240.0),
-				"y": randf_range(110.0, 460.0),
-				"vx": dir_f * randf_range(42.0, 88.0),
-				"sz": randf_range(8.0, 14.0),
+				"x": GameState.vrandf_range(40.0, 1240.0),
+				"y": GameState.vrandf_range(110.0, 460.0),
+				"vx": dir_f * GameState.vrandf_range(42.0, 88.0),
+				"sz": GameState.vrandf_range(8.0, 14.0),
 				"col": Color("#fbbf24") if f_i % 2 == 0 else Color("#fb7185"),
-				"p": randf_range(0.0, TAU),
+				"p": GameState.vrandf_range(0.0, TAU),
 			})
 	elif stage_id == GameState.StageId.SUNKEN_TEMPLE:
 		for j_i in range(5):
 			critters.append({
 				"kind": "jelly",
-				"x": randf_range(90.0, 1190.0),
-				"y": randf_range(130.0, 440.0),
-				"vx": randf_range(-18.0, 18.0),
-				"sz": randf_range(12.0, 18.0),
+				"x": GameState.vrandf_range(90.0, 1190.0),
+				"y": GameState.vrandf_range(130.0, 440.0),
+				"vx": GameState.vrandf_range(-18.0, 18.0),
+				"sz": GameState.vrandf_range(12.0, 18.0),
 				"col": Color("#2dd4bf") if j_i % 2 == 0 else Color("#a78bfa"),
-				"p": randf_range(0.0, TAU),
+				"p": GameState.vrandf_range(0.0, TAU),
 			})
 	else:
 		for m_i in range(3):
 			var dir_m: float = 1.0 if m_i % 2 == 0 else -1.0
 			critters.append({
 				"kind": "manta",
-				"x": randf_range(60.0, 1220.0),
-				"y": randf_range(110.0, 340.0),
-				"vx": dir_m * randf_range(35.0, 60.0),
-				"sz": randf_range(26.0, 38.0),
+				"x": GameState.vrandf_range(60.0, 1220.0),
+				"y": GameState.vrandf_range(110.0, 340.0),
+				"vx": dir_m * GameState.vrandf_range(35.0, 60.0),
+				"sz": GameState.vrandf_range(26.0, 38.0),
 				"col": Color("#6366f1") if stage_id == GameState.StageId.ABYSSAL_TRENCH else Color("#a855f7"),
-				"p": randf_range(0.0, TAU),
+				"p": GameState.vrandf_range(0.0, TAU),
 			})
 		if stage_id == GameState.StageId.KRAKEN_THRONE:
 			for e_i in range(22):
 				_embers.append({
-					"x": randf_range(60.0, 1220.0),
-					"y": randf_range(220.0, 650.0),
-					"spd": randf_range(28.0, 68.0),
-					"r": randf_range(2.2, 5.2),
-					"p": randf_range(0.0, TAU),
+					"x": GameState.vrandf_range(60.0, 1220.0),
+					"y": GameState.vrandf_range(220.0, 650.0),
+					"spd": GameState.vrandf_range(28.0, 68.0),
+					"r": GameState.vrandf_range(2.2, 5.2),
+					"p": GameState.vrandf_range(0.0, TAU),
 				})
 	_setup_caustics_shader()
 
@@ -596,7 +596,7 @@ func _process(dt: float) -> void:
 		b["y"] = float(b["y"]) - float(b["spd"]) * dt
 		if float(b["y"]) < -20.0:
 			b["y"] = Fighter.FLOOR_Y + 25.0
-			b["x"] = randf_range(-160.0, 1440.0)
+			b["x"] = GameState.vrandf_range(-160.0, 1440.0)
 	for c in critters:
 		if float(c.get("burst_t", 0.0)) > 0.0:
 			c["burst_t"] = maxf(0.0, float(c["burst_t"]) - dt)
@@ -619,7 +619,7 @@ func _process(dt: float) -> void:
 		m["y"] = float(m["y"]) + float(m["vy"]) * dt
 		if float(m["y"]) < 40.0:
 			m["y"] = 720.0
-			m["x"] = randf_range(-260.0, 1540.0)
+			m["x"] = GameState.vrandf_range(-260.0, 1540.0)
 		if float(m["x"]) < -340.0:
 			m["x"] = 1620.0
 		elif float(m["x"]) > 1620.0:
@@ -628,7 +628,7 @@ func _process(dt: float) -> void:
 		em["y"] = float(em["y"]) - float(em["spd"]) * (1.45 if boss_phase2_active else 1.0) * dt
 		if float(em["y"]) < -20.0:
 			em["y"] = 660.0
-			em["x"] = randf_range(60.0, 1220.0)
+			em["x"] = GameState.vrandf_range(60.0, 1220.0)
 	var d_i: int = decals.size() - 1
 	while d_i >= 0:
 		decals[d_i]["age"] = float(decals[d_i]["age"]) + dt
@@ -666,41 +666,41 @@ func _process(dt: float) -> void:
 				if dmg_w > 0 and not wall_hidden[wi]:
 					var inner_c: float = (Fighter.LEFT_WALL - 4.0) if wi == 0 else (Fighter.RIGHT_WALL + 4.0)
 					var dir_c: float = 1.0 if wi == 0 else -1.0
-					var spawn_x: float = inner_c - dir_c * randf_range(22.0, 56.0)
-					var spawn_y: float = randf_range(210.0, 515.0)
+					var spawn_x: float = inner_c - dir_c * GameState.vrandf_range(22.0, 56.0)
+					var spawn_y: float = GameState.vrandf_range(210.0, 515.0)
 					wall_crumbs.append({
 						"pos": Vector2(spawn_x, spawn_y),
-						"vel": Vector2(dir_c * randf_range(12.0, 48.0), randf_range(-18.0, 22.0)),
-						"r": randf_range(2.8, 5.4),
+						"vel": Vector2(dir_c * GameState.vrandf_range(12.0, 48.0), GameState.vrandf_range(-18.0, 22.0)),
+						"r": GameState.vrandf_range(2.8, 5.4),
 						"col": c_col,
-						"rot": randf_range(0.0, TAU),
-						"rot_vel": randf_range(-6.0, 6.0),
+						"rot": GameState.vrandf_range(0.0, TAU),
+						"rot_vel": GameState.vrandf_range(-6.0, 6.0),
 						"life": 0.78,
 						"age": 0.0,
 					})
-					if randf() < 0.55:
+					if GameState.vrandf() < 0.55:
 						wall_silt.append({
-							"kind": "bubble" if randf() < 0.42 else "silt",
+							"kind": "bubble" if GameState.vrandf() < 0.42 else "silt",
 							"pos": Vector2(spawn_x, spawn_y),
-							"vel": Vector2(dir_c * randf_range(8.0, 28.0), randf_range(-52.0, -18.0)),
-							"r": randf_range(4.0, 8.0),
-							"r_end": randf_range(12.0, 22.0),
+							"vel": Vector2(dir_c * GameState.vrandf_range(8.0, 28.0), GameState.vrandf_range(-52.0, -18.0)),
+							"r": GameState.vrandf_range(4.0, 8.0),
+							"r_end": GameState.vrandf_range(12.0, 22.0),
 							"col": s_col,
-							"life": randf_range(0.65, 1.15),
+							"life": GameState.vrandf_range(0.65, 1.15),
 							"age": 0.0,
 						})
 			if has_cracked_pillar:
 				for pil_c in interactive_state.get("items", []):
-					if int(pil_c.get("hp", 0)) == 1 and randf() < 0.65:
-						var px_p: float = float(pil_c.get("x", 0.0)) + randf_range(-22.0, 22.0)
-						var py_p: float = randf_range(Fighter.FLOOR_Y - 190.0, Fighter.FLOOR_Y - 45.0)
+					if int(pil_c.get("hp", 0)) == 1 and GameState.vrandf() < 0.65:
+						var px_p: float = float(pil_c.get("x", 0.0)) + GameState.vrandf_range(-22.0, 22.0)
+						var py_p: float = GameState.vrandf_range(Fighter.FLOOR_Y - 190.0, Fighter.FLOOR_Y - 45.0)
 						wall_crumbs.append({
 							"pos": Vector2(px_p, py_p),
-							"vel": Vector2(randf_range(-22.0, 22.0), randf_range(-12.0, 14.0)),
-							"r": randf_range(2.4, 4.4),
+							"vel": Vector2(GameState.vrandf_range(-22.0, 22.0), GameState.vrandf_range(-12.0, 14.0)),
+							"r": GameState.vrandf_range(2.4, 4.4),
 							"col": Color("#bae6fd"),
-							"rot": randf_range(0.0, TAU),
-							"rot_vel": randf_range(-5.0, 5.0),
+							"rot": GameState.vrandf_range(0.0, TAU),
+							"rot_vel": GameState.vrandf_range(-5.0, 5.0),
 							"life": 0.65,
 							"age": 0.0,
 						})
