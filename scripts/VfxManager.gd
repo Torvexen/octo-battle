@@ -787,16 +787,23 @@ func _draw() -> void:
 		elif mode == "shard":
 			var a: float = 1.0 - t
 			var rot_s: float = float(p.get("rot", 0.0)) + t * 8.0
-			var c0: float = cos(rot_s)
-			var s0: float = sin(rot_s)
-			var ux := Vector2(c0, s0) * rad
-			var uy := Vector2(-s0, c0) * (rad * 0.75)
-			_shard_poly[0] = pos + ux
-			_shard_poly[1] = pos + uy
-			_shard_poly[2] = pos - ux
-			_shard_poly[3] = pos - uy
-			draw_colored_polygon(_shard_poly, Color(c.r, c.g, c.b, a))
-			draw_polyline(_shard_poly, Color(0.12, 0.10, 0.08, a), 1.8, aa)
+			if GameState.tex_rock_shard != null:
+				var sr_s: float = rad * 1.55
+				var tint_s: Color = c.lerp(Color.WHITE, 0.30)
+				draw_set_transform(pos, rot_s, Vector2.ONE)
+				draw_texture_rect(GameState.tex_rock_shard, Rect2(-sr_s, -sr_s, sr_s * 2.0, sr_s * 2.0), false, Color(tint_s.r, tint_s.g, tint_s.b, a))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			else:
+				var c0: float = cos(rot_s)
+				var s0: float = sin(rot_s)
+				var ux := Vector2(c0, s0) * rad
+				var uy := Vector2(-s0, c0) * (rad * 0.75)
+				_shard_poly[0] = pos + ux
+				_shard_poly[1] = pos + uy
+				_shard_poly[2] = pos - ux
+				_shard_poly[3] = pos - uy
+				draw_colored_polygon(_shard_poly, Color(c.r, c.g, c.b, a))
+				draw_polyline(_shard_poly, Color(0.12, 0.10, 0.08, a), 1.8, aa)
 		elif mode == "dust":
 			var a: float = (1.0 - t) * 0.46
 			var d_rad: float = float(p["r"]) * (0.95 + t * 0.95)

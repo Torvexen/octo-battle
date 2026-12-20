@@ -78,6 +78,9 @@ var tex_ink_puddle: Texture2D = null
 var tex_floor_crack: Texture2D = null
 var tex_spark_star: Texture2D = null
 var tex_vortex_ring: Texture2D = null
+var tex_boulder: Texture2D = null
+var tex_earth_spire: Texture2D = null
+var tex_rock_shard: Texture2D = null
 
 # Mobile / Multi-Touch input state
 var touch_mode: int = TouchMode.AUTO
@@ -660,6 +663,9 @@ func _exit_tree() -> void:
 	tex_floor_crack = null
 	tex_spark_star = null
 	tex_vortex_ring = null
+	tex_boulder = null
+	tex_earth_spire = null
+	tex_rock_shard = null
 
 
 func _build_baked_textures() -> void:
@@ -812,6 +818,9 @@ func _build_baked_textures() -> void:
 	tex_floor_crack = _load_vfx_tex("res://assets/vfx/vfx_floor_crack.png")
 	tex_spark_star = _load_vfx_tex("res://assets/vfx/vfx_spark_star.png")
 	tex_vortex_ring = _load_vfx_tex("res://assets/vfx/vfx_vortex_ring.png")
+	tex_boulder = _load_vfx_tex("res://assets/vfx/vfx_boulder.png")
+	tex_earth_spire = _load_vfx_tex("res://assets/vfx/vfx_earth_spire.png")
+	tex_rock_shard = _load_vfx_tex("res://assets/vfx/vfx_rock_shard.png")
 
 
 func _load_vfx_tex(res_path: String) -> Texture2D:

@@ -830,8 +830,18 @@ func _draw_boulder(fade: float) -> void:
 
 	var rot: float = age * 9.5 * signf(velocity.x if absf(velocity.x) > 1.0 else 1.0)
 	draw_set_transform(Vector2.ZERO, rot, Vector2.ONE)
+	if GameState.tex_boulder != null:
+		var br: float = radius * 1.28
+		draw_texture_rect(GameState.tex_boulder, Rect2(-br, -br, br * 2.0, br * 2.0), false, Color(1.0, 1.0, 1.0, fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if GameState.tex_spark_star != null:
+			var sp_s: float = radius * 0.44
+			draw_set_transform(Vector2(cos(rot) * radius * 0.72, sin(rot) * radius * 0.72), age * 7.0, Vector2.ONE)
+			draw_texture_rect(GameState.tex_spark_star, Rect2(-sp_s, -sp_s, sp_s * 2.0, sp_s * 2.0), false, Color(0.75, 1.0, 0.80, 0.80 * fade))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 
-	# 3 protruding emerald crystals around the boulder
+	# Vector fallback if texture unavailable
 	var c_dark: Color = color_main.darkened(0.28)
 	c_dark.a = fade
 	var c_lit: Color = color_main.lightened(0.30)
@@ -900,7 +910,15 @@ func _draw_earth_spire(fade: float) -> void:
 	if GameState.tex_mist_puff != null:
 		draw_texture_rect(GameState.tex_mist_puff, Rect2(-radius * 1.35, 12.0, radius * 2.7, 52.0), false, Color(0.58, 0.48, 0.38, 0.56 * fade))
 
-	# Flanking angled emerald crystal spikes
+	if GameState.tex_earth_spire != null:
+		var sp_w: float = radius * 2.45
+		var sp_h: float = 166.0 * er_s
+		draw_texture_rect(GameState.tex_earth_spire, Rect2(-sp_w * 0.5, 52.0 - sp_h, sp_w, sp_h), false, Color(1.0, 1.0, 1.0, fade))
+		if GameState.tex_spark_star != null:
+			draw_texture_rect(GameState.tex_spark_star, Rect2(-22.0, 52.0 - sp_h - 18.0, 44.0, 44.0), false, Color(c_lit.r, c_lit.g, c_lit.b, 0.88 * fade))
+		return
+
+	# Vector fallback if texture unavailable
 	GameState.draw_beveled_crystal(self, Vector2(-radius * 0.42, 48.0), Vector2(-radius * 0.92, 48.0 - sh * 0.56), radius * 0.24, c_lit, c_dark, out_c, 2.2, _aa)
 	GameState.draw_beveled_crystal(self, Vector2(radius * 0.42, 48.0), Vector2(radius * 0.92, 48.0 - sh * 0.52), radius * 0.24, c_lit, c_dark, out_c, 2.2, _aa)
 

@@ -1238,21 +1238,28 @@ func _draw_wall_crumbs(aa: bool) -> void:
 		var r: float = float(wc["r"])
 		var c: Color = wc["col"]
 		var rot: float = float(wc.get("rot", 0.0))
-		var cs: float = cos(rot)
-		var sn: float = sin(rot)
-		var raw_pts := [
-			Vector2(-r, -r * 0.5),
-			Vector2(r * 0.8, -r * 0.8),
-			Vector2(r, r * 0.6),
-			Vector2(-r * 0.6, r),
-		]
-		var poly := PackedVector2Array()
-		poly.resize(4)
-		for pi in range(4):
-			var rp: Vector2 = raw_pts[pi]
-			poly[pi] = pos + Vector2(rp.x * cs - rp.y * sn, rp.x * sn + rp.y * cs)
-		draw_colored_polygon(poly, Color(c.r, c.g, c.b, a))
-		draw_polyline(poly, Color(0.05, 0.06, 0.10, a * 0.85), 1.6, aa)
+		if GameState.tex_rock_shard != null:
+			var cr: float = r * 1.65
+			var tint_c: Color = c.lerp(Color.WHITE, 0.35)
+			draw_set_transform(pos, rot, Vector2.ONE)
+			draw_texture_rect(GameState.tex_rock_shard, Rect2(-cr, -cr, cr * 2.0, cr * 2.0), false, Color(tint_c.r, tint_c.g, tint_c.b, a))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		else:
+			var cs: float = cos(rot)
+			var sn: float = sin(rot)
+			var raw_pts := [
+				Vector2(-r, -r * 0.5),
+				Vector2(r * 0.8, -r * 0.8),
+				Vector2(r, r * 0.6),
+				Vector2(-r * 0.6, r),
+			]
+			var poly := PackedVector2Array()
+			poly.resize(4)
+			for pi in range(4):
+				var rp: Vector2 = raw_pts[pi]
+				poly[pi] = pos + Vector2(rp.x * cs - rp.y * sn, rp.x * sn + rp.y * cs)
+			draw_colored_polygon(poly, Color(c.r, c.g, c.b, a))
+			draw_polyline(poly, Color(0.05, 0.06, 0.10, a * 0.85), 1.6, aa)
 
 
 func _draw_foreground_depth(_px: float) -> void:
