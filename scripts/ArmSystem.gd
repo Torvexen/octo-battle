@@ -1865,146 +1865,152 @@ func draw_arm_vfx_overlay(
 	var accent_col: Color = colors["accent"]
 	var aa: bool = not _is_web
 	var w_mult: float = 1.32 if is_heavy_or_super else 1.0
+	var slash_tex: Texture2D = GameState.tex_slash_arc
+	var glow_tex: Texture2D = GameState.tex_glow
+	var spark_tex: Texture2D = GameState.tex_spark_star
+	var shock_tex: Texture2D = GameState.tex_shock_ring
+	var vortex_tex: Texture2D = GameState.tex_vortex_ring
+	var bolt_tex: Texture2D = GameState.tex_lightning_bolt
+	var mist_tex: Texture2D = GameState.tex_mist_puff
+	var blot_tex: Texture2D = GameState.tex_ink_blot
+	var bub_tex: Texture2D = GameState.tex_bubble
+
 	for i in range(ARM_COUNT):
 		var pts: PackedVector2Array = points[i]
 		var role: int = roles[i]
 		var hist: Array = tip_history[i]
-		var m_hist: Array = mid_history[i]
 		if role == Role.ATTACK and is_active_attack and hist.size() >= 2:
-			if m_hist.size() >= hist.size():
-				for k in range(hist.size() - 1):
-					var q_a: float = (1.0 - float(k) / float(hist.size())) * (0.40 if is_heavy_or_super else 0.34)
-					var q_col := Color(accent_col.r, accent_col.g, accent_col.b, q_a)
-					var a: Vector2 = hist[k]
-					var b: Vector2 = hist[k + 1]
-					var c: Vector2 = m_hist[k + 1]
-					var d: Vector2 = m_hist[k]
-					if absf((b - a).cross(c - a)) > 2.0:
-						canvas.draw_colored_polygon(PackedVector2Array([a, b, c]), q_col)
-					if absf((c - a).cross(d - a)) > 2.0:
-						canvas.draw_colored_polygon(PackedVector2Array([a, c, d]), q_col)
 			var trail_pts := PackedVector2Array()
 			trail_pts.append(pts[POINTS_PER_ARM - 1])
 			for hp in hist:
 				trail_pts.append(hp)
-			for k in range(trail_pts.size() - 1):
-				var alpha: float = (1.0 - float(k) / float(trail_pts.size())) * 0.78
-				var w: float = lerpf(20.0, 4.0, float(k) / float(trail_pts.size())) * body_scale * w_mult
-				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(accent_col.r, accent_col.g, accent_col.b, alpha * 0.68), w + 6.0, aa)
-				canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(1.0, 1.0, 1.0, alpha * 0.92), w * 0.45, aa)
-
-			# Signature elemental smear crest overlays along active strike arc
 			var tip_now: Vector2 = pts[POINTS_PER_ARM - 1]
+			var seg_cnt: int = trail_pts.size() - 1
+			for k in range(seg_cnt):
+				var p0: Vector2 = trail_pts[k]
+				var p1: Vector2 = trail_pts[k + 1]
+				var dv: Vector2 = p1 - p0
+				var seg_len: float = dv.length()
+				if seg_len < 1.5:
+					continue
+				var alpha: float = (1.0 - float(k) / float(seg_cnt)) * 0.78
+				var sw: float = lerpf(28.0, 9.0, float(k) / float(seg_cnt)) * body_scale * w_mult
+				if slash_tex != null:
+					canvas.draw_set_transform((p0 + p1) * 0.5, dv.angle(), Vector2.ONE)
+					canvas.draw_texture_rect(slash_tex, Rect2(-seg_len * 0.9, -sw, seg_len * 1.8, sw * 2.0), false, Color(accent_col.r, accent_col.g, accent_col.b, alpha * 0.78))
+					canvas.draw_texture_rect(slash_tex, Rect2(-seg_len * 0.75, -sw * 0.45, seg_len * 1.5, sw * 0.9), false, Color(1.0, 1.0, 1.0, alpha * 0.85))
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				else:
+					canvas.draw_line(p0, p1, Color(accent_col.r, accent_col.g, accent_col.b, alpha * 0.68), sw, aa)
+
+			# Signature elemental painterly crest overlays along active strike arc
+			var n_smear: int = mini(seg_cnt, 3)
 			match style:
 				"blue_ringed":
-					for k in range(mini(trail_pts.size() - 1, 5)):
-						var a_e: float = (1.0 - float(k) / 5.0) * 0.90
-						var p0: Vector2 = trail_pts[k]
-						var p1: Vector2 = trail_pts[k + 1]
-						var mid_e: Vector2 = (p0 + p1) * 0.5
-						var d_e: Vector2 = p1 - p0
-						var perp_e: Vector2 = Vector2(-d_e.y, d_e.x).normalized() * (11.0 * body_scale * (1.0 if k % 2 == 0 else -1.0))
-						canvas.draw_line(p0, mid_e + perp_e, Color(0.99, 0.88, 0.28, a_e), 2.8 * body_scale, aa)
-						canvas.draw_line(mid_e + perp_e, p1, Color(0.22, 0.88, 1.0, a_e), 2.4 * body_scale, aa)
-					canvas.draw_circle(tip_now + Vector2(6.0, -5.0) * body_scale, 3.8 * body_scale, Color("#fde047"))
+					if bolt_tex != null:
+						for k in range(n_smear):
+							var p0: Vector2 = trail_pts[k]
+							var p1: Vector2 = trail_pts[k + 1]
+							var dv: Vector2 = p1 - p0
+							var bl: float = maxf(26.0 * body_scale, dv.length() * 1.45)
+							var bh: float = 18.0 * body_scale * w_mult
+							var a_e: float = (1.0 - float(k) / float(n_smear)) * 0.95
+							canvas.draw_set_transform((p0 + p1) * 0.5, dv.angle() + sin(anim_time * 32.0 + float(k)) * 0.18, Vector2.ONE)
+							canvas.draw_texture_rect(bolt_tex, Rect2(-bl * 0.5, -bh * 0.5, bl, bh), false, Color(0.99, 0.92, 0.35, a_e))
+						canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				"fire":
-					for k in range(mini(trail_pts.size() - 1, 5)):
-						var a_f: float = (1.0 - float(k) / 5.0) * 0.82
-						var d_f: Vector2 = (trail_pts[k + 1] - trail_pts[k]).normalized()
-						var n_f := Vector2(-d_f.y, d_f.x) * (7.5 * body_scale)
-						canvas.draw_line(trail_pts[k] + n_f, trail_pts[k + 1] + n_f * 0.6, Color(0.98, 0.36, 0.08, a_f), 6.5 * body_scale, aa)
-						if k % 2 == 0:
-							canvas.draw_circle(trail_pts[k] - n_f * 1.15, (4.2 - float(k) * 0.5) * body_scale, Color(1.0, 0.85, 0.24, a_f))
+					for k in range(n_smear):
+						var a_f: float = (1.0 - float(k) / float(n_smear)) * 0.82
+						var ms: float = (20.0 - float(k) * 3.5) * body_scale * w_mult
+						if mist_tex != null:
+							canvas.draw_texture_rect(mist_tex, Rect2(trail_pts[k].x - ms, trail_pts[k].y - ms, ms * 2.0, ms * 2.0), false, Color(1.0, 0.42, 0.08, a_f))
+						if glow_tex != null:
+							canvas.draw_texture_rect(glow_tex, Rect2(trail_pts[k].x - ms * 0.8, trail_pts[k].y - ms * 0.8, ms * 1.6, ms * 1.6), false, Color(1.0, 0.88, 0.28, a_f * 0.72))
 				"water":
-					for k in range(mini(trail_pts.size() - 1, 5)):
-						var a_w: float = (1.0 - float(k) / 5.0) * 0.85
-						var d_w: Vector2 = (trail_pts[k + 1] - trail_pts[k]).normalized()
-						var n_w := Vector2(-d_w.y, d_w.x) * (6.5 * body_scale)
-						canvas.draw_line(trail_pts[k] + n_w, trail_pts[k + 1] + n_w, Color(0.73, 0.92, 1.0, a_w), 4.2 * body_scale, aa)
-						if k < 3:
-							canvas.draw_circle(trail_pts[k + 1] + n_w * 1.6, 3.4 * body_scale, Color(0.88, 0.98, 1.0, a_w))
-				"earth":
-					for k in range(mini(trail_pts.size() - 1, 4)):
-						var a_ea: float = (1.0 - float(k) / 4.0) * 0.85
-						canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(0.96, 0.62, 0.06, a_ea * 0.72), 14.0 * body_scale * w_mult, aa)
-						if k == 1 or k == 2:
-							var flk: Vector2 = trail_pts[k] + Vector2(-8.0 if k == 1 else 9.0, -11.0 if k == 1 else 10.0) * body_scale
-							var flk_sz: float = 5.2 * body_scale
-							canvas.draw_colored_polygon(PackedVector2Array([
-								flk + Vector2(0.0, -flk_sz),
-								flk + Vector2(flk_sz, 0.0),
-								flk + Vector2(0.0, flk_sz),
-								flk + Vector2(-flk_sz, 0.0),
-							]), Color("#22c55e" if k == 1 else "#fbbf24"))
+					for k in range(n_smear):
+						var a_w: float = (1.0 - float(k) / float(n_smear)) * 0.88
+						var bs: float = (10.0 - float(k) * 1.8) * body_scale * w_mult
+						if bub_tex != null:
+							canvas.draw_texture_rect(bub_tex, Rect2(trail_pts[k + 1].x - bs, trail_pts[k + 1].y - bs, bs * 2.0, bs * 2.0), false, Color(0.84, 0.98, 1.0, a_w))
+				"earth", "titan":
+					if spark_tex != null:
+						for k in range(mini(seg_cnt, 2)):
+							var sp_s: float = (16.0 - float(k) * 4.0) * body_scale * w_mult
+							var col_e: Color = Color("#fde047") if style == "titan" else (Color("#4ade80") if k == 0 else Color("#fbbf24"))
+							canvas.draw_set_transform(trail_pts[k + 1], anim_time * 8.0 + float(k), Vector2.ONE)
+							canvas.draw_texture_rect(spark_tex, Rect2(-sp_s, -sp_s, sp_s * 2.0, sp_s * 2.0), false, col_e)
+						canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				"air":
-					for k in range(mini(trail_pts.size() - 1, 5)):
-						var a_air: float = (1.0 - float(k) / 5.0) * 0.86
-						var d_a: Vector2 = (trail_pts[k + 1] - trail_pts[k]).normalized()
-						var n_a := Vector2(-d_a.y, d_a.x) * (7.0 * body_scale)
-						canvas.draw_line(trail_pts[k] + n_a, trail_pts[k + 1] + n_a, Color(0.65, 0.96, 0.82, a_air), 2.6 * body_scale, aa)
-						canvas.draw_line(trail_pts[k] - n_a, trail_pts[k + 1] - n_a, Color(1.0, 1.0, 1.0, a_air * 0.90), 2.2 * body_scale, aa)
-				"titan":
-					for k in range(mini(trail_pts.size() - 1, 4)):
-						var a_h: float = (1.0 - float(k) / 4.0) * 0.80
-						canvas.draw_line(trail_pts[k], trail_pts[k + 1], Color(0.96, 0.25, 0.37, a_h * 0.60), 16.0 * body_scale * w_mult, aa)
-					canvas.draw_arc(tip_now, 14.0 * body_scale * w_mult, 0.0, TAU, 10 if _is_web else 14, Color(1.0, 0.82, 0.24, 0.82), 2.6 * body_scale, aa)
+					if mist_tex != null:
+						for k in range(n_smear):
+							var a_air: float = (1.0 - float(k) / float(n_smear)) * 0.72
+							var ms_a: float = (18.0 - float(k) * 3.0) * body_scale * w_mult
+							canvas.draw_texture_rect(mist_tex, Rect2(trail_pts[k].x - ms_a, trail_pts[k].y - ms_a, ms_a * 2.0, ms_a * 2.0), false, Color(0.75, 0.98, 0.88, a_air))
 				"mimic", "dumbo", "kraken":
-					for k in range(mini(trail_pts.size() - 1, 5)):
-						var a_v: float = (1.0 - float(k) / 5.0) * 0.82
-						var d_v: Vector2 = (trail_pts[k + 1] - trail_pts[k]).normalized()
-						var n_v := Vector2(-d_v.y, d_v.x) * (6.2 * body_scale)
-						canvas.draw_line(trail_pts[k] + n_v, trail_pts[k + 1] + n_v, Color(0.66, 0.33, 0.97, a_v), 3.4 * body_scale, aa)
-						if k % 2 == 1:
-							canvas.draw_circle(trail_pts[k] - n_v * 1.2, 3.6 * body_scale, Color(0.11, 0.07, 0.22, a_v))
+					for k in range(n_smear):
+						var a_v: float = (1.0 - float(k) / float(n_smear)) * 0.78
+						var vs: float = (19.0 - float(k) * 3.0) * body_scale * w_mult
+						if blot_tex != null:
+							canvas.draw_texture_rect(blot_tex, Rect2(trail_pts[k].x - vs, trail_pts[k].y - vs, vs * 2.0, vs * 2.0), false, Color(0.28, 0.08, 0.45, a_v))
 
-			canvas.draw_circle(tip_now, (13.0 if is_heavy_or_super else 11.0) * body_scale, Color(accent_col.r, accent_col.g, accent_col.b, 0.58))
-			canvas.draw_circle(tip_now, (7.0 if is_heavy_or_super else 6.0) * body_scale, Color(1.0, 1.0, 1.0, 0.88))
+			if glow_tex != null:
+				var gs: float = (22.0 if is_heavy_or_super else 18.0) * body_scale
+				canvas.draw_texture_rect(glow_tex, Rect2(tip_now.x - gs, tip_now.y - gs, gs * 2.0, gs * 2.0), false, Color(accent_col.r, accent_col.g, accent_col.b, 0.78))
+			if spark_tex != null:
+				var ss: float = (16.0 if is_heavy_or_super else 12.0) * body_scale
+				canvas.draw_set_transform(tip_now, anim_time * 12.0 + float(i), Vector2.ONE)
+				canvas.draw_texture_rect(spark_tex, Rect2(-ss, -ss, ss * 2.0, ss * 2.0), false, Color(1.0, 1.0, 1.0, 0.95))
+				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		if is_anchored and role == Role.LOCOMOTION:
 			var tip_pt: Vector2 = pts[POINTS_PER_ARM - 1]
-			canvas.draw_circle(tip_pt, 8.5 * body_scale, Color(1.0, 0.84, 0.2, 0.35))
-			canvas.draw_arc(tip_pt, 7.5 * body_scale, 0.0, TAU, 10 if _is_web else 14, Color(1.0, 0.9, 0.35, 0.85), 2.2, aa)
+			var ar: float = 12.0 * body_scale
+			if shock_tex != null:
+				canvas.draw_texture_rect(shock_tex, Rect2(tip_pt.x - ar, tip_pt.y - ar * 0.55, ar * 2.0, ar * 1.1), false, Color(1.0, 0.88, 0.32, 0.82))
+			elif glow_tex != null:
+				canvas.draw_texture_rect(glow_tex, Rect2(tip_pt.x - ar, tip_pt.y - ar, ar * 2.0, ar * 2.0), false, Color(1.0, 0.84, 0.2, 0.5))
 		elif role == Role.WALL_CLING:
 			var w_pt: Vector2 = pts[POINTS_PER_ARM - 1]
-			var seg_seg: int = 8 if _is_web else 12
-			for r_idx in range(2):
-				var rp: float = fmod(anim_time * 2.4 + float(i) * 0.25 + float(r_idx) * 0.5, 1.0)
-				var rr: float = (5.0 + rp * 11.0) * body_scale
-				canvas.draw_arc(w_pt, rr, 0.0, TAU, seg_seg, Color(0.55, 0.94, 1.0, (1.0 - rp) * 0.75), 1.8, aa)
-			canvas.draw_circle(w_pt, 5.2 * body_scale, Color(0.22, 0.90, 1.0, 0.65))
-			canvas.draw_arc(w_pt, 5.8 * body_scale, 0.0, TAU, seg_seg, Color("#fde047"), 2.0, aa)
+			if shock_tex != null:
+				var rp: float = fmod(anim_time * 2.2 + float(i) * 0.25, 1.0)
+				var rr: float = (9.0 + rp * 13.0) * body_scale
+				canvas.draw_texture_rect(shock_tex, Rect2(w_pt.x - rr, w_pt.y - rr, rr * 2.0, rr * 2.0), false, Color(0.55, 0.94, 1.0, (1.0 - rp) * 0.82))
+			if glow_tex != null:
+				var wg: float = 9.0 * body_scale
+				canvas.draw_texture_rect(glow_tex, Rect2(w_pt.x - wg, w_pt.y - wg, wg * 2.0, wg * 2.0), false, Color("#fde047", 0.72))
 		elif role == Role.ENTANGLED:
-			var e_p: float = 0.68 + 0.32 * sin(anim_time * 18.0 + float(i))
-			var e_seg: int = 8 if _is_web else 12
-			for j in [4, 7, 10]:
-				var idx_p: int = mini(j, pts.size() - 1)
-				var c_pt: Vector2 = pts[idx_p]
-				var prev_pt: Vector2 = pts[maxi(0, idx_p - 1)]
-				var tang: Vector2 = (c_pt - prev_pt).normalized()
-				var perp := Vector2(-tang.y, tang.x)
-				var w_coil: float = (10.5 - float(j) * 0.25) * body_scale
-				canvas.draw_line(c_pt - perp * w_coil + tang * 2.5 * body_scale, c_pt + perp * w_coil - tang * 2.5 * body_scale, Color(0.75, 0.38, 1.0, 0.92 * e_p), 3.4 * body_scale, aa)
-				canvas.draw_line(c_pt + perp * w_coil + tang * 2.5 * body_scale, c_pt - perp * w_coil - tang * 2.5 * body_scale, Color(0.22, 0.74, 0.97, 0.88 * e_p), 2.4 * body_scale, aa)
+			var e_p: float = 0.72 + 0.28 * sin(anim_time * 16.0 + float(i))
 			var e_mid: Vector2 = pts[int(POINTS_PER_ARM * 0.65)]
-			var orb_ang: float = anim_time * 7.5 + float(i) * 1.3
-			canvas.draw_circle(e_mid + Vector2(cos(orb_ang), sin(orb_ang)) * 10.5 * body_scale, 2.8 * body_scale, Color("#38bdf8"))
-			canvas.draw_circle(e_mid + Vector2(cos(orb_ang + PI), sin(orb_ang + PI)) * 10.5 * body_scale, 2.8 * body_scale, Color("#c084fc"))
-			canvas.draw_arc(e_mid, 11.0 * body_scale, 0.0, TAU, e_seg, Color(0.75, 0.38, 1.0, 0.65 * e_p), 2.0, aa)
+			var prev_e: Vector2 = pts[maxi(0, int(POINTS_PER_ARM * 0.65) - 1)]
+			var tang_e: float = (e_mid - prev_e).angle()
+			if vortex_tex != null:
+				canvas.draw_set_transform(e_mid, tang_e + PI * 0.5, Vector2.ONE)
+				var vw: float = 18.0 * body_scale
+				var vh: float = 11.0 * body_scale
+				canvas.draw_texture_rect(vortex_tex, Rect2(-vw, -vh, vw * 2.0, vh * 2.0), false, Color(0.75, 0.38, 1.0, 0.92 * e_p))
+				canvas.draw_set_transform(e_mid, tang_e + PI * 0.5 + sin(anim_time * 8.0) * 0.25, Vector2(-1.0, 1.0))
+				canvas.draw_texture_rect(vortex_tex, Rect2(-vw * 0.85, -vh * 0.85, vw * 1.7, vh * 1.7), false, Color(0.22, 0.78, 0.98, 0.82 * e_p))
+				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if spark_tex != null:
+				var es: float = 9.0 * body_scale * e_p
+				canvas.draw_texture_rect(spark_tex, Rect2(e_mid.x - es, e_mid.y - es, es * 2.0, es * 2.0), false, Color("#e879f9", 0.90))
 		elif role == Role.GUARD:
 			var g_pt: Vector2 = pts[POINTS_PER_ARM - 3]
-			var g_col: Color = Color(0.35, 0.96, 1.0, 0.60)
+			var g_col: Color = Color(0.35, 0.96, 1.0, 0.72)
 			if guard_ratio < 0.25:
-				var gp: float = 0.55 + 0.45 * sin(anim_time * 24.0)
-				g_col = Color(1.0, 0.24, 0.30, 0.92 * gp)
+				var gp: float = 0.58 + 0.42 * sin(anim_time * 24.0)
+				g_col = Color(1.0, 0.24, 0.30, 0.95 * gp)
 			elif guard_ratio < 0.55:
-				g_col = Color(1.0, 0.74, 0.22, 0.78)
-			var g_seg: int = 10 if _is_web else 14
-			canvas.draw_arc(g_pt, 11.5 * body_scale, 0.0, TAU, g_seg, g_col, 2.8 if guard_ratio < 0.25 else 2.4, aa)
-			if guard_ratio < 0.25:
-				canvas.draw_line(g_pt + Vector2(-7.0, -7.0) * body_scale, g_pt + Vector2(7.0, 7.0) * body_scale, Color.WHITE, 1.6, aa)
-				canvas.draw_line(g_pt + Vector2(6.0, -6.0) * body_scale, g_pt + Vector2(-6.0, 6.0) * body_scale, Color.WHITE, 1.6, aa)
+				g_col = Color(1.0, 0.74, 0.22, 0.84)
+			if shock_tex != null:
+				var gr: float = 15.0 * body_scale
+				canvas.draw_texture_rect(shock_tex, Rect2(g_pt.x - gr, g_pt.y - gr, gr * 2.0, gr * 2.0), false, g_col)
+			if guard_ratio < 0.25 and spark_tex != null:
+				var cs: float = 10.0 * body_scale
+				canvas.draw_texture_rect(spark_tex, Rect2(g_pt.x - cs, g_pt.y - cs, cs * 2.0, cs * 2.0), false, Color.WHITE)
 		elif is_all_free_air and role == Role.IDLE:
 			var air_pt: Vector2 = pts[POINTS_PER_ARM - 1]
-			var sp_a: float = 0.28 + 0.24 * sin(anim_time * 10.0 + float(i))
-			canvas.draw_circle(air_pt, 3.2 * body_scale, Color(accent_col.r, accent_col.g, accent_col.b, sp_a * 0.55))
-			canvas.draw_circle(air_pt, 1.4 * body_scale, Color(1.0, 1.0, 1.0, sp_a))
+			var sp_a: float = 0.35 + 0.25 * sin(anim_time * 10.0 + float(i))
+			if spark_tex != null:
+				var asz: float = 6.5 * body_scale
+				canvas.draw_texture_rect(spark_tex, Rect2(air_pt.x - asz, air_pt.y - asz, asz * 2.0, asz * 2.0), false, Color(accent_col.r, accent_col.g, accent_col.b, sp_a))

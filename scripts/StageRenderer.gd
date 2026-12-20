@@ -951,22 +951,25 @@ func _draw() -> void:
 			])
 			draw_colored_polygon(m_poly, Color(col.r, col.g, col.b, 0.30))
 
-	# 1c. Persistent Floor Impact Decals (Cracks & Ink Splatters)
+	# 1c. Persistent Floor Impact Decals (Organic Rock Cracks & Scalloped Ink Puddles)
 	for dec in decals:
 		var d_a: float = 1.0 - (float(dec["age"]) / float(dec["life"]))
 		var dx: float = float(dec["x"])
 		var d_col: Color = dec["col"]
 		if str(dec["kind"]) == "crack":
-			var c_col := Color(0.05, 0.08, 0.14, 0.72 * d_a)
-			draw_line(Vector2(dx - 38.0, Fighter.FLOOR_Y + 4.0), Vector2(dx, Fighter.FLOOR_Y - 2.0), c_col, 3.5, true)
-			draw_line(Vector2(dx, Fighter.FLOOR_Y - 2.0), Vector2(dx + 42.0, Fighter.FLOOR_Y + 5.0), c_col, 3.5, true)
-			draw_line(Vector2(dx - 16.0, Fighter.FLOOR_Y + 2.0), Vector2(dx - 28.0, Fighter.FLOOR_Y + 14.0), c_col, 2.2, true)
-			draw_line(Vector2(dx + 14.0, Fighter.FLOOR_Y + 2.0), Vector2(dx + 26.0, Fighter.FLOOR_Y + 15.0), c_col, 2.2, true)
+			if GameState.tex_floor_crack != null:
+				draw_texture_rect(GameState.tex_floor_crack, Rect2(dx - 88.0, Fighter.FLOOR_Y - 18.0, 176.0, 54.0), false, Color(1.0, 1.0, 1.0, 0.85 * d_a))
+			else:
+				var c_col := Color(0.05, 0.08, 0.14, 0.72 * d_a)
+				draw_line(Vector2(dx - 38.0, Fighter.FLOOR_Y + 4.0), Vector2(dx, Fighter.FLOOR_Y - 2.0), c_col, 3.5, true)
+				draw_line(Vector2(dx, Fighter.FLOOR_Y - 2.0), Vector2(dx + 42.0, Fighter.FLOOR_Y + 5.0), c_col, 3.5, true)
 		else:
-			draw_set_transform(Vector2(dx, Fighter.FLOOR_Y + 3.0), 0.0, Vector2(1.4, 0.35))
-			draw_circle(Vector2.ZERO, 32.0, Color(d_col.r, d_col.g, d_col.b, 0.65 * d_a))
-			draw_circle(Vector2(22.0, 6.0), 12.0, Color(d_col.r, d_col.g, d_col.b, 0.50 * d_a))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if GameState.tex_ink_puddle != null:
+				draw_texture_rect(GameState.tex_ink_puddle, Rect2(dx - 66.0, Fighter.FLOOR_Y - 14.0, 132.0, 44.0), false, Color(d_col.r, d_col.g, d_col.b, 0.72 * d_a))
+			else:
+				draw_set_transform(Vector2(dx, Fighter.FLOOR_Y + 3.0), 0.0, Vector2(1.4, 0.35))
+				draw_circle(Vector2.ZERO, 32.0, Color(d_col.r, d_col.g, d_col.b, 0.65 * d_a))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 1d. Swaying Edge Seaweed Kelp (bends strongly during Abyssal Trench currents)
 	var aa: bool = not _is_web
@@ -1199,8 +1202,13 @@ func _draw_wall_silt_and_rings(aa: bool) -> void:
 		var ease_t: float = 1.0 - pow(1.0 - t, 2.2)
 		var rad: float = lerpf(float(wr["r0"]), float(wr["r1"]), ease_t)
 		var col: Color = wr["col"]
-		var a: float = (1.0 - t) * 0.72
-		draw_arc(Vector2(wr["pos"]), rad, 0.0, TAU, 16 if _is_web else 24, Color(col.r, col.g, col.b, a), lerpf(4.5, 1.5, t), aa)
+		var a: float = (1.0 - t) * 0.80
+		var wp := Vector2(wr["pos"])
+		if GameState.tex_shock_ring != null:
+			var dr: float = rad * 1.25
+			draw_texture_rect(GameState.tex_shock_ring, Rect2(wp.x - dr, wp.y - dr, dr * 2.0, dr * 2.0), false, Color(col.r, col.g, col.b, a))
+		else:
+			draw_arc(wp, rad, 0.0, TAU, 16 if _is_web else 24, Color(col.r, col.g, col.b, a), lerpf(4.5, 1.5, t), aa)
 	for ws in wall_silt:
 		var t: float = clampf(float(ws["age"]) / float(ws["life"]), 0.0, 1.0)
 		var a: float = (1.0 - t)
@@ -1211,13 +1219,11 @@ func _draw_wall_silt_and_rings(aa: bool) -> void:
 			var br: float = float(ws["r"]) * lerpf(0.85, 1.15, t)
 			if GameState.tex_bubble != null:
 				draw_texture_rect(GameState.tex_bubble, Rect2(pos.x - br, pos.y - br, br * 2.0, br * 2.0), false, Color(0.90, 0.99, 1.0, a * 0.80))
-			else:
-				draw_arc(pos, br, 0.0, TAU, 10, Color(0.88, 0.98, 1.0, a * 0.65), 1.4, aa)
 		else:
-			if GameState.tex_glow != null:
+			if GameState.tex_mist_puff != null:
+				draw_texture_rect(GameState.tex_mist_puff, Rect2(pos.x - r, pos.y - r, r * 2.0, r * 2.0), false, Color(col.r, col.g, col.b, a * 0.44))
+			elif GameState.tex_glow != null:
 				draw_texture_rect(GameState.tex_glow, Rect2(pos.x - r, pos.y - r, r * 2.0, r * 2.0), false, Color(col.r, col.g, col.b, a * 0.36))
-			else:
-				draw_circle(pos, r * 0.75, Color(col.r, col.g, col.b, a * 0.25))
 
 
 func _draw_wall_crumbs(aa: bool) -> void:
@@ -1271,20 +1277,18 @@ func _draw_transition_visual(aa: bool) -> void:
 	draw_rect(Rect2(wb.x, 520.0, span_w, 320.0), Color(0.01, 0.04, 0.10, 0.42 * tun_a))
 	draw_rect(Rect2(wb.x, 195.0, span_w, 310.0), Color(acc.r * 0.38, acc.g * 0.52, acc.b * 0.72, 0.44 * tun_a))
 
-	# Parallax Layer A: 6 wide undulating sinusoidal water-stream ribbons
+	# Parallax Layer A: 6 wide feathered water-stream ribbons (tex_slash_arc + tex_mist_puff)
 	for r_i in range(6):
 		var cy_r: float = 110.0 + float(r_i) * 96.0
 		var rib_spd: float = 1050.0 + float(r_i % 3) * 260.0
 		var rx_head: float = fmod(time * rib_spd * (-dir_x) + float(r_i) * 340.0 + 4800.0, 1980.0) - 340.0
-		var pts_r := PackedVector2Array()
-		pts_r.resize(10)
-		for k in range(10):
-			var tk: float = float(k) / 9.0
-			var px_r: float = rx_head + (tk - 0.5) * 420.0
-			var py_r: float = cy_r + sin(time * 9.0 + float(r_i) * 1.4 + tk * 6.0) * 20.0
-			pts_r[k] = Vector2(px_r, py_r)
-		var r_col := Color(acc.r, acc.g, acc.b, 0.32 * tun_a) if r_i % 2 == 0 else Color(0.75, 0.96, 1.0, 0.24 * tun_a)
-		draw_polyline(pts_r, r_col, 18.0 + float(r_i % 2) * 8.0, aa)
+		var r_col := Color(acc.r, acc.g, acc.b, 0.36 * tun_a) if r_i % 2 == 0 else Color(0.75, 0.96, 1.0, 0.28 * tun_a)
+		if GameState.tex_slash_arc != null:
+			draw_set_transform(Vector2(rx_head, cy_r), sin(time * 4.0 + float(r_i)) * 0.05, Vector2(dir_x, 1.0 if r_i % 2 == 0 else -1.0))
+			draw_texture_rect(GameState.tex_slash_arc, Rect2(-260.0, -34.0, 520.0, 68.0), false, r_col)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if GameState.tex_mist_puff != null:
+			draw_texture_rect(GameState.tex_mist_puff, Rect2(rx_head - 90.0, cy_r - 36.0, 180.0, 72.0), false, Color(0.82, 0.96, 1.0, 0.22 * tun_a))
 
 	# Parallax Layer B: 10 tumbling dark rock/coral debris shards flying past
 	var deb_col := Color(0.08, 0.14, 0.22, 0.78 * tun_a)
@@ -1304,14 +1308,17 @@ func _draw_transition_visual(aa: bool) -> void:
 		])
 		draw_colored_polygon(d_poly, deb_col)
 
-	# Parallax Layer C: 14 fast specular hydro-foam lines + trailing bubbles
+	# Parallax Layer C: 14 feathered specular hydro-foam streaks + trailing bubbles
 	for i in range(14):
 		var sy: float = 55.0 + float(i) * 44.0
 		var spd: float = 1950.0 + float(i % 4) * 420.0
 		var sx: float = fmod(time * spd * (-dir_x) + float(i) * 290.0 + 4800.0, 1960.0) - 340.0
-		var len_s: float = 180.0 + float(i % 3) * 90.0
-		var col_s := Color(0.92, 0.99, 1.0, 0.52 * tun_a) if i % 2 == 0 else Color(acc.r, acc.g, acc.b, 0.56 * tun_a)
-		draw_line(Vector2(sx - len_s * 0.5, sy), Vector2(sx + len_s * 0.5, sy), col_s, 3.8 + float(i % 3) * 1.6, aa)
+		var len_s: float = 200.0 + float(i % 3) * 95.0
+		var col_s := Color(0.92, 0.99, 1.0, 0.52 * tun_a) if i % 2 == 0 else Color(acc.r, acc.g, acc.b, 0.54 * tun_a)
+		if GameState.tex_slash_arc != null:
+			draw_set_transform(Vector2(sx, sy), 0.0, Vector2(dir_x, 0.7))
+			draw_texture_rect(GameState.tex_slash_arc, Rect2(-len_s * 0.5, -10.0, len_s, 20.0), false, col_s)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if GameState.tex_bubble != null and i % 2 == 0:
 			var br_t: float = 7.0 + float(i % 3) * 3.0
 			draw_texture_rect(GameState.tex_bubble, Rect2(sx - br_t, sy - br_t, br_t * 2.0, br_t * 2.0), false, Color(0.92, 0.99, 1.0, 0.72 * tun_a))
@@ -1353,33 +1360,35 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 						draw_circle(Vector2(bx, by), br, Color(0.75, 0.98, 1.0, 0.72))
 			elif vst == "active":
 				if GameState.tex_glow != null:
-					draw_texture_rect(GameState.tex_glow, Rect2(vx - 82.0, Fighter.FLOOR_Y - 224.0, 164.0, 224.0), false, Color(0.18, 0.90, 1.0, 0.48))
-				# Dual layered wavy pressurized hydro-plume!
-				var outer_pts := PackedVector2Array()
-				var core_pts := PackedVector2Array()
-				var segs: int = 8
-				outer_pts.resize(segs * 2)
-				core_pts.resize(segs * 2)
-				for s_i in range(segs):
-					var t_y: float = float(s_i) / float(segs - 1)
-					var py: float = Fighter.FLOOR_Y - 24.0 - t_y * 195.0
-					var wob: float = sin(time * 22.0 - t_y * 6.0) * (5.0 + t_y * 8.0)
-					var half_w: float = lerpf(24.0, 38.0, t_y) + sin(time * 18.0 + t_y * 4.0) * 4.0
-					outer_pts[s_i] = Vector2(vx + wob - half_w, py)
-					outer_pts[segs * 2 - 1 - s_i] = Vector2(vx + wob + half_w, py)
-					core_pts[s_i] = Vector2(vx + wob - half_w * 0.42, py)
-					core_pts[segs * 2 - 1 - s_i] = Vector2(vx + wob + half_w * 0.42, py)
-				draw_colored_polygon(outer_pts, Color(0.26, 0.92, 1.0, 0.44))
-				draw_colored_polygon(core_pts, Color(0.88, 0.99, 1.0, 0.65))
+					draw_texture_rect(GameState.tex_glow, Rect2(vx - 88.0, Fighter.FLOOR_Y - 265.0, 176.0, 265.0), false, Color(0.18, 0.92, 1.0, 0.44))
+				if GameState.tex_vortex_ring != null:
+					var vp_s: float = 0.90 + 0.14 * sin(time * 16.0)
+					draw_texture_rect(GameState.tex_vortex_ring, Rect2(vx - 54.0 * vp_s, Fighter.FLOOR_Y - 40.0, 108.0 * vp_s, 38.0), false, Color(0.75, 0.98, 1.0, 0.85))
+				# Dual layered painterly pressurized hydro-plume with feathered misty crown (zero flat top!)
+				if GameState.tex_water_plume != null:
+					var sw_a: float = sin(time * 8.5) * 0.045
+					var sc_y_a: float = 0.94 + 0.08 * sin(time * 14.0)
+					draw_set_transform(Vector2(vx, Fighter.FLOOR_Y - 18.0), sw_a, Vector2(1.0, sc_y_a))
+					draw_texture_rect(GameState.tex_water_plume, Rect2(-68.0, -255.0, 136.0, 255.0), false, Color(0.28, 0.92, 1.0, 0.86))
+					draw_set_transform(Vector2(vx, Fighter.FLOOR_Y - 18.0), -sw_a * 0.7, Vector2(-0.62, sc_y_a * 1.04))
+					draw_texture_rect(GameState.tex_water_plume, Rect2(-52.0, -245.0, 104.0, 245.0), false, Color(0.95, 1.0, 1.0, 0.88))
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				# Billowing mist spray crown & base foam
+				if GameState.tex_mist_puff != null:
+					for m_i in range(4):
+						var mt: float = fposmod(time * 1.6 + float(m_i) * 0.25, 1.0)
+						var mx: float = vx + sin(float(m_i) * 2.1 + time * 5.0) * lerpf(16.0, 42.0, mt)
+						var my: float = Fighter.FLOOR_Y - 165.0 - mt * 95.0
+						var mr: float = lerpf(28.0, 56.0, mt)
+						draw_texture_rect(GameState.tex_mist_puff, Rect2(mx - mr, my - mr, mr * 2.0, mr * 2.0), false, Color(0.90, 0.99, 1.0, sin(mt * PI) * 0.56))
+					draw_texture_rect(GameState.tex_mist_puff, Rect2(vx - 58.0, Fighter.FLOOR_Y - 46.0, 116.0, 44.0), false, Color(0.92, 0.99, 1.0, 0.62))
 				for b_i in range(8):
 					var bt: float = fmod(time * 2.2 + float(b_i) * 0.14, 1.0)
-					var ry: float = Fighter.FLOOR_Y - 22.0 - bt * 205.0
-					var rx: float = vx + sin(float(b_i) * 2.3 + time * 14.0) * lerpf(18.0, 34.0, bt)
+					var ry: float = Fighter.FLOOR_Y - 22.0 - bt * 225.0
+					var rx: float = vx + sin(float(b_i) * 2.3 + time * 14.0) * lerpf(18.0, 38.0, bt)
 					var brad: float = lerpf(9.0, 13.0, bt) * (1.0 - bt * 0.3)
 					if GameState.tex_bubble != null:
 						draw_texture_rect(GameState.tex_bubble, Rect2(rx - brad, ry - brad, brad * 2.0, brad * 2.0), false, Color(0.95, 1.0, 1.0, 0.88 * (1.0 - bt * 0.5)))
-					else:
-						draw_circle(Vector2(rx, ry), brad, Color(0.92, 0.99, 1.0, 0.78))
 	elif st_type == "pillars":
 		for pil in interactive_state.get("items", []):
 			var px_i: float = float(pil.get("x", 0.0))
@@ -1411,29 +1420,28 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 		var cdir: float = float(interactive_state.get("dir", 1))
 		if cst == "telegraph" or cst == "active":
 			var is_act: bool = (cst == "active")
-			var a_c: float = 0.42 if is_act else (0.18 + 0.14 * sin(time * 9.0))
+			var a_c: float = 0.46 if is_act else (0.20 + 0.14 * sin(time * 9.0))
 			var spd_c: float = 420.0 if is_act else 140.0
-			# Undulating sinusoidal organic underwater current ribbons + drifting plankton streaks
+			# Flowing feathered underwater slipstream ribbons (tex_slash_arc + tex_mist_puff + bubbles)
 			for row_i in range(5):
 				var base_y: float = 225.0 + float(row_i) * 72.0
 				var travel: float = fmod(time * spd_c * cdir + float(row_i) * 290.0 + 3600.0, 1680.0) - 200.0
-				var rib_pts := PackedVector2Array()
-				rib_pts.resize(12)
-				for k in range(12):
-					var tk: float = float(k) / 11.0
-					var rx: float = travel + (tk - 0.5) * 230.0 * cdir
-					var ry: float = base_y + sin(time * 6.0 + float(row_i) * 1.3 + tk * 5.0) * 14.0
-					rib_pts[k] = Vector2(rx, ry)
-				draw_polyline(rib_pts, Color(0.24, 0.86, 1.0, a_c * 0.72), 8.0 if is_act else 4.0, aa)
-				draw_polyline(rib_pts, Color(0.88, 0.99, 1.0, a_c * 0.95), 2.8 if is_act else 1.5, aa)
-			var streak_n: int = 16 if is_act else 8
+				if GameState.tex_slash_arc != null:
+					draw_set_transform(Vector2(travel, base_y), sin(time * 4.5 + float(row_i)) * 0.06, Vector2(cdir, 1.0 if row_i % 2 == 0 else -1.0))
+					var w_c: float = 310.0 if is_act else 190.0
+					var h_c: float = 34.0 if is_act else 18.0
+					draw_texture_rect(GameState.tex_slash_arc, Rect2(-w_c * 0.5, -h_c * 0.5, w_c, h_c), false, Color(0.24, 0.86, 1.0, a_c * 0.72))
+					draw_texture_rect(GameState.tex_slash_arc, Rect2(-w_c * 0.36, -h_c * 0.22, w_c * 0.72, h_c * 0.44), false, Color(0.92, 0.99, 1.0, a_c * 0.85))
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				if GameState.tex_mist_puff != null and is_act:
+					draw_texture_rect(GameState.tex_mist_puff, Rect2(travel - 58.0, base_y - 24.0, 116.0, 48.0), false, Color(0.75, 0.98, 1.0, a_c * 0.30))
+			var streak_n: int = 12 if is_act else 6
 			for s_i in range(streak_n):
 				var sy: float = 195.0 + fmod(float(s_i) * 63.0, 360.0)
 				var sx: float = fmod(time * (spd_c * 1.25) * cdir + float(s_i) * 195.0 + 4200.0, 1620.0) - 180.0
-				var slen: float = 34.0 if is_act else 18.0
-				draw_line(Vector2(sx, sy), Vector2(sx + cdir * slen, sy), Color(0.75, 0.98, 1.0, a_c * 0.85), 2.4, aa)
-				if GameState.tex_bubble != null and s_i % 2 == 0:
-					draw_texture_rect(GameState.tex_bubble, Rect2(sx + cdir * slen - 4.0, sy - 4.0, 8.0, 8.0), false, Color(0.9, 1.0, 1.0, a_c * 0.9))
+				if GameState.tex_bubble != null:
+					var br_c: float = 5.0 if is_act else 3.8
+					draw_texture_rect(GameState.tex_bubble, Rect2(sx - br_c, sy - br_c, br_c * 2.0, br_c * 2.0), false, Color(0.9, 1.0, 1.0, a_c * 0.92))
 	elif st_type == "crystals":
 		for cry in interactive_state.get("items", []):
 			var cx: float = float(cry.get("x", 0.0))
@@ -1452,16 +1460,24 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 				if prop_crystal_tex != null:
 					draw_texture_rect(prop_crystal_tex, draw_rect_c, false)
 				var spark_p: float = sin(time * 16.0 + cx)
-				if spark_p > 0.25:
-					draw_arc(Vector2(cx, Fighter.FLOOR_Y - 134.0 + hover_bob), 34.0, time * 4.0, time * 4.0 + 1.4, 8 if _is_web else 12, Color("#fde047"), 2.2, aa)
+				if spark_p > 0.20:
+					if GameState.tex_lightning_bolt != null:
+						draw_set_transform(Vector2(cx, Fighter.FLOOR_Y - 126.0 + hover_bob), time * 3.2, Vector2.ONE)
+						draw_texture_rect(GameState.tex_lightning_bolt, Rect2(-42.0, -16.0, 84.0, 32.0), false, Color(1.0, 0.92, 0.35, 0.88))
+						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					if GameState.tex_spark_star != null:
+						var sgr: float = 20.0 + spark_p * 10.0
+						draw_texture_rect(GameState.tex_spark_star, Rect2(cx - sgr, Fighter.FLOOR_Y - 140.0 + hover_bob - sgr, sgr * 2.0, sgr * 2.0), false, Color(1.0, 0.95, 0.62, 0.85))
 			else:
 				if prop_crystal_tex != null:
 					draw_texture_rect(prop_crystal_tex, Rect2(cx - cw * 0.5, Fighter.FLOOR_Y - ch + 12.0, cw, ch), false, Color(0.45, 0.45, 0.55, 0.40))
-				var rec: float = clampf(float(cry.get("recharge", 0.0)) / 8.0, 0.0, 1.0)
-				draw_arc(Vector2(cx, Fighter.FLOOR_Y - 42.0), 22.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - rec), 14, Color("#c084fc"), 3.0, aa)
+				var rec: float = clampf(1.0 - float(cry.get("recharge", 0.0)) / 8.0, 0.0, 1.0)
+				if GameState.tex_vortex_ring != null:
+					var r_sc: float = lerpf(0.45, 1.0, rec)
+					draw_texture_rect(GameState.tex_vortex_ring, Rect2(cx - 48.0 * r_sc, Fighter.FLOOR_Y - 26.0, 96.0 * r_sc, 32.0), false, Color(0.76, 0.52, 1.0, 0.35 + rec * 0.55))
 
 
-func _draw_ink_veil_backdrops(aa: bool) -> void:
+func _draw_ink_veil_backdrops(_aa: bool) -> void:
 	for v in ink_veils:
 		var pos: Vector2 = Vector2(v.get("pos", Vector2.ZERO))
 		var rad: float = float(v.get("radius", 132.0))
@@ -1473,22 +1489,25 @@ func _draw_ink_veil_backdrops(aa: bool) -> void:
 		var base_c: Color = v.get("ink_col", Color("#1b1336"))
 		var acc_c: Color = v.get("accent_col", rim_c).lerp(rim_c, 0.45)
 		var syn_ready: bool = bool(v.get("owner_inside", false))
-		# Grounded glossy dark-ink puddle ellipse along FLOOR_Y
-		draw_set_transform(Vector2(pos.x, Fighter.FLOOR_Y + 4.0), 0.0, Vector2(rad / 48.0, 0.34))
-		draw_circle(Vector2.ZERO, 48.0, Color(base_c.r, base_c.g, base_c.b, 0.72 * fade))
-		draw_arc(Vector2.ZERO, 47.0, 0.0, TAU, 24 if _is_web else 32, Color(acc_c.r, acc_c.g, acc_c.b, (0.85 if syn_ready else 0.48) * fade), 3.0 if syn_ready else 2.0, aa)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		# Floating ink veil mist puffs
-		for p_i in range(5):
-			var ang: float = float(p_i) * (TAU / 5.0) + time * 0.85
-			var dist_p: float = rad * (0.28 + 0.12 * sin(time * 2.1 + float(p_i)))
-			var puff_pos: Vector2 = pos + Vector2(cos(ang) * dist_p, sin(ang) * dist_p * 0.48 - 18.0)
-			var puff_r: float = rad * (0.50 if p_i % 2 == 0 else 0.40)
-			if GameState.tex_glow != null:
-				draw_texture_rect(GameState.tex_glow, Rect2(puff_pos.x - puff_r, puff_pos.y - puff_r, puff_r * 2.0, puff_r * 2.0), false, Color(base_c.r, base_c.g, base_c.b, 0.56 * fade))
-			else:
-				draw_circle(puff_pos, puff_r * 0.65, Color(base_c.r, base_c.g, base_c.b, 0.38 * fade))
-		draw_arc(pos + Vector2(0.0, -24.0), rad * 0.86, time * 1.9, time * 1.9 + PI * 1.15, 16 if _is_web else 22, Color(acc_c.r, acc_c.g, acc_c.b, (0.62 if syn_ready else 0.38) * fade), 3.0 if syn_ready else 2.4, aa)
-		if syn_ready:
-			var pulse_s: float = 0.5 + 0.5 * sin(time * 9.0)
-			draw_arc(Vector2(pos.x, Fighter.FLOOR_Y - 4.0), rad * (0.68 + 0.08 * pulse_s), PI, TAU, 16 if _is_web else 22, Color(1.0, 0.92, 0.48, (0.55 + 0.35 * pulse_s) * fade), 3.2, aa)
+		# Grounded scalloped organic ink puddle along FLOOR_Y (zero wireframe dome!)
+		if GameState.tex_ink_puddle != null:
+			var pw: float = rad * 2.18
+			var ph: float = rad * 0.62
+			draw_texture_rect(GameState.tex_ink_puddle, Rect2(pos.x - pw * 0.5, Fighter.FLOOR_Y - ph * 0.42, pw, ph), false, Color(base_c.r, base_c.g, base_c.b, 0.86 * fade))
+		elif GameState.tex_glow != null:
+			draw_texture_rect(GameState.tex_glow, Rect2(pos.x - rad, Fighter.FLOOR_Y - 26.0, rad * 2.0, 52.0), false, Color(base_c.r, base_c.g, base_c.b, 0.65 * fade))
+		# Subtle glowing floor swirl rim (pulses bright gold when Ink Synergy is ready!)
+		if GameState.tex_vortex_ring != null:
+			var vr_col: Color = Color(1.0, 0.92, 0.48, (0.62 + 0.28 * sin(time * 8.0)) * fade) if syn_ready else Color(acc_c.r, acc_c.g, acc_c.b, 0.52 * fade)
+			var vr_sc: float = (0.94 + 0.08 * sin(time * 6.0)) if syn_ready else 0.92
+			draw_texture_rect(GameState.tex_vortex_ring, Rect2(pos.x - rad * vr_sc, Fighter.FLOOR_Y - 30.0, rad * 2.0 * vr_sc, 66.0), false, vr_col)
+		# Soft drifting ink mist puffs rising gently above the puddle
+		if GameState.tex_mist_puff != null:
+			for p_i in range(4):
+				var mp_t: float = fposmod(time * 0.42 + float(p_i) * 0.25, 1.0)
+				var mx: float = pos.x + sin(time * 1.4 + float(p_i) * 1.8) * rad * 0.46
+				var my: float = Fighter.FLOOR_Y - 10.0 - mp_t * 62.0
+				var mr: float = rad * lerpf(0.36, 0.54, mp_t)
+				draw_texture_rect(GameState.tex_mist_puff, Rect2(mx - mr, my - mr * 0.62, mr * 2.0, mr * 1.24), false, Color(base_c.r, base_c.g, base_c.b, sin(mp_t * PI) * 0.48 * fade))
+		if syn_ready and GameState.tex_glow != null:
+			draw_texture_rect(GameState.tex_glow, Rect2(pos.x - rad * 0.85, Fighter.FLOOR_Y - 78.0, rad * 1.7, 92.0), false, Color(acc_c.r, acc_c.g, acc_c.b, 0.28 * fade))

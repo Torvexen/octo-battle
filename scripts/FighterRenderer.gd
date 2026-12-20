@@ -513,45 +513,78 @@ func draw_base_aura(f: Fighter) -> void:
 
 	var neck_h: float = get_neck_height(f.data)
 	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 23.0) * s + f._cached_bob_y + f._vis_head_off.y)
+	var glow_tex: Texture2D = GameState.tex_glow
+	var shock_tex: Texture2D = GameState.tex_shock_ring
+	var mist_tex: Texture2D = GameState.tex_mist_puff
+	var slash_tex: Texture2D = GameState.tex_slash_arc
 
 	# Abyssal Rage / Gatekeeper Void / Phase 2 Boss Aura
 	if f.is_sub_boss and f.state != Fighter.State.KO:
 		var sb_p: float = 0.65 + 0.35 * sin(f.anim_time * 8.0)
-		f.draw_circle(mantle_pos, 50.0 * s, Color(0.55, 0.22, 0.92, 0.16 * sb_p))
-		f.draw_arc(mantle_pos, (46.0 + sin(f.anim_time * 6.0) * 4.0) * s, 0.0, TAU, 22, Color(0.75, 0.38, 1.0, 0.38 * sb_p), 3.0, aa)
+		if glow_tex != null:
+			var gr: float = 68.0 * s
+			f.draw_texture_rect(glow_tex, Rect2(mantle_pos.x - gr, mantle_pos.y - gr, gr * 2.0, gr * 2.0), false, Color(0.58, 0.22, 0.96, 0.30 * sb_p))
+		if shock_tex != null:
+			var sr: float = (50.0 + sin(f.anim_time * 6.0) * 4.0) * s
+			f.draw_set_transform(mantle_pos, f.anim_time * 1.4, Vector2.ONE)
+			f.draw_texture_rect(shock_tex, Rect2(-sr, -sr, sr * 2.0, sr * 2.0), false, Color(0.78, 0.42, 1.0, 0.48 * sb_p))
+			f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if f.is_boss and f.boss_phase >= 2 and f.state != Fighter.State.KO:
 		var bp: float = 0.68 + 0.32 * sin(f.anim_time * 13.0)
-		f.draw_circle(mantle_pos, (64.0 + sin(f.anim_time * 10.0) * 5.0) * s, Color(0.88, 0.16, 0.42, 0.20 * bp))
-		f.draw_arc(mantle_pos, 58.0 * s, f.anim_time * 2.2, f.anim_time * 2.2 + PI * 1.4, 24, Color(1.0, 0.78, 0.22, 0.46 * bp), 3.8, aa)
+		if glow_tex != null:
+			var br: float = (84.0 + sin(f.anim_time * 10.0) * 5.0) * s
+			f.draw_texture_rect(glow_tex, Rect2(mantle_pos.x - br, mantle_pos.y - br, br * 2.0, br * 2.0), false, Color(0.92, 0.16, 0.42, 0.36 * bp))
+		if shock_tex != null:
+			var bsr: float = 64.0 * s
+			f.draw_set_transform(mantle_pos, f.anim_time * 2.4, Vector2.ONE)
+			f.draw_texture_rect(shock_tex, Rect2(-bsr, -bsr, bsr * 2.0, bsr * 2.0), false, Color(1.0, 0.78, 0.22, 0.56 * bp))
+			f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if f.rage_active and f.state != Fighter.State.KO:
 		var r_pulse: float = 0.55 + 0.35 * sin(f.anim_time * 14.0)
-		f.draw_circle(mantle_pos, (56.0 + sin(f.anim_time * 16.0) * 4.0) * s, Color(0.96, 0.22, 0.34, 0.16 * r_pulse))
-		f.draw_circle(mantle_pos, (46.0 + sin(f.anim_time * 12.0) * 3.0) * s, Color(1.0, 0.48, 0.22, 0.14 * r_pulse))
+		if glow_tex != null:
+			var rr: float = (72.0 + sin(f.anim_time * 14.0) * 4.0) * s
+			f.draw_texture_rect(glow_tex, Rect2(mantle_pos.x - rr, mantle_pos.y - rr, rr * 2.0, rr * 2.0), false, Color(0.98, 0.24, 0.32, 0.34 * r_pulse))
+		if mist_tex != null:
+			var mr: float = 54.0 * s
+			f.draw_texture_rect(mist_tex, Rect2(mantle_pos.x - mr, mantle_pos.y - mr * 1.15, mr * 2.0, mr * 1.9), false, Color(1.0, 0.42, 0.18, 0.28 * r_pulse))
 
 	# Super Ready flickering anime battle aura behind fighter when Ink == 100%!
 	if f.ink >= Fighter.INK_MAX and f.state != Fighter.State.KO:
 		var acc: Color = colors["accent"]
-		for k in range(3):
-			var phase_a: float = fmod(f.anim_time * 3.2 + float(k) * 0.33, 1.0)
-			var aura_r: float = (44.0 + phase_a * 32.0) * s
-			var aura_a: float = (1.0 - phase_a) * 0.42
-			f.draw_arc(mantle_pos, aura_r, 0.0, TAU, 24, Color(acc.r, acc.g, acc.b, aura_a), 4.5, aa)
-		var pulse_gold: float = 0.3 + 0.25 * sin(f.anim_time * 12.0)
-		f.draw_circle(mantle_pos, 48.0 * s, Color(1.0, 0.85, 0.25, pulse_gold * 0.28))
+		if glow_tex != null:
+			var sg: float = (66.0 + sin(f.anim_time * 12.0) * 6.0) * s
+			f.draw_texture_rect(glow_tex, Rect2(mantle_pos.x - sg, mantle_pos.y - sg, sg * 2.0, sg * 2.0), false, Color(1.0, 0.85, 0.25, 0.30))
+		if shock_tex != null:
+			for k in range(2):
+				var phase_a: float = fmod(f.anim_time * 2.4 + float(k) * 0.5, 1.0)
+				var aura_r: float = (46.0 + phase_a * 34.0) * s
+				var aura_a: float = (1.0 - phase_a) * 0.56
+				f.draw_set_transform(mantle_pos, f.anim_time * (1.2 if k == 0 else -1.5), Vector2.ONE)
+				f.draw_texture_rect(shock_tex, Rect2(-aura_r, -aura_r, aura_r * 2.0, aura_r * 2.0), false, Color(acc.r, acc.g, acc.b, aura_a))
+			f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Wall-Break Momentum golden-cyan slipstream aura
 	if f.momentum_timer > 0.0 and f.state != Fighter.State.KO:
 		var m_p: float = 0.65 + 0.35 * sin(f.anim_time * 15.0)
-		var m_seg: int = 16 if f._use_web_fast_render else 22
-		f.draw_arc(mantle_pos, (50.0 + sin(f.anim_time * 11.0) * 3.0) * s, f.anim_time * 3.0, f.anim_time * 3.0 + PI * 1.35, m_seg, Color(1.0, 0.84, 0.32, 0.55 * m_p), 3.4, aa)
-		f.draw_arc(mantle_pos, (43.0 - sin(f.anim_time * 11.0) * 2.5) * s, -f.anim_time * 2.6, -f.anim_time * 2.6 + PI * 1.25, m_seg, Color(0.22, 0.82, 0.98, 0.48 * m_p), 2.8, aa)
+		if slash_tex != null:
+			var mr2: float = 58.0 * s
+			f.draw_set_transform(mantle_pos, f.anim_time * 3.0, Vector2.ONE)
+			f.draw_texture_rect(slash_tex, Rect2(-mr2, -mr2, mr2 * 2.0, mr2 * 2.0), false, Color(1.0, 0.84, 0.32, 0.65 * m_p))
+			f.draw_set_transform(mantle_pos, -f.anim_time * 2.6, Vector2.ONE)
+			f.draw_texture_rect(slash_tex, Rect2(-mr2 * 0.86, -mr2 * 0.86, mr2 * 1.72, mr2 * 1.72), false, Color(0.22, 0.82, 0.98, 0.56 * m_p))
+			f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# Ink Veil subtle swirling stealth contour arcs
+	# Ink Veil subtle swirling stealth contour wisps
 	if f.in_ink_veil and f.state != Fighter.State.KO:
-		var v_seg: int = 14 if f._use_web_fast_render else 20
 		var v_p: float = 0.55 + 0.35 * sin(f.anim_time * 8.5)
-		f.draw_arc(mantle_pos, 46.0 * s, f.anim_time * 1.8, f.anim_time * 1.8 + PI * 0.85, v_seg, Color(0.22, 0.74, 0.97, 0.48 * v_p), 2.4, aa)
-		f.draw_arc(mantle_pos, 52.0 * s, f.anim_time * 1.8 + PI, f.anim_time * 1.8 + PI * 1.85, v_seg, Color(0.75, 0.38, 1.0, 0.42 * v_p), 2.2, aa)
+		if mist_tex != null:
+			var vr: float = 56.0 * s
+			f.draw_texture_rect(mist_tex, Rect2(mantle_pos.x - vr, mantle_pos.y - vr * 0.85, vr * 2.0, vr * 1.8), false, Color(0.22, 0.72, 0.96, 0.32 * v_p))
+		if slash_tex != null:
+			var vs: float = 50.0 * s
+			f.draw_set_transform(mantle_pos, f.anim_time * 1.8, Vector2.ONE)
+			f.draw_texture_rect(slash_tex, Rect2(-vs, -vs, vs * 2.0, vs * 2.0), false, Color(0.72, 0.42, 1.0, 0.45 * v_p))
+			f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## Renders the main body group layer: passive/back arms, mantle webbing skirt, and painted or procedural head + eyes.
@@ -711,18 +744,25 @@ func draw_front_arms_layer(f: Fighter, canvas: CanvasItem) -> void:
 	var neck_h: float = get_neck_height(f.data)
 	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 33.0) * s + f._cached_bob_y + f._vis_head_off.y)
 	if f.state == Fighter.State.KO:
-		var halo_c: Color = Color(1.0, 0.90, 0.35, 0.92)
+		var halo_c: Color = Color(1.0, 0.90, 0.35, 0.94)
 		for si in range(3):
 			var ang: float = f.anim_time * 4.8 + float(si) * (TAU / 3.0)
 			var sp: Vector2 = mantle_pos + Vector2(cos(ang) * 28.0 * s, -36.0 * s + sin(ang) * 7.0 * s)
-			canvas.draw_circle(sp, 3.8 * s, halo_c)
-			canvas.draw_arc(sp, 4.2 * s, 0.0, TAU, 8, Color(0.12, 0.08, 0.02, 0.8), 1.4, aa)
+			if GameState.tex_spark_star != null:
+				var ss: float = 8.5 * s
+				canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(sp.x - ss, sp.y - ss, ss * 2.0, ss * 2.0), false, halo_c)
+			else:
+				canvas.draw_circle(sp, 3.8 * s, halo_c)
 	elif f.state == Fighter.State.TAUNT or f.state == Fighter.State.VICTORY:
 		var acc_c: Color = colors["accent"]
 		for vi in range(2):
 			var vp: Vector2 = mantle_pos + Vector2((28.0 if vi == 0 else -24.0) * s, (-32.0 + sin(f.anim_time * 6.0 + float(vi) * 2.0) * 5.0) * s)
-			canvas.draw_line(vp + Vector2(-5.0 * s, 0.0), vp + Vector2(5.0 * s, 0.0), Color.WHITE, 2.2 * s, aa)
-			canvas.draw_line(vp + Vector2(0.0, -5.0 * s), vp + Vector2(0.0, 5.0 * s), acc_c, 2.2 * s, aa)
+			if GameState.tex_spark_star != null:
+				var vs: float = 11.0 * s
+				canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(vp.x - vs, vp.y - vs, vs * 2.0, vs * 2.0), false, acc_c.lerp(Color.WHITE, 0.55))
+			else:
+				canvas.draw_line(vp + Vector2(-5.0 * s, 0.0), vp + Vector2(5.0 * s, 0.0), Color.WHITE, 2.2 * s, aa)
+				canvas.draw_line(vp + Vector2(0.0, -5.0 * s), vp + Vector2(0.0, 5.0 * s), acc_c, 2.2 * s, aa)
 
 
 ## Draws unoutlined diegetic HUD elements on top of the fighter (P1/P2 marker, Guard shield pips, burn flames, ink drips).
@@ -743,43 +783,66 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 	var neck_h: float = get_neck_height(f.data)
 	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 29.0) * s + bob_y)
 
-	# Transient elemental hit reaction overlay on struck defender
+	# Transient painterly elemental hit reaction overlay on struck defender
 	if f.elem_react_timer > 0.0:
 		var er_t: float = clampf(f.elem_react_timer / maxf(f.elem_react_dur, 0.01), 0.0, 1.0)
+		var bolt_t: Texture2D = GameState.tex_lightning_bolt
+		var mist_t: Texture2D = GameState.tex_mist_puff
+		var shock_t: Texture2D = GameState.tex_shock_ring
+		var slash_t: Texture2D = GameState.tex_slash_arc
+		var bub_t: Texture2D = GameState.tex_bubble
+		var spark_t: Texture2D = GameState.tex_spark_star
 		match f.elem_react_kind:
 			"fire":
 				for fi in range(3):
 					var f_ang: float = f.anim_time * 12.0 + float(fi) * 2.1
 					var f_pos: Vector2 = mantle_pos + Vector2(sin(f_ang) * 24.0 * s, (12.0 - fmod(f.anim_time * 4.5 + float(fi) * 0.3, 1.0) * 52.0) * s)
-					canvas.draw_circle(f_pos, 7.5 * s * er_t, Color(0.98, 0.45, 0.09, er_t * 0.78))
-					canvas.draw_circle(f_pos, 3.6 * s * er_t, Color(1.0, 0.90, 0.32, er_t * 0.92))
+					var ms: float = 16.0 * s * er_t
+					if mist_t != null:
+						canvas.draw_texture_rect(mist_t, Rect2(f_pos.x - ms, f_pos.y - ms, ms * 2.0, ms * 2.0), false, Color(1.0, 0.48, 0.12, er_t * 0.85))
+					if spark_t != null:
+						canvas.draw_texture_rect(spark_t, Rect2(f_pos.x - ms * 0.55, f_pos.y - ms * 0.55, ms * 1.1, ms * 1.1), false, Color(1.0, 0.94, 0.40, er_t * 0.92))
 			"blue_ringed":
-				for bi in range(2):
-					var zp0: Vector2 = mantle_pos + Vector2(-28.0 + float(bi) * 22.0, -18.0 + float(bi) * 16.0) * s
-					var zp1: Vector2 = zp0 + Vector2(18.0, -12.0 + sin(f.anim_time * 44.0 + float(bi)) * 10.0) * s
-					var zp2: Vector2 = zp1 + Vector2(14.0, 14.0) * s
-					canvas.draw_line(zp0, zp1, Color(0.22, 0.88, 1.0, er_t * 0.92), 2.8 * s, aa)
-					canvas.draw_line(zp1, zp2, Color(1.0, 0.88, 0.24, er_t * 0.92), 2.4 * s, aa)
+				if bolt_t != null:
+					for bi in range(2):
+						var zp: Vector2 = mantle_pos + Vector2(-8.0 + float(bi) * 16.0, -10.0 + float(bi) * 16.0) * s
+						canvas.draw_set_transform(zp, sin(f.anim_time * 28.0 + float(bi)) * 0.6 + float(bi) * 1.1, Vector2.ONE)
+						canvas.draw_texture_rect(bolt_t, Rect2(-28.0 * s, -11.0 * s, 56.0 * s, 22.0 * s), false, Color(0.99, 0.92, 0.38, er_t * 0.95))
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			"water":
-				canvas.draw_arc(mantle_pos, (38.0 + (1.0 - er_t) * 22.0) * s, -PI * 0.85, -PI * 0.15, 10, Color(0.73, 0.92, 1.0, er_t * 0.85), 3.4 * s, aa)
-				for wi in range(3):
-					var wp: Vector2 = mantle_pos + Vector2((-22.0 + float(wi) * 22.0) * s, (-24.0 + (1.0 - er_t) * 32.0) * s)
-					canvas.draw_circle(wp, 4.2 * s * er_t, Color(0.22, 0.78, 0.98, er_t * 0.80))
+				if shock_t != null:
+					var wr: float = (40.0 + (1.0 - er_t) * 24.0) * s
+					canvas.draw_texture_rect(shock_t, Rect2(mantle_pos.x - wr, mantle_pos.y - wr, wr * 2.0, wr * 2.0), false, Color(0.68, 0.94, 1.0, er_t * 0.78))
+				if bub_t != null:
+					for wi in range(3):
+						var wp: Vector2 = mantle_pos + Vector2((-22.0 + float(wi) * 22.0) * s, (-24.0 + (1.0 - er_t) * 32.0) * s)
+						var ws: float = 8.0 * s * er_t
+						canvas.draw_texture_rect(bub_t, Rect2(wp.x - ws, wp.y - ws, ws * 2.0, ws * 2.0), false, Color(0.84, 0.98, 1.0, er_t * 0.90))
 			"earth":
-				canvas.draw_arc(mantle_pos, 40.0 * s, 0.0, TAU, 10, Color(0.96, 0.62, 0.06, er_t * 0.72), 3.2 * s, aa)
-				for ei in range(3):
-					var ep: Vector2 = mantle_pos + Vector2(cos(float(ei) * 2.1 + 0.5) * 34.0, sin(float(ei) * 2.1 + 0.5) * 26.0) * s
-					canvas.draw_circle(ep, 4.5 * s * er_t, Color(0.84, 0.66, 0.36, er_t * 0.82))
+				if shock_t != null:
+					var er_r: float = 42.0 * s
+					canvas.draw_texture_rect(shock_t, Rect2(mantle_pos.x - er_r, mantle_pos.y - er_r, er_r * 2.0, er_r * 2.0), false, Color(0.96, 0.68, 0.16, er_t * 0.78))
+				if mist_t != null:
+					for ei in range(2):
+						var ep: Vector2 = mantle_pos + Vector2((-22.0 if ei == 0 else 22.0) * s, 8.0 * s)
+						var em: float = 18.0 * s * er_t
+						canvas.draw_texture_rect(mist_t, Rect2(ep.x - em, ep.y - em, em * 2.0, em * 2.0), false, Color(0.82, 0.66, 0.38, er_t * 0.78))
 			"air":
-				for ai_i in range(2):
-					var ang_a: float = f.anim_time * 10.0 + float(ai_i) * PI
-					canvas.draw_arc(mantle_pos, 42.0 * s, ang_a, ang_a + PI * 0.65, 10, Color(0.65, 0.96, 0.82, er_t * 0.85), 2.8 * s, aa)
+				if slash_t != null:
+					var ar_s: float = 44.0 * s
+					canvas.draw_set_transform(mantle_pos, f.anim_time * 10.0, Vector2.ONE)
+					canvas.draw_texture_rect(slash_t, Rect2(-ar_s, -ar_s, ar_s * 2.0, ar_s * 2.0), false, Color(0.68, 0.98, 0.86, er_t * 0.88))
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			"titan":
-				canvas.draw_arc(mantle_pos, (34.0 + (1.0 - er_t) * 18.0) * s, 0.0, TAU, 12, Color(1.0, 0.82, 0.24, er_t * 0.80), 3.2 * s, aa)
+				if shock_t != null:
+					var tr_s: float = (38.0 + (1.0 - er_t) * 20.0) * s
+					canvas.draw_texture_rect(shock_t, Rect2(mantle_pos.x - tr_s, mantle_pos.y - tr_s, tr_s * 2.0, tr_s * 2.0), false, Color(1.0, 0.84, 0.28, er_t * 0.86))
 			_:
-				for vi in range(3):
-					var vp_e: Vector2 = mantle_pos + Vector2(cos(f.anim_time * 9.0 + float(vi) * 2.1) * 30.0, sin(f.anim_time * 9.0 + float(vi) * 2.1) * 20.0) * s
-					canvas.draw_circle(vp_e, 5.2 * s * er_t, Color(0.66, 0.33, 0.97, er_t * 0.78))
+				if mist_t != null:
+					for vi in range(2):
+						var vp_e: Vector2 = mantle_pos + Vector2(cos(f.anim_time * 9.0 + float(vi) * PI) * 24.0, sin(f.anim_time * 9.0 + float(vi) * PI) * 16.0) * s
+						var vm: float = 16.0 * s * er_t
+						canvas.draw_texture_rect(mist_t, Rect2(vp_e.x - vm, vp_e.y - vm, vm * 2.0, vm * 2.0), false, Color(0.68, 0.36, 0.98, er_t * 0.75))
 
 	# Venom Stacks / Venom Bubbles / Ink / Giant Bubble Trap overlays
 	if f.venom_timer > 0.0:
@@ -788,23 +851,38 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 			var vb_x: float = ((-28.0 if vb_i == 0 else (28.0 if vb_i == 1 else 6.0)) + sin(f.anim_time * 7.0 + float(vb_i) * 2.1) * 6.0) * s
 			var vb_y: float = (12.0 - vb_t * 58.0) * s
 			var vb_p: Vector2 = mantle_pos + Vector2(vb_x, vb_y)
-			var vb_a: float = (1.0 - vb_t) * 0.78
-			canvas.draw_circle(vb_p, 4.2 * s, Color(0.0, 0.92, 1.0, vb_a * 0.45))
-			canvas.draw_arc(vb_p, 4.2 * s, 0.0, TAU, 10, Color(0.55, 0.98, 1.0, vb_a), 1.5, aa)
+			var vb_a: float = (1.0 - vb_t) * 0.85
+			if GameState.tex_bubble != null:
+				var bs_v: float = 6.5 * s
+				canvas.draw_texture_rect(GameState.tex_bubble, Rect2(vb_p.x - bs_v, vb_p.y - bs_v, bs_v * 2.0, bs_v * 2.0), false, Color(0.25, 0.98, 1.0, vb_a))
+			else:
+				canvas.draw_circle(vb_p, 4.2 * s, Color(0.0, 0.92, 1.0, vb_a * 0.45))
 	if f.venom_stacks > 0:
 		for vs in range(f.venom_stacks):
 			var va: float = f.anim_time * 5.0 + float(vs) * (TAU / float(f.venom_stacks))
 			var vp: Vector2 = mantle_pos + Vector2(cos(va) * 52.0 * s, sin(va) * 28.0 * s)
-			canvas.draw_circle(vp, 7.0, Color(0.0, 0.95, 1.0, 0.85))
-			canvas.draw_arc(vp, 7.0, 0.0, TAU, 12, Color.WHITE, 2.0, aa)
+			if GameState.tex_glow != null:
+				canvas.draw_texture_rect(GameState.tex_glow, Rect2(vp.x - 14.0, vp.y - 14.0, 28.0, 28.0), false, Color(0.0, 0.95, 1.0, 0.72))
+			if GameState.tex_spark_star != null:
+				canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(vp.x - 10.0, vp.y - 10.0, 20.0, 20.0), false, Color(0.72, 1.0, 1.0, 0.96))
 	if f.ink_slow_timer > 0.0:
-		canvas.draw_circle(mantle_pos + Vector2(-18.0, -14.0), 14.0, Color(0.1, 0.05, 0.2, 0.55))
-		canvas.draw_circle(mantle_pos + Vector2(20.0, 8.0), 11.0, Color(0.1, 0.05, 0.2, 0.55))
+		if GameState.tex_ink_blot != null:
+			canvas.draw_texture_rect(GameState.tex_ink_blot, Rect2(mantle_pos.x - 42.0, mantle_pos.y - 34.0, 44.0, 44.0), false, Color(0.08, 0.04, 0.16, 0.76))
+			canvas.draw_texture_rect(GameState.tex_ink_blot, Rect2(mantle_pos.x - 2.0, mantle_pos.y - 14.0, 38.0, 38.0), false, Color(0.08, 0.04, 0.16, 0.72))
+		else:
+			canvas.draw_circle(mantle_pos + Vector2(-18.0, -14.0), 14.0, Color(0.1, 0.05, 0.2, 0.55))
 	if f.is_bubble_trapped:
 		var b_center := Vector2(0.0, -52.0 * s)
-		canvas.draw_circle(b_center, 66.0 * s, Color(0.34, 0.94, 1.0, 0.28))
-		canvas.draw_arc(b_center, 66.0 * s, 0.0, TAU, 28, Color(0.75, 0.98, 1.0, 0.92), 4.0, aa)
-		canvas.draw_circle(b_center + Vector2(-22.0 * s, -22.0 * s), 12.0 * s, Color(1.0, 1.0, 1.0, 0.72))
+		var br: float = 72.0 * s
+		if GameState.tex_glow != null:
+			canvas.draw_texture_rect(GameState.tex_glow, Rect2(b_center.x - br * 1.15, b_center.y - br * 1.15, br * 2.3, br * 2.3), false, Color(0.32, 0.92, 1.0, 0.34))
+		if GameState.tex_bubble != null:
+			canvas.draw_texture_rect(GameState.tex_bubble, Rect2(b_center.x - br, b_center.y - br, br * 2.0, br * 2.0), false, Color(0.84, 0.98, 1.0, 0.92))
+		else:
+			canvas.draw_circle(b_center, 66.0 * s, Color(0.34, 0.94, 1.0, 0.28))
+		if GameState.tex_spark_star != null:
+			var gls: float = 16.0 * s
+			canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(b_center.x - 26.0 * s - gls, b_center.y - 28.0 * s - gls, gls * 2.0, gls * 2.0), false, Color(1.0, 1.0, 1.0, 0.85))
 
 	# Player tag badge above head (P1 / P2 / CPU) — hidden in non-combat UI showcases
 	if not f.preview_mode:

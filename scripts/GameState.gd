@@ -70,6 +70,14 @@ var tex_glow: ImageTexture = null
 var tex_caustics: ImageTexture = null
 var tex_ink_blot: ImageTexture = null
 var tex_slash_arc: ImageTexture = null
+var tex_shock_ring: Texture2D = null
+var tex_lightning_bolt: Texture2D = null
+var tex_water_plume: Texture2D = null
+var tex_mist_puff: Texture2D = null
+var tex_ink_puddle: Texture2D = null
+var tex_floor_crack: Texture2D = null
+var tex_spark_star: Texture2D = null
+var tex_vortex_ring: Texture2D = null
 
 # Mobile / Multi-Touch input state
 var touch_mode: int = TouchMode.AUTO
@@ -644,6 +652,14 @@ func _exit_tree() -> void:
 	tex_caustics = null
 	tex_ink_blot = null
 	tex_slash_arc = null
+	tex_shock_ring = null
+	tex_lightning_bolt = null
+	tex_water_plume = null
+	tex_mist_puff = null
+	tex_ink_puddle = null
+	tex_floor_crack = null
+	tex_spark_star = null
+	tex_vortex_ring = null
 
 
 func _build_baked_textures() -> void:
@@ -786,6 +802,22 @@ func _build_baked_textures() -> void:
 			var lum: float = lerpf(0.84, 1.0, core)
 			sl_img.set_pixel(x, y, Color(lum, lum, lum, clampf(edge, 0.0, 1.0)))
 	tex_slash_arc = ImageTexture.create_from_image(sl_img)
+
+	# 7. Pre-baked painterly VFX textures (loaded once, zero startup CPU synthesis)
+	tex_shock_ring = _load_vfx_tex("res://assets/vfx/vfx_shock_ring.png")
+	tex_lightning_bolt = _load_vfx_tex("res://assets/vfx/vfx_lightning_bolt.png")
+	tex_water_plume = _load_vfx_tex("res://assets/vfx/vfx_water_plume.png")
+	tex_mist_puff = _load_vfx_tex("res://assets/vfx/vfx_mist_puff.png")
+	tex_ink_puddle = _load_vfx_tex("res://assets/vfx/vfx_ink_puddle.png")
+	tex_floor_crack = _load_vfx_tex("res://assets/vfx/vfx_floor_crack.png")
+	tex_spark_star = _load_vfx_tex("res://assets/vfx/vfx_spark_star.png")
+	tex_vortex_ring = _load_vfx_tex("res://assets/vfx/vfx_vortex_ring.png")
+
+
+func _load_vfx_tex(res_path: String) -> Texture2D:
+	if ResourceLoader.exists(res_path):
+		return load(res_path) as Texture2D
+	return null
 
 
 ## Loads settings and player records from SAVE_PATH with strict type/range validation.
