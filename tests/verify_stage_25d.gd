@@ -16,7 +16,7 @@ func _run() -> void:
 	var arena_cls = load("res://scripts/BattleArena.gd")
 	var fighter_cls = load("res://scripts/Fighter.gd")
 
-	# 1. Verify all 3 GLSL shaders and all 4 stage asset packs load cleanly
+	# 1. Verify all 3 GLSL shaders, 4 native backgrounds, and 8 crisp foreground/wildlife sprites load cleanly
 	var shader_files: Array[String] = [
 		"res://shaders/seafloor_25d.gdshader",
 		"res://shaders/ocean_godrays.gdshader",
@@ -27,29 +27,17 @@ func _run() -> void:
 		_chk(sh != null, "Shader failed to load: " + sp)
 
 	var stage_assets: Array[String] = [
-		"res://assets/stages/coral_reef/sky.jpg",
-		"res://assets/stages/coral_reef/far_reef.png",
-		"res://assets/stages/coral_reef/mid_reef.png",
-		"res://assets/stages/coral_reef/sand_tile.jpg",
+		"res://assets/bg_coral_reef.jpg",
+		"res://assets/bg_sunken_temple.jpg",
+		"res://assets/bg_abyssal_trench.jpg",
+		"res://assets/bg_kraken_throne.jpg",
 		"res://assets/stages/coral_reef/fg_coral.png",
 		"res://assets/stages/coral_reef/manta.png",
 		"res://assets/stages/coral_reef/fish.png",
 		"res://assets/stages/coral_reef/kelp.png",
-		"res://assets/stages/sunken_temple/sky.jpg",
-		"res://assets/stages/sunken_temple/far_layer.png",
-		"res://assets/stages/sunken_temple/mid_layer.png",
-		"res://assets/stages/sunken_temple/floor_tile.jpg",
 		"res://assets/stages/sunken_temple/fg_frame.png",
-		"res://assets/stages/abyssal_trench/sky.jpg",
-		"res://assets/stages/abyssal_trench/far_layer.png",
-		"res://assets/stages/abyssal_trench/mid_layer.png",
-		"res://assets/stages/abyssal_trench/floor_tile.jpg",
 		"res://assets/stages/abyssal_trench/fg_frame.png",
 		"res://assets/stages/abyssal_trench/jelly.png",
-		"res://assets/stages/kraken_throne/sky.jpg",
-		"res://assets/stages/kraken_throne/far_layer.png",
-		"res://assets/stages/kraken_throne/mid_layer.png",
-		"res://assets/stages/kraken_throne/floor_tile.jpg",
 		"res://assets/stages/kraken_throne/fg_frame.png",
 	]
 	for p in stage_assets:
@@ -57,7 +45,7 @@ func _run() -> void:
 		_chk(t != null and t.get_width() > 0 and t.get_height() > 0, "Texture failed to load: " + p)
 	print("STAGE_25D_ALL_ASSETS_AND_SHADERS_OK (%d textures)" % stage_assets.size())
 
-	# 2. Verify all 4 arenas activate StageDiorama with exact optical parallax & 0-frame co-planar lock
+	# 2. Verify all 4 arenas activate StageDiorama with exact optical parallax, horizon lock & 0-frame node sync
 	gs.game_mode = gs.GameMode.VS_AI
 	gs.stage_id = gs.StageId.CORAL_REEF
 	gs.touch_mode = gs.TouchMode.OFF
@@ -85,31 +73,45 @@ func _run() -> void:
 		_chk(dio._kelp_nodes.size() == 4, "Stage %d expected 4 reef-tucked kelp accents (got %d)" % [sid, dio._kelp_nodes.size()])
 
 		dio.set_camera_pos(Vector2(cam_a, 360.0))
-		var sky_a: float = dio.get_layer_screen_x("sky", 640.0, cam_a)
-		var far_a: float = dio.get_layer_screen_x("far", 640.0, cam_a)
+		var rays_a: float = dio.get_layer_screen_x("rays", 640.0, cam_a)
+		var back_a: float = dio.get_layer_screen_x("back", 640.0, cam_a)
 		var mid_a: float = dio.get_layer_screen_x("mid", 640.0, cam_a)
 		var flr_a: float = dio.get_layer_screen_x("floor", 640.0, cam_a)
 		var fg_a: float = dio.get_layer_screen_x("fg", 640.0, cam_a)
 		var fighter_a: float = fighter_anchor_x - cam_a + 640.0
-		var rays_a: float = (dio._godrays_rect.position.x - cam_a + 640.0) if dio._godrays_rect != null else sky_a
+		var rays_node_a: float = (dio._godrays_rect.position.x - cam_a + 640.0) if dio._godrays_rect != null else rays_a
 		var kelp_spr: Sprite2D = dio._kelp_nodes[0]["node"]
 		var kelp_a: float = kelp_spr.position.x - cam_a + 640.0
 
 		dio.set_camera_pos(Vector2(cam_b, 360.0))
-		var sky_d: float = dio.get_layer_screen_x("sky", 640.0, cam_b) - sky_a
-		var far_d: float = dio.get_layer_screen_x("far", 640.0, cam_b) - far_a
+		var rays_d: float = dio.get_layer_screen_x("rays", 640.0, cam_b) - rays_a
+		var back_d: float = dio.get_layer_screen_x("back", 640.0, cam_b) - back_a
 		var mid_d: float = dio.get_layer_screen_x("mid", 640.0, cam_b) - mid_a
 		var flr_d: float = dio.get_layer_screen_x("floor", 640.0, cam_b) - flr_a
 		var fg_d: float = dio.get_layer_screen_x("fg", 640.0, cam_b) - fg_a
 		var fighter_d: float = (fighter_anchor_x - cam_b + 640.0) - fighter_a
-		var rays_d: float = ((dio._godrays_rect.position.x - cam_b + 640.0) - rays_a) if dio._godrays_rect != null else sky_d
+		var rays_node_d: float = ((dio._godrays_rect.position.x - cam_b + 640.0) - rays_node_a) if dio._godrays_rect != null else rays_d
 		var kelp_d: float = (kelp_spr.position.x - cam_b + 640.0) - kelp_a
 
-		_chk(0.0 > sky_d and sky_d > far_d and far_d > mid_d and mid_d > flr_d and flr_d > fg_d,
-			"Stage %d optical hierarchy broken: sky=%.2f far=%.2f mid=%.2f flr=%.2f fg=%.2f" % [sid, sky_d, far_d, mid_d, flr_d, fg_d])
+		_chk(0.0 > rays_d and rays_d > back_d and back_d > mid_d and mid_d > flr_d and flr_d > fg_d,
+			"Stage %d optical hierarchy broken: rays=%.2f back=%.2f mid=%.2f flr=%.2f fg=%.2f" % [sid, rays_d, back_d, mid_d, flr_d, fg_d])
 		_chk(absf(flr_d - fighter_d) < 0.01, "Stage %d floor delta (%.3f) != fighter delta (%.3f)" % [sid, flr_d, fighter_d])
-		_chk(absf(rays_d - sky_d) < 0.1, "Stage %d god-rays lock error=%.3f" % [sid, absf(rays_d - sky_d)])
+		_chk(absf(rays_node_d - rays_d) < 0.1, "Stage %d god-rays lock error=%.3f" % [sid, absf(rays_node_d - rays_d)])
 		_chk(absf(kelp_d - mid_d) < 0.1, "Stage %d kelp lock error=%.3f" % [sid, absf(kelp_d - mid_d)])
+
+		# Floor shader perspective depth lock: 0.42x at horizon -> 1.00x at FLOOR_Y -> 1.26x at y=720
+		var hy: float = float(dio._cfg["horizon_y"])
+		var d_hor: float = dio.get_floor_depth_at_y(hy)
+		var d_flr: float = dio.get_floor_depth_at_y(fighter_cls.FLOOR_Y)
+		var d_bot: float = dio.get_floor_depth_at_y(720.0)
+		_chk(absf(d_hor - 0.42) < 0.01, "Stage %d horizon depth=%.3f != 0.42" % [sid, d_hor])
+		_chk(absf(d_flr - 1.00) < 0.01, "Stage %d floor depth=%.3f != 1.00" % [sid, d_flr])
+		_chk(absf(d_bot - 1.26) < 0.01, "Stage %d bottom depth=%.3f != 1.26" % [sid, d_bot])
+
+		# Zero vertical horizon shear under mobile touch cam_y shift
+		dio.set_camera_pos(Vector2(640.0, 446.0))
+		_chk(is_equal_approx(dio.get_layer_world_offset("back").y, 0.0), "Stage %d back layer must not shift vertically" % sid)
+		_chk(is_equal_approx(dio.get_layer_world_offset("mid").y, 0.0), "Stage %d mid layer must not shift vertically" % sid)
 
 		# Shockwave reactivity & decay
 		ar.stage.scatter_wildlife(Vector2(180.0, 520.0), 1.2)
@@ -132,7 +134,7 @@ func _run() -> void:
 			_chk(dio._phase2_blend > 0.2, "Kraken Throne Phase 2 blend must advance (got %.2f)" % dio._phase2_blend)
 			ar.stage.boss_phase2_active = false
 
-		print("STAGE_25D_STAGE_%d_OK deltas=[%.1f, %.1f, %.1f, %.1f, %.1f] locks=[%.2f, %.2f]" % [sid, sky_d, far_d, mid_d, flr_d, fg_d, absf(rays_d - sky_d), absf(kelp_d - mid_d)])
+		print("STAGE_25D_STAGE_%d_OK deltas=[%.1f, %.1f, %.1f, %.1f, %.1f] depth=[%.2f, %.2f, %.2f]" % [sid, rays_d, back_d, mid_d, flr_d, fg_d, d_hor, d_flr, d_bot])
 
 	# 3. Verify continuous smooth camera panning (no hard-clamp freeze plateau) and strict 0 deg rotation
 	_chk(ar.cam.ignore_rotation and is_equal_approx(ar.cam.rotation, 0.0), "Camera must remain strictly level")
