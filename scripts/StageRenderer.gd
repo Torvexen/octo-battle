@@ -20,6 +20,10 @@ var _is_web: bool = false
 var paused: bool = false
 var wall_cracks_left: int = 0
 var wall_cracks_right: int = 0
+var floor_cracks: int = 0
+var floor_crack_blend: float = 0.0
+var floor_impact_flash: float = 0.0
+var battle_scars: Array[Dictionary] = []
 var wall_shake: Array[float] = [0.0, 0.0]
 var wall_hidden: Array[bool] = [false, false]
 var wall_near_warn: Array[float] = [0.0, 0.0]
@@ -49,6 +53,76 @@ var ko_flash_color: Color = Color("#ffd166")
 var climax_heat: float = 0.0
 var _giant_sil: Dictionary = {}
 var _fg_motes: Array[Dictionary] = []
+
+
+## Records a persistent floor scar that stays across all rounds of the current match (cleared only on stage swap/setup).
+func add_battle_scar(x_pos: float, kind: String, col: Color, scale_mult: float = 1.0) -> void:
+	var clamped_x: float = clampf(x_pos, Fighter.LEFT_WALL + 28.0, Fighter.RIGHT_WALL - 28.0)
+	var pebbles: Array = []
+	for _pi in range(3):
+		pebbles.append({
+			"ox": GameState.vrandf_range(-52.0, 52.0) * scale_mult,
+			"oy": GameState.vrandf_range(-6.0, 14.0),
+			"r": GameState.vrandf_range(8.0, 14.0) * scale_mult,
+			"rot": GameState.vrandf_range(0.0, TAU),
+		})
+	battle_scars.append({
+		"x": clamped_x,
+		"kind": kind,
+		"col": col,
+		"scale": clampf(scale_mult, 0.75, 1.55),
+		"rot": GameState.vrandf_range(-0.18, 0.18),
+		"pebbles": pebbles,
+	})
+	if battle_scars.size() > 14:
+		battle_scars.remove_at(0)
+
+
+## Sets the current crack stage (0=intact, 1=cracked, 2=broken) for the central seafloor seal.
+func set_floor_cracks(dmg: int) -> void:
+	floor_cracks = clampi(dmg, 0, 2)
+	if floor_cracks == 0:
+		floor_crack_blend = 0.0
+		floor_impact_flash = 0.0
+
+
+## Spawns upward stone shards, shock rings, and water plume eruption when the seafloor cracks or shatters.
+func trigger_floor_hit_fx(shattered: bool) -> void:
+	floor_impact_flash = 1.0
+	var cx: float = 640.0
+	var acc_col: Color = _get_stage_wall_accent()
+	wall_shock_rings.append({
+		"pos": Vector2(cx, Fighter.FLOOR_Y - 12.0),
+		"r0": 24.0 if shattered else 18.0,
+		"r1": 185.0 if shattered else 120.0,
+		"col": acc_col,
+		"life": 0.45 if shattered else 0.30,
+		"age": 0.0,
+	})
+	var cnt: int = 16 if shattered else 8
+	for _i in range(cnt):
+		wall_crumbs.append({
+			"pos": Vector2(cx + GameState.vrandf_range(-125.0, 125.0), Fighter.FLOOR_Y - 4.0),
+			"vel": Vector2(GameState.vrandf_range(-210.0, 210.0), GameState.vrandf_range(-340.0 if shattered else -210.0, -70.0)),
+			"r": GameState.vrandf_range(4.5, 10.0 if shattered else 6.8),
+			"col": _get_stage_crumb_color(),
+			"rot": GameState.vrandf_range(0.0, TAU),
+			"rot_vel": GameState.vrandf_range(-8.0, 8.0),
+			"life": GameState.vrandf_range(0.55, 1.05),
+			"age": 0.0,
+		})
+	var silt_cnt: int = 10 if shattered else 5
+	for _s in range(silt_cnt):
+		wall_silt.append({
+			"kind": "bubble" if GameState.vrandf() < 0.45 else "silt",
+			"pos": Vector2(cx + GameState.vrandf_range(-130.0, 130.0), Fighter.FLOOR_Y - 4.0),
+			"vel": Vector2(GameState.vrandf_range(-90.0, 90.0), GameState.vrandf_range(-140.0, -45.0)),
+			"r": GameState.vrandf_range(8.0, 16.0),
+			"r_end": GameState.vrandf_range(28.0, 56.0),
+			"col": _get_stage_silt_color(),
+			"life": GameState.vrandf_range(0.55, 1.05),
+			"age": 0.0,
+		})
 
 
 ## Sets the current crack stage (0=intact, 1=cracked, 2=broken) for left and right arena walls.
@@ -318,6 +392,10 @@ func setup(p_stage_id: int) -> void:
 	_embers.clear()
 	wall_cracks_left = 0
 	wall_cracks_right = 0
+	floor_cracks = 0
+	floor_crack_blend = 0.0
+	floor_impact_flash = 0.0
+	battle_scars.clear()
 	wall_crack_blend = [0.0, 0.0]
 	wall_impact_flash = [0.0, 0.0]
 	wall_impact_y = [380.0, 380.0]
@@ -645,6 +723,12 @@ func _process(dt: float) -> void:
 			wall_crack_blend[wi] = maxf(0.0, wall_crack_blend[wi] - dt * 6.5)
 		if wall_impact_flash[wi] > 0.0:
 			wall_impact_flash[wi] = maxf(0.0, wall_impact_flash[wi] - dt * 4.2)
+	if floor_cracks > 0:
+		floor_crack_blend = minf(1.0, floor_crack_blend + dt * 6.5)
+	else:
+		floor_crack_blend = maxf(0.0, floor_crack_blend - dt * 6.5)
+	if floor_impact_flash > 0.0:
+		floor_impact_flash = maxf(0.0, floor_impact_flash - dt * 3.8)
 
 	var drag: float = pow(0.28, dt)
 	var has_cracked_pillar: bool = false
@@ -770,8 +854,8 @@ func _draw() -> void:
 			GameState.StageId.SUNKEN_TEMPLE: bot_fill = Color("#1d3c47")
 			GameState.StageId.ABYSSAL_TRENCH: bot_fill = Color("#091528")
 			GameState.StageId.KRAKEN_THRONE: bot_fill = Color("#1a0c2e")
-		draw_rect(Rect2(min_x, bg_y - 240.0, span_w, 246.0), top_fill)
-		draw_rect(Rect2(min_x, bg_y + bg_h - 4.0, span_w, 420.0), bot_fill)
+		draw_rect(Rect2(min_x, bg_y - 420.0, span_w, 430.0), top_fill)
+		draw_rect(Rect2(min_x, bg_y + bg_h - 4.0, span_w, 560.0), bot_fill)
 		var bg_w: float = 2000.0
 		var bg_left: float = -360.0 - px * 0.08
 		var bg_right: float = bg_left + bg_w
@@ -951,7 +1035,9 @@ func _draw() -> void:
 			])
 			draw_colored_polygon(m_poly, Color(col.r, col.g, col.b, 0.30))
 
-	# 1c. Persistent Floor Impact Decals (Organic Rock Cracks & Scalloped Ink Puddles)
+	# 1c. Persistent Battle Scars (kept across rounds) & Temporary Floor Impact Decals
+	_draw_battle_scars()
+	_draw_floor_seal()
 	for dec in decals:
 		var d_a: float = 1.0 - (float(dec["age"]) / float(dec["life"]))
 		var dx: float = float(dec["x"])
@@ -1036,8 +1122,24 @@ func _draw() -> void:
 			draw_arc(Vector2(bx, by), br, 0.0, TAU, 14, Color(0.88, 0.99, 1.0, 0.44), 1.5, true)
 			draw_circle(Vector2(bx - br * 0.3, by - br * 0.3), br * 0.26, Color(1.0, 1.0, 1.0, 0.65))
 
-	# 2b. Subtle Foreground Seafloor Depth Silhouettes (2.5D Parallax below fighter floor)
+	# 2b. Subtle Foreground Seafloor Depth Silhouettes & Climax Atmosphere Shift
 	_draw_foreground_depth(px)
+	if climax_heat > 0.35:
+		var ch_k: float = clampf((climax_heat - 0.35) / 0.65, 0.0, 1.0)
+		var pulse_c: float = 0.78 + 0.22 * sin(time * 3.8)
+		var mood_col := Color(0.28, 0.08, 0.14, 0.16 * ch_k)
+		match stage_id:
+			GameState.StageId.SUNKEN_TEMPLE:
+				mood_col = Color(0.06, 0.14, 0.24, 0.16 * ch_k)
+			GameState.StageId.ABYSSAL_TRENCH:
+				mood_col = Color(0.10, 0.04, 0.26, 0.20 * ch_k)
+			GameState.StageId.KRAKEN_THRONE:
+				mood_col = Color(0.32, 0.03, 0.12, 0.22 * ch_k)
+		draw_rect(Rect2(min_x, -260.0, span_w, 1220.0), mood_col)
+		if GameState.tex_glow != null:
+			var edge_col := Color("#fb7185") if stage_id == GameState.StageId.KRAKEN_THRONE else (Color("#f59e0b") if stage_id == GameState.StageId.CORAL_REEF else Color("#38bdf8"))
+			draw_texture_rect(GameState.tex_glow, Rect2(-220.0, 60.0, 440.0, 620.0), false, Color(edge_col.r, edge_col.g, edge_col.b, 0.18 * ch_k * pulse_c))
+			draw_texture_rect(GameState.tex_glow, Rect2(1060.0, 60.0, 440.0, 620.0), false, Color(edge_col.r, edge_col.g, edge_col.b, 0.18 * ch_k * pulse_c))
 
 	# 2c. Dramatic Anime KO Finish Backdrop
 	if ko_flash_timer > 0.01:
@@ -1262,6 +1364,61 @@ func _draw_wall_crumbs(aa: bool) -> void:
 			draw_polyline(poly, Color(0.05, 0.06, 0.10, a * 0.85), 1.6, aa)
 
 
+func _draw_battle_scars() -> void:
+	for sc in battle_scars:
+		var sx: float = float(sc["x"])
+		var sm: float = float(sc.get("scale", 1.0))
+		var s_col: Color = sc["col"]
+		var kind: String = str(sc.get("kind", "crater"))
+		match kind:
+			"scorch":
+				if GameState.tex_ink_puddle != null:
+					draw_texture_rect(GameState.tex_ink_puddle, Rect2(sx - 82.0 * sm, Fighter.FLOOR_Y - 12.0, 164.0 * sm, 42.0), false, Color(0.10, 0.06, 0.04, 0.62))
+				if GameState.tex_glow != null:
+					draw_texture_rect(GameState.tex_glow, Rect2(sx - 68.0 * sm, Fighter.FLOOR_Y - 16.0, 136.0 * sm, 34.0), false, Color(s_col.r, s_col.g * 0.65, s_col.b * 0.25, 0.30))
+			"ink_stain":
+				if GameState.tex_ink_puddle != null:
+					draw_texture_rect(GameState.tex_ink_puddle, Rect2(sx - 78.0 * sm, Fighter.FLOOR_Y - 14.0, 156.0 * sm, 44.0), false, Color(s_col.r * 0.45, s_col.g * 0.45, s_col.b * 0.55, 0.66))
+				if GameState.tex_ink_blot != null:
+					draw_texture_rect(GameState.tex_ink_blot, Rect2(sx + 26.0 * sm, Fighter.FLOOR_Y - 6.0, 44.0 * sm, 26.0), false, Color(s_col.r * 0.35, s_col.g * 0.35, s_col.b * 0.48, 0.55))
+			"rubble":
+				if GameState.tex_glow != null:
+					draw_texture_rect(GameState.tex_glow, Rect2(sx - 72.0 * sm, Fighter.FLOOR_Y - 8.0, 144.0 * sm, 28.0), false, Color(0.02, 0.04, 0.08, 0.42))
+				if GameState.tex_rock_shard != null:
+					for pb in sc.get("pebbles", []):
+						var pr: float = float(pb["r"])
+						draw_set_transform(Vector2(sx + float(pb["ox"]), Fighter.FLOOR_Y + float(pb["oy"])), float(pb["rot"]), Vector2(1.1, 0.72))
+						draw_texture_rect(GameState.tex_rock_shard, Rect2(-pr, -pr, pr * 2.0, pr * 2.0), false, Color(0.88, 0.90, 0.94, 0.88))
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			_: # crater
+				if GameState.tex_ink_puddle != null:
+					draw_texture_rect(GameState.tex_ink_puddle, Rect2(sx - 84.0 * sm, Fighter.FLOOR_Y - 12.0, 168.0 * sm, 40.0), false, Color(0.04, 0.06, 0.10, 0.48))
+				if GameState.tex_floor_crack != null:
+					draw_texture_rect(GameState.tex_floor_crack, Rect2(sx - 96.0 * sm, Fighter.FLOOR_Y - 18.0, 192.0 * sm, 56.0), false, Color(0.95, 0.96, 1.0, 0.82))
+				if GameState.tex_rock_shard != null:
+					for pb in sc.get("pebbles", []):
+						var pr: float = float(pb["r"]) * 0.82
+						draw_set_transform(Vector2(sx + float(pb["ox"]), Fighter.FLOOR_Y + float(pb["oy"])), float(pb["rot"]), Vector2.ONE)
+						draw_texture_rect(GameState.tex_rock_shard, Rect2(-pr, -pr, pr * 2.0, pr * 2.0), false, Color(0.92, 0.92, 0.96, 0.82))
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_floor_seal() -> void:
+	if floor_crack_blend <= 0.01 and floor_impact_flash <= 0.01:
+		return
+	var cx: float = 640.0
+	var acc_col: Color = _get_stage_wall_accent()
+	var pulse: float = 0.65 + 0.35 * sin(time * 4.2)
+	if GameState.tex_glow != null:
+		var ga: float = (0.28 * floor_crack_blend * pulse) + (0.48 * floor_impact_flash)
+		draw_texture_rect(GameState.tex_glow, Rect2(cx - 210.0, Fighter.FLOOR_Y - 26.0, 420.0, 88.0), false, Color(acc_col.r, acc_col.g, acc_col.b, minf(0.85, ga)))
+	if GameState.tex_floor_crack != null:
+		var ca: float = clampf(floor_crack_blend, 0.0, 1.0)
+		draw_texture_rect(GameState.tex_floor_crack, Rect2(cx - 220.0, Fighter.FLOOR_Y - 28.0, 440.0, 96.0), false, Color(1.0, 0.96, 0.88, 0.92 * ca))
+		if floor_impact_flash > 0.01:
+			draw_texture_rect(GameState.tex_floor_crack, Rect2(cx - 240.0, Fighter.FLOOR_Y - 32.0, 480.0, 108.0), false, Color(acc_col.r, acc_col.g, acc_col.b, 0.72 * floor_impact_flash))
+
+
 func _draw_foreground_depth(_px: float) -> void:
 	var wb: Vector2 = _get_world_x_bounds()
 	var span_w: float = wb.y - wb.x
@@ -1276,11 +1433,46 @@ func _draw_transition_visual(aa: bool) -> void:
 	var prog: float = clampf(float(transition_state.get("prog", 0.0)), 0.0, 1.0)
 	if prog < 0.14 or prog > 0.90:
 		return
+	var mode: String = str(transition_state.get("mode", "wall"))
 	var dir_x: float = float(transition_state.get("dir", 1.0))
 	var tun_a: float = sin(clampf((prog - 0.14) / 0.76, 0.0, 1.0) * PI)
 	var acc: Color = transition_state.get("col", Color("#38bdf8"))
 	var wb: Vector2 = _get_world_x_bounds()
 	var span_w: float = wb.y - wb.x
+
+	if mode == "abyss_down" or mode == "abyss_up":
+		var v_dir: float = 1.0 if mode == "abyss_down" else -1.0
+		draw_rect(Rect2(wb.x, -360.0, span_w, 1480.0), Color(0.01, 0.04, 0.12, 0.84 * tun_a))
+		if GameState.tex_glow != null:
+			draw_texture_rect(GameState.tex_glow, Rect2(260.0, -240.0, 760.0, 1200.0), false, Color(acc.r * 0.45, acc.g * 0.58, acc.b * 0.85, 0.42 * tun_a))
+		if GameState.tex_vortex_ring != null:
+			for vi in range(3):
+				var vp: float = fmod(time * 2.1 + float(vi) * 0.33, 1.0)
+				var vy: float = lerpf(860.0, -140.0, vp) if v_dir > 0.0 else lerpf(-140.0, 860.0, vp)
+				var vr: float = lerpf(160.0, 460.0, vp)
+				draw_set_transform(Vector2(640.0, vy), time * 2.0 * (1.0 if vi % 2 == 0 else -1.0), Vector2(1.4, 0.36))
+				draw_texture_rect(GameState.tex_vortex_ring, Rect2(-vr, -vr, vr * 2.0, vr * 2.0), false, Color(acc.r, acc.g, acc.b, (1.0 - absf(vp - 0.5) * 2.0) * 0.62 * tun_a))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if GameState.tex_water_plume != null:
+			for wi in range(5):
+				var wx: float = 160.0 + float(wi) * 240.0
+				var wy: float = fmod(time * 1680.0 * (-v_dir) + float(wi) * 260.0 + 4800.0, 1240.0) - 260.0
+				var wc := Color(0.84, 0.98, 1.0, 0.44 * tun_a) if wi % 2 == 0 else Color(acc.r, acc.g, acc.b, 0.50 * tun_a)
+				draw_set_transform(Vector2(wx, wy), 0.0, Vector2(0.85, v_dir))
+				draw_texture_rect(GameState.tex_water_plume, Rect2(-110.0, -210.0, 220.0, 420.0), false, wc)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if GameState.tex_rock_shard != null:
+			for ri in range(10):
+				var rx: float = 120.0 + fmod(float(ri) * 119.0, 1040.0)
+				var ry: float = fmod(time * (1280.0 + float(ri % 3) * 260.0) * (-v_dir) + float(ri) * 180.0 + 4800.0, 1200.0) - 220.0
+				var rr: float = 14.0 + float(ri % 3) * 6.0
+				draw_set_transform(Vector2(rx, ry), time * 5.0 * (1.0 if ri % 2 == 0 else -1.0), Vector2.ONE)
+				draw_texture_rect(GameState.tex_rock_shard, Rect2(-rr, -rr, rr * 2.0, rr * 2.0), false, Color(0.75, 0.84, 0.94, 0.85 * tun_a))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var v_flash: float = exp(-pow((prog - 0.50) / 0.085, 2.0)) * 0.58
+		if v_flash > 0.01:
+			draw_rect(Rect2(wb.x, -360.0, span_w, 1480.0), Color(0.84, 0.98, 1.0, v_flash))
+		return
 
 	# Layered deep-to-bright underwater pressure current gradient
 	draw_rect(Rect2(wb.x, -140.0, span_w, 1020.0), Color(0.02, 0.09, 0.20, 0.80 * tun_a))

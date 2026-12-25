@@ -203,6 +203,7 @@ func _run() -> void:
 	arena.active_stage_id = gs.StageId.CORAL_REEF
 	arena.is_boss_fight = false
 	arena._reset_stage_mechanics()
+	arena.stage_transition_used_round = false
 	arena.phase = arena_cls.Phase.FIGHTING
 	arena.p1.reset_for_round(140.0, -1, true)
 	arena.p1.ink = 20.0
@@ -226,6 +227,7 @@ func _run() -> void:
 	arena.active_stage_id = gs.StageId.KRAKEN_THRONE
 	arena.is_boss_fight = true
 	arena._reset_stage_mechanics()
+	arena.stage_transition_used_round = false
 	arena.wall_integrity[1] = 1
 	arena.wall_hit_cd[1] = 0.0
 	arena.p2.reset_for_round(fighter_cls.RIGHT_WALL - 4.0, -1, true)
@@ -258,6 +260,9 @@ func _run() -> void:
 		var dt_s: float = 1.0 / 60.0
 		if sim_arena.phase == arena_cls.Phase.FIGHTING:
 			sim_time += dt_s
+			if sim_arena.super_cine_active:
+				sim_arena._step_fighting_tick(dt_s, {}, {})
+				continue
 			var i1: Dictionary = ai1.compute_input(dt_s, sim_arena.p1, sim_arena.p2, sim_arena.projectiles, sim_arena.stage_props)
 			i1["proj_threat"] = sim_arena._has_incoming_projectile(sim_arena.p1)
 			var i2: Dictionary = sim_arena.ai_ctrl.compute_input(dt_s, sim_arena.p2, sim_arena.p1, sim_arena.projectiles, sim_arena.stage_props)
@@ -271,13 +276,12 @@ func _run() -> void:
 			sim_arena._resolve_pushboxes()
 			sim_arena._step_projectiles(dt_s)
 			sim_arena._check_round_end()
-			if sim_arena.phase == arena_cls.Phase.ROUND_OVER:
-				round_durations.append(sim_time)
-				prev_wins_sum = sim_arena.p1_wins + sim_arena.p2_wins
-				if round_durations.size() >= 1:
-					break
 		elif sim_arena.phase == arena_cls.Phase.STAGE_TRANSITION:
 			sim_arena._step_stage_transition(dt_s)
+		if sim_arena.phase == arena_cls.Phase.ROUND_OVER:
+			round_durations.append(sim_time)
+			prev_wins_sum = sim_arena.p1_wins + sim_arena.p2_wins
+			break
 	print("SIM_ROUND_DURATIONS=" + str(round_durations) + " p1_hp=" + str(int(sim_arena.p1.hp)) + " p2_hp=" + str(int(sim_arena.p2.hp)))
 	_chk(round_durations.size() >= 1, "Simulated AI-vs-AI round must finish within 120s")
 	if not round_durations.is_empty():

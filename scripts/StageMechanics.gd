@@ -5,6 +5,9 @@ extends RefCounted
 static func reset_stage_mechanics(a: BattleArena) -> void:
 	a.wall_integrity = [2, 2]
 	a.wall_hit_cd = [0.0, 0.0]
+	a.floor_integrity = 2
+	a.floor_hit_cd = 0.0
+	a.trans_mode = "wall"
 	a.ink_veils.clear()
 	a.ink_hazards.clear()
 	match a.active_stage_id:
@@ -41,6 +44,7 @@ static func reset_stage_mechanics(a: BattleArena) -> void:
 			}
 	if a.stage != null:
 		a.stage.set_wall_cracks(0, 0)
+		a.stage.set_floor_cracks(0)
 		a.stage.set_interactive_state(a.stage_props, a.ink_veils)
 	if a.vfx != null:
 		a.vfx.set_ink_veils(a.ink_veils)
@@ -51,6 +55,7 @@ static func reset_stage_mechanics(a: BattleArena) -> void:
 static func step_stage_mechanics(a: BattleArena, dt: float) -> void:
 	a.wall_hit_cd[0] = maxf(0.0, a.wall_hit_cd[0] - dt)
 	a.wall_hit_cd[1] = maxf(0.0, a.wall_hit_cd[1] - dt)
+	a.floor_hit_cd = maxf(0.0, a.floor_hit_cd - dt)
 
 	# 1. Step active Ink Veils and update fighter cloak & synergy-ready states
 	a.p1.in_ink_veil = false
@@ -246,6 +251,7 @@ static func damage_temple_pillar(a: BattleArena, idx: int, dmg_hits: int, attack
 	if int(pil["hp"]) == 0:
 		a.stage.trigger_pillar_shatter_fx(px_i)
 		a.stage.add_floor_decal(px_i, "crack", Color("#2dd4bf"))
+		a.stage.add_battle_scar(px_i, "rubble", Color("#bae6fd"), 1.1)
 		SfxPlayer.play("pillar_shatter", 0.04, -2.5, -1.0, px_i)
 		a.vfx.spawn("super_ring", Vector2(px_i, Fighter.FLOOR_Y - 72.0), Color("#fbbf24"))
 		a.vfx.spawn("callout", Vector2(px_i, Fighter.FLOOR_Y - 158.0), Color("#fbbf24"), GameState.t("pillar_break_call"))
@@ -268,6 +274,7 @@ static func detonate_throne_crystal(a: BattleArena, idx: int, attacker: Fighter,
 	a.vfx.spawn("ink_burst", Vector2(cx, Fighter.FLOOR_Y - 76.0), Color("#a855f7"))
 	a.vfx.spawn("super_ring", Vector2(cx, Fighter.FLOOR_Y - 76.0), Color("#fbbf24"))
 	a.vfx.spawn("callout", Vector2(cx, Fighter.FLOOR_Y - 154.0), Color("#c084fc"), GameState.t("crystal_burst_call"))
+	a.stage.add_battle_scar(cx, "ink_stain", Color("#a855f7"), 1.05)
 	SfxPlayer.play("ink_splat", 0.04, -2.0, 0.90, cx)
 	a.shake_mag = maxf(a.shake_mag, 13.0)
 	if victim != null and victim.state != Fighter.State.KO and absf(victim.position.x - cx) <= 145.0:
@@ -280,6 +287,8 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 	if victim == null or a.phase != BattleArena.Phase.FIGHTING:
 		return
 	if a.wall_hit_cd[wall_idx] > 0.0:
+		return
+	if a.wall_integrity[wall_idx] == 1 and a.stage_transition_used_round:
 		return
 	a.wall_hit_cd[wall_idx] = 0.50
 	a.wall_integrity[wall_idx] = maxi(0, a.wall_integrity[wall_idx] - 1)
@@ -319,7 +328,11 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 	a.vfx.spawn("super_ring", Vector2(wall_x, victim.position.y - 58.0), Color("#ffd166"))
 	a.vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 58.0), Color("#38bdf8"))
 	a.hud.show_banner(GameState.t("wall_break_call"), GameState.t("momentum_tag") + "!", Color("#ffd166"), 1.35, false)
+	BattleCinematics.trigger_kinetic_call(a, GameState.t("cine_wall_break"), Color("#ffd166"), wall_x, GameState.t("momentum_tag"), 0.85, break_dir)
+	BattleCinematics.pulse_camera(a, Vector2(wall_x, impact_y), 0.22, break_dir * 0.055, 0.52)
 
+	a.stage_transition_used_round = true
+	a.trans_mode = "wall"
 	a.phase = BattleArena.Phase.STAGE_TRANSITION
 	a.trans_timer = 0.0
 	a.trans_wall_idx = wall_idx
@@ -331,7 +344,67 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 	a.trans_target_stage = a.active_stage_id if a.is_boss_fight else (0 if a.active_stage_id >= GameState.StageId.KRAKEN_THRONE else ((a.active_stage_id + 1) % 3))
 
 
-## Drives the 3-beat Wall Break cutscene (wall launch -> underwater tunnel travel & stage swap -> landing impact).
+## Damages the central seafloor seal on heavy slams/knockdowns: first hit cracks it; second hit triggers vertical Abyss Break / Surface Surge.
+static func apply_floor_impact(a: BattleArena, victim: Fighter, attacker: Fighter) -> void:
+	if victim == null or a.phase != BattleArena.Phase.FIGHTING:
+		return
+	if a.stage_transition_used_round or a.floor_hit_cd > 0.0:
+		return
+	if victim.position.x < 430.0 or victim.position.x > 850.0:
+		return
+	a.floor_hit_cd = 0.65
+	a.floor_integrity = maxi(0, a.floor_integrity - 1)
+	if a.floor_integrity == 1:
+		a.stage.set_floor_cracks(1)
+		a.stage.trigger_floor_hit_fx(false)
+		a.stage.add_battle_scar(victim.position.x, "crater", Color("#ffd166"), 1.05)
+		a.stage.scatter_wildlife(Vector2(640.0, Fighter.FLOOR_Y - 18.0), 0.95)
+		a._trigger_shockwave(Vector2(640.0, Fighter.FLOOR_Y - 18.0), 0.020, 0.48, 0.28)
+		SfxPlayer.play("wall_bounce", 0.04, -2.0, 0.78, 640.0)
+		a.vfx.spawn("hit_earth", Vector2(victim.position.x, Fighter.FLOOR_Y - 22.0), Color("#ffd166"))
+		a.vfx.spawn("callout", Vector2(640.0, Fighter.FLOOR_Y - 165.0), Color("#ffd166"), GameState.t("floor_crack_call"))
+		return
+
+	# ABYSS BREAK / SURFACE SURGE! Max 1 stage transition per round.
+	a.stage_transition_used_round = true
+	var is_up: bool = (not a.is_boss_fight) and (a.active_stage_id == GameState.StageId.ABYSSAL_TRENCH)
+	a.trans_mode = "abyss_up" if is_up else "abyss_down"
+	if attacker != null:
+		attacker.grant_wall_break_momentum(8.0)
+	var break_dir: float = 1.0 if (attacker != null and victim.position.x >= attacker.position.x) else -1.0
+	victim.receive_hit(65.0, break_dir, Vector2(120.0, -340.0 if is_up else -180.0), 0.55, 0.20, true, false, false, false, false, true, attacker)
+	a.stage.set_floor_cracks(2)
+	a.stage.trigger_floor_hit_fx(true)
+	a.stage.scatter_wildlife(Vector2(640.0, Fighter.FLOOR_Y - 18.0), 1.55)
+	a._trigger_shockwave(Vector2(640.0, Fighter.FLOOR_Y - 18.0), 0.036, 0.78, 0.38)
+	a._trigger_impact_frame(0.068, Color("#38bdf8"), true, 0.015)
+	a.hitstop_timer = 0.16
+	a.slowmo_timer = 0.0
+	a.shake_mag = 22.0
+	a.dramatic_zoom = 0.24
+	SfxPlayer.play("wall_break_boom", 0.02, -1.5, 0.88 if not is_up else 1.12, 640.0)
+	SfxPlayer.play("clash", 0.03, -2.0, 0.80, 640.0)
+	SfxPlayer.play_stinger("wall_break")
+	SfxPlayer.play_announcer("wall_break")
+	SfxPlayer.rumble(0, 0.85, 1.0, 0.30)
+	SfxPlayer.rumble(1, 0.85, 1.0, 0.30)
+	var call_key: String = "cine_surface_surge" if is_up else "cine_abyss_break"
+	a.hud.show_banner(GameState.t(call_key), GameState.t("momentum_tag") + "!", Color("#38bdf8"), 1.35, false)
+	BattleCinematics.trigger_kinetic_call(a, GameState.t(call_key), Color("#38bdf8"), 640.0, GameState.t("momentum_tag"), 0.88, 1.0 if is_up else -1.0)
+	BattleCinematics.pulse_camera(a, Vector2(640.0, 380.0), 0.24, 0.048 if is_up else -0.048, 0.56)
+
+	a.phase = BattleArena.Phase.STAGE_TRANSITION
+	a.trans_timer = 0.0
+	a.trans_wall_idx = 0
+	a.trans_break_dir = break_dir
+	a.trans_attacker = attacker
+	a.trans_victim = victim
+	a.trans_stage_swapped = false
+	a.trans_landed = false
+	a.trans_target_stage = a.active_stage_id if a.is_boss_fight else (0 if a.active_stage_id >= GameState.StageId.ABYSSAL_TRENCH else (a.active_stage_id + 1))
+
+
+## Drives the 3-beat Wall Break or vertical Abyss Break cutscene (launch -> tunnel travel & stage swap -> landing impact).
 static func step_stage_transition(a: BattleArena, dt: float) -> void:
 	a.trans_timer += dt
 	if a.p1 != null:
@@ -340,9 +413,81 @@ static func step_stage_transition(a: BattleArena, dt: float) -> void:
 		a.p2.step_cutscene_visual(dt)
 	var prog: float = clampf(a.trans_timer / a.trans_duration, 0.0, 1.0)
 	var t_col: Color = Color("#a855f7") if a.is_boss_fight else Color("#38bdf8")
-	var tun_info: Dictionary = {"active": true, "prog": prog, "dir": a.trans_break_dir, "col": t_col}
+	var tun_info: Dictionary = {"active": true, "prog": prog, "dir": a.trans_break_dir, "col": t_col, "mode": a.trans_mode}
 	a.stage.set_transition_visual(tun_info)
-	a.vfx.set_transition_tunnel(tun_info)
+	a.vfx.set_transition_tunnel({} if a.trans_mode != "wall" else tun_info)
+
+	if a.trans_mode == "abyss_down" or a.trans_mode == "abyss_up":
+		var v_dir: float = 1.0 if a.trans_mode == "abyss_down" else -1.0
+		if prog < 0.26:
+			a.dramatic_zoom = lerpf(0.24, 0.16, prog / 0.26)
+			if a.trans_victim != null:
+				a.trans_victim.position.y += v_dir * 720.0 * dt
+		elif prog < 0.52:
+			if a.trans_victim != null:
+				a.trans_victim.position.y += v_dir * 1240.0 * dt
+			if a.trans_attacker != null:
+				a.trans_attacker.position.y += v_dir * 960.0 * dt
+		else:
+			if not a.trans_stage_swapped:
+				a.trans_stage_swapped = true
+				if not a.is_boss_fight:
+					a.active_stage_id = a.trans_target_stage
+					a.stage.setup(a.active_stage_id)
+					a.p1.active_stage_id = a.active_stage_id
+					a.p2.active_stage_id = a.active_stage_id
+					a.p1._update_body_shader_uniforms()
+					a.p2._update_body_shader_uniforms()
+					SfxPlayer.play_bgm("stage_%d" % a.active_stage_id)
+					SfxPlayer.play_stage_ambience(a.active_stage_id)
+				else:
+					a.stage.trigger_super_flash(Color("#a855f7"))
+				a._clear_projectiles()
+				reset_stage_mechanics(a)
+				a.stage.set_transition_visual(tun_info)
+				if a.trans_attacker != null:
+					a.trans_attacker.position = Vector2(460.0, -110.0 if v_dir > 0.0 else 790.0)
+					a.trans_attacker.grounded = false
+					a.trans_attacker.facing = 1
+				if a.trans_victim != null:
+					a.trans_victim.position = Vector2(820.0, -160.0 if v_dir > 0.0 else 820.0)
+					a.trans_victim.grounded = false
+					a.trans_victim.facing = -1
+					a.trans_victim.wall_bounce_used = false
+			var p_in: float = clampf((prog - 0.52) / 0.48, 0.0, 1.0)
+			var ease_out: float = 1.0 - pow(1.0 - p_in, 2.5)
+			if a.trans_attacker != null and a.trans_attacker.state != Fighter.State.KO:
+				a.trans_attacker.position.y = lerpf(-110.0 if v_dir > 0.0 else 790.0, Fighter.FLOOR_Y, minf(1.0, p_in * 1.4))
+				if p_in >= 0.72:
+					a.trans_attacker.position.y = Fighter.FLOOR_Y
+					a.trans_attacker.grounded = true
+					a.trans_attacker.velocity = Vector2.ZERO
+					a.trans_attacker.current_move = {}
+					a.trans_attacker.state = Fighter.State.IDLE
+			if a.trans_victim != null:
+				a.trans_victim.position.y = lerpf(-160.0 if v_dir > 0.0 else 820.0, Fighter.FLOOR_Y, ease_out)
+				if p_in >= 0.72:
+					a.trans_victim.position.y = Fighter.FLOOR_Y
+					if a.trans_victim.state != Fighter.State.KO:
+						a.trans_victim.grounded = true
+						a.trans_victim.state = Fighter.State.KNOCKDOWN
+						a.trans_victim.state_timer = 0.25
+						a.trans_victim.velocity = Vector2.ZERO
+					if not a.trans_landed:
+						a.trans_landed = true
+						a.shake_mag = 14.0
+						SfxPlayer.play("land", 0.05, -3.0, 0.85, 640.0)
+						a.stage.add_floor_decal(820.0, "crack", Color("#38bdf8"))
+						a.stage.add_battle_scar(820.0, "crater", Color("#38bdf8"), 1.25)
+						a.vfx.spawn("land_puff", Vector2(820.0, Fighter.FLOOR_Y), Color("#bae6fd"))
+		if a.trans_timer >= a.trans_duration:
+			a.stage.set_transition_visual({})
+			a.vfx.set_transition_tunnel({})
+			a.dramatic_zoom = 0.0
+			a.cam_tilt_target = 0.0
+			a.phase = BattleArena.Phase.FIGHTING
+			a._check_round_end()
+		return
 
 	if prog < 0.24:
 		a.dramatic_zoom = lerpf(0.24, 0.16, prog / 0.24)

@@ -966,7 +966,6 @@ static func start_super(f: Fighter, _opponent: Fighter) -> void:
 	f.stat_supers += 1
 	f.super_triggered.emit(f)
 	SfxPlayer.play("super_burst", 0.03, -4.0)
-	f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -145.0), Color("#ffd700"), GameState.t("super_call"))
 	f.spawn_vfx.emit("super_ring", f.position + Vector2(0.0, -56.0), f.data["colors"]["accent"], "")
 
 	var pwr: float = float(f.data["power_mult"])

@@ -19,7 +19,8 @@ $suites = @(
 	@{ Name = "verify_gameplay_upgrade.gd"; Args = @() },
 	@{ Name = "verify_input_latch.gd"; Args = @() },
 	@{ Name = "verify_ui_overhaul.gd"; Args = @() },
-	@{ Name = "verify_safe_area.gd"; Args = @("--", "--language", "he") }
+	@{ Name = "verify_safe_area.gd"; Args = @("--", "--language", "he") },
+	@{ Name = "verify_cinematics.gd"; Args = @() }
 )
 
 $results = @()

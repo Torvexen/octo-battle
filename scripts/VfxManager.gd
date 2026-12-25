@@ -28,6 +28,18 @@ func _ready() -> void:
 	_is_web = OS.has_feature("web")
 
 
+## Clears all transient impact bursts, rings, slashes, and floating callouts.
+func clear_transient() -> void:
+	particles.clear()
+	rings.clear()
+	starbursts.clear()
+	crescents.clear()
+	slashes.clear()
+	light_pulses.clear()
+	callouts.clear()
+	queue_redraw()
+
+
 ## Updates active Ink Veil overlays from BattleArena and queues a redraw.
 func set_ink_veils(veils: Array[Dictionary]) -> void:
 	ink_veils = veils

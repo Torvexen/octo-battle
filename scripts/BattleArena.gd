@@ -48,6 +48,10 @@ var paused: bool = false
 var active_stage_id: int = GameState.StageId.CORAL_REEF
 var wall_integrity: Array[int] = [2, 2]
 var wall_hit_cd: Array[float] = [0.0, 0.0]
+var floor_integrity: int = 2
+var floor_hit_cd: float = 0.0
+var stage_transition_used_round: bool = false
+var trans_mode: String = "wall"
 var stage_props: Dictionary = {}
 var ink_veils: Array[Dictionary] = []
 var ink_hazards: Array[Dictionary] = []
@@ -101,6 +105,15 @@ var _pending_just_p2: Dictionary = {}
 
 # Phase 1 Cinematic Post-FX, Foreground Parallax & Lens Ink state
 var fg_layer: _ForegroundLayer = null
+var cinematic_bg_layer: _CinematicBgLayer = null
+var cam_tilt: float = 0.0
+var cam_tilt_target: float = 0.0
+var cine_focus_timer: float = 0.0
+var cine_focus_dur: float = 0.35
+var cine_focus_pos: Vector2 = Vector2(640.0, 360.0)
+var cine_focus_zoom: float = 0.0
+var cine_state: Dictionary = {}
+var super_cine_active: bool = false
 var post_fx_layer: CanvasLayer = null
 var post_fx_rect: ColorRect = null
 var post_fx_mat: ShaderMaterial = null
@@ -128,7 +141,14 @@ const JUST_INPUT_ACTIONS: Array[String] = ["up", "light", "heavy", "grapple", "s
 ## Initializes stage, fighters, camera, HUD layers, signal wiring, and starts the match.
 func _ready() -> void:
 	stage = StageRenderer.new()
+	stage.z_index = -3
 	add_child(stage)
+
+	cinematic_bg_layer = _CinematicBgLayer.new()
+	cinematic_bg_layer.z_index = -1
+	cinematic_bg_layer.visible = false
+	cinematic_bg_layer.arena = self
+	add_child(cinematic_bg_layer)
 
 	proj_container = Node2D.new()
 	add_child(proj_container)
@@ -148,8 +168,10 @@ func _ready() -> void:
 
 	cam = Camera2D.new()
 	cam.position = Vector2(640.0, 360.0)
+	cam.ignore_rotation = false
 	cam.enabled = true
 	add_child(cam)
+	BattleCinematics.reset(self)
 
 	post_fx_layer = CanvasLayer.new()
 	post_fx_layer.layer = 2
@@ -429,10 +451,13 @@ func _start_round(is_first: bool) -> void:
 	_clear_pending_inputs()
 	_clear_projectiles()
 	_reset_stage_mechanics()
+	stage_transition_used_round = false
+	BattleCinematics.reset(self)
 	if stage != null:
 		stage.set_transition_visual({})
 	if vfx != null:
 		vfx.set_transition_tunnel({})
+		vfx.clear_transient()
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_music_climax(false)
 	stage.set_boss_phase2(false)
@@ -565,6 +590,7 @@ func _process(raw_dt: float) -> void:
 		return
 
 	_step_post_fx(raw_dt)
+	BattleCinematics.step_visuals(self, raw_dt)
 	_update_dynamic_lights()
 
 	# Always latch 1-frame edge presses (keyboard/gamepad/touch) before hitstop or fixed-step substeps,
@@ -685,6 +711,9 @@ func _process(raw_dt: float) -> void:
 
 ## Advances a single deterministic 60Hz combat tick: clock, BGM intensity, stage hazards, fighters, clashes, hits, pushboxes, and projectiles.
 func _step_fighting_tick(step_dt: float, inp1: Dictionary, inp2: Dictionary) -> void:
+	if super_cine_active:
+		BattleCinematics.step_super_cinematic(self, step_dt)
+		return
 	if not is_training:
 		round_clock = maxf(0.0, round_clock - step_dt)
 	hud.round_timer = round_clock
@@ -974,6 +1003,8 @@ func _check_tentacle_clash() -> void:
 		vfx.spawn("super_ring", mid, Color("#ffd166"))
 		vfx.spawn("counter_flash", mid, Color("#ffd166"))
 		vfx.spawn("callout", mid + Vector2(0.0, -78.0), Color("#ffd166"), GameState.t("clash"))
+		BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_clash"), Color("#ffd166"), mid.x, "", 0.68, dir_x)
+		BattleCinematics.pulse_camera(self, mid, 0.14, dir_x * 0.036, 0.34)
 		_trigger_impact_frame(0.050, Color("#ffd166"), false, 0.010)
 		_trigger_shockwave(mid, 0.028, 0.56, 0.30)
 		stage.scatter_wildlife(mid, 1.15)
@@ -1192,6 +1223,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		hitstop_timer = 0.09
 		shake_mag = 7.0
 		dramatic_zoom = 0.08
+		BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_parry"), Color("#38bdf8"), attacker.position.x, "", 0.65, -kb_dir)
+		BattleCinematics.pulse_camera(self, attacker.position + Vector2(0.0, -56.0), 0.12, -kb_dir * 0.032, 0.30)
 		return
 
 	attacker.notify_hit_connected(outcome == "grappled", defender)
@@ -1247,24 +1280,42 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			vfx.spawn("guard_crush_burst", hit_pt, Color("#fb7185"))
 			_trigger_impact_frame(0.055, Color("#fb7185"), false, 0.008)
 			_trigger_shockwave(hit_pt, 0.018, 0.36, 0.24)
+			stage.add_battle_scar(defender.position.x, "crater", Color("#fb7185"), 0.95)
+			BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_guard_crush"), Color("#fb7185"), hit_pt.x, "", 0.72, kb_dir)
+			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#fb7185"), 0.28, 0.50)
+			BattleCinematics.pulse_camera(self, hit_pt, 0.13, kb_dir * 0.044, 0.34)
 			stage.scatter_wildlife(hit_pt, 1.0)
 		elif is_heavy and is_counter:
 			vfx.spawn("counter_flash", hit_pt, Color("#fde047"))
 			_trigger_impact_frame(0.050, Color("#fde047"), false, 0.007)
 			_trigger_shockwave(hit_pt, 0.024, 0.42, 0.26)
+			stage.add_battle_scar(defender.position.x, "scorch" if atk_style in ["fire", "blue_ringed"] else "crater", attacker.data["colors"]["accent"], 0.95)
+			BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_counter"), Color("#fde047"), hit_pt.x, "", 0.72, kb_dir)
+			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#fde047"), 0.28, 0.56)
+			BattleCinematics.pulse_camera(self, hit_pt, 0.14, kb_dir * 0.048, 0.38)
 			stage.scatter_wildlife(hit_pt, 1.0)
 		elif is_heavy or is_super:
 			stage.scatter_wildlife(hit_pt, 0.75)
 			if is_super:
 				_trigger_shockwave(hit_pt, 0.022, 0.48, 0.28)
+		# Vertical Abyss Break check on central slams/knockdowns/guard-crushes
+		if outcome in ["hit", "ko"] and not is_super and (bool(move_data.get("knockdown", false)) or is_gc or (is_heavy and not attacker.grounded)):
+			StageMechanics.apply_floor_impact(self, defender, attacker)
 		# Passive Ink Pool splash on heavy/special hits (4.5s cooldown per fighter, max 3 pools)
 		if outcome == "hit" and (is_heavy or bool(move_data.get("is_special", false))) and not is_super and attacker.ink_drop_cd <= 0.0:
 			attacker.ink_drop_cd = 4.5
 			_spawn_ink_pool(attacker, Vector2(defender.position.x, Fighter.FLOOR_Y - 12.0), 5.5)
+		# Bespoke Hit-Confirm 3-Beat Super Cinematic on melee multi-hit Supers!
+		if is_super and outcome == "hit" and attacker.multi_hits_left >= 1 and not super_cine_active:
+			var rem_h: int = attacker.multi_hits_left
+			attacker.multi_hits_left = 0
+			BattleCinematics.begin_super_cinematic(self, attacker, defender, move_data, rem_h, false)
+			return
 		# Cinematic Super Finisher Beat on the final hit of melee multi-hit Supers!
 		if is_super and attacker.multi_hits_left == 0 and outcome == "hit":
 			_trigger_super_finisher(attacker, defender, hit_pt)
-		hitstop_timer = 0.14 if outcome == "ko" else (0.08 if is_super else (0.06 if is_heavy else 0.032))
+			stage.add_battle_scar(defender.position.x, "crater", attacker.data["colors"]["accent"], 1.15)
+		hitstop_timer = 0.14 if outcome == "ko" else (0.08 if is_super else (0.10 if (is_heavy and is_counter) else (0.06 if is_heavy else 0.032)))
 		_begin_hitstop_shake(defender, 7.5 if (outcome == "ko" or is_super) else (5.5 if is_heavy else 3.2))
 		shake_mag = 18.0 if outcome == "ko" else (12.0 if is_heavy else 5.0)
 		if outcome == "ko":
@@ -1319,6 +1370,8 @@ func _on_super_triggered(attacker: Fighter) -> void:
 	SfxPlayer.duck_music(0.95)
 	SfxPlayer.rumble(attacker.player_idx, 0.5, 0.8, 0.26)
 	stage.trigger_super_flash(attacker.data["colors"]["accent"])
+	BattleCinematics.trigger_sumi_wash(self, attacker.position + Vector2(0.0, -64.0), attacker.data["colors"]["accent"], 0.48, 0.85)
+	BattleCinematics.pulse_camera(self, attacker.position + Vector2(0.0, -64.0), 0.14, float(attacker.facing) * 0.045, 0.36)
 	SfxPlayer.play_stinger("super")
 	SfxPlayer.play_vocal(str(attacker.data.get("codename", "")), "super", attacker.position.x)
 	hud.trigger_super_cutin(attacker)
@@ -1463,8 +1516,14 @@ func _step_projectiles(dt: float) -> void:
 							var p_style: String = str(owner_f.data.get("style", ""))
 							SfxPlayer.play_elemental_hit(p_style, true, 1.0, proj.position.x)
 							target.trigger_element_reaction(p_style, 0.34)
-						if proj.kind == "super_wave" and proj.hits_remaining <= 0 and owner_f != null and p_out == "hit":
+						if proj.kind == "super_wave" and proj.hits_remaining >= 1 and owner_f != null and p_out == "hit" and not super_cine_active:
+							var rem_pw: int = proj.hits_remaining
+							proj.hits_remaining = 0
+							proj.alive = false
+							BattleCinematics.begin_super_cinematic(self, owner_f, target, {"damage": proj.damage, "knockback": proj.knockback, "is_super": true}, rem_pw, true)
+						elif proj.kind == "super_wave" and proj.hits_remaining <= 0 and owner_f != null and p_out == "hit":
 							_trigger_super_finisher(owner_f, target, proj.position)
+							stage.add_battle_scar(target.position.x, "ink_stain", owner_f.data["colors"]["accent"], 1.15)
 						if bool(res.get("counter", false)):
 							SfxPlayer.play("counter_hit", 0.03, -4.5, -1.0, proj.position.x)
 						elif (not is_training) and (not _first_strike_awarded) and p_out == "hit":
@@ -1550,9 +1609,15 @@ func _update_camera(dt: float) -> void:
 	if ko_focus_timer > 0.0:
 		var focus_w: float = clampf(ko_focus_timer / 0.78, 0.0, 1.0) * 0.48
 		mid_x = lerpf(mid_x, clampf(ko_focus_pos.x, 520.0, 760.0), focus_w)
+	var cine_zoom_add: float = 0.0
+	if cine_focus_timer > 0.0:
+		var cw: float = clampf(cine_focus_timer / maxf(0.10, cine_focus_dur), 0.0, 1.0)
+		var focus_x_clamp: float = clampf(cine_focus_pos.x, 420.0, 860.0)
+		mid_x = lerpf(mid_x, focus_x_clamp, cw * (0.65 if super_cine_active else 0.38))
+		cine_zoom_add = cine_focus_zoom * cw
 	var dist: float = absf(p1.position.x - p2.position.x)
 	var base_zoom: float = clampf(1.12 - dist * 0.00022, 0.94, 1.09) if is_touch else clampf(1.12 - dist * 0.00018, 0.98, 1.10)
-	var target_zoom: float = base_zoom + dramatic_zoom
+	var target_zoom: float = base_zoom + dramatic_zoom + cine_zoom_add
 	var shake_off := Vector2.ZERO
 	if shake_mag > 0.2:
 		shake_off = Vector2(GameState.vrandf_range(-shake_mag, shake_mag), GameState.vrandf_range(-shake_mag, shake_mag))
@@ -1560,10 +1625,19 @@ func _update_camera(dt: float) -> void:
 	else:
 		shake_mag = 0.0
 
+	var target_tilt: float = cam_tilt_target
+	if cine_focus_timer <= 0.0 and not super_cine_active:
+		# Gentle living combat tilt driven by horizontal fighter momentum (capped to ±1.6 deg)
+		var net_vx: float = clampf((p1.velocity.x + p2.velocity.x) * 0.000045, -0.028, 0.028)
+		target_tilt = net_vx
+	cam_tilt_target = lerpf(cam_tilt_target, 0.0, clampf(dt * 4.5, 0.0, 1.0))
+	cam_tilt = lerpf(cam_tilt, clampf(target_tilt, -0.072, 0.072), clampf(dt * 8.0, 0.0, 1.0))
+
 	var z: float = lerpf(cam.zoom.x, target_zoom, clampf(dt * 5.0, 0.0, 1.0))
 	var zoom_y_bias: float = lerpf(436.0, 456.0, clampf((z - 0.94) / 0.18, 0.0, 1.0)) if is_touch else 360.0
 	cam.position = cam.position.lerp(Vector2(mid_x, zoom_y_bias), clampf(dt * 7.0, 0.0, 1.0))
 	cam.offset = shake_off
+	cam.rotation = cam_tilt
 	cam.zoom = Vector2(z, z)
 	stage.set_camera_x(cam.position.x)
 	if fg_layer != null:
@@ -1649,6 +1723,14 @@ func _step_post_fx(dt: float) -> void:
 
 func _update_dynamic_lights() -> void:
 	BattlePostFX.update_dynamic_lights(self)
+
+
+class _CinematicBgLayer extends Node2D:
+	var arena: BattleArena = null
+
+	func _draw() -> void:
+		if arena != null:
+			BattleCinematics.draw_bg_layer(arena, self)
 
 
 class _ForegroundLayer extends Node2D:
