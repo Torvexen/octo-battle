@@ -129,6 +129,46 @@ func _run() -> void:
 	_chk(ar.phase == arena_cls.Phase.FIGHTING, "Must enforce max 1 stage transition per round")
 	print("CINE_WALL_BREAK_AND_LEVEL_CAM_OK")
 
+	# 6. Verify 3-Act Pre-Fight Cinematic Entrances for all 9 fighters + skip recovery + rival banter
+	var intros_cls = load("res://scripts/BattleIntros.gd")
+	for fid in range(9):
+		var is_boss_i: bool = (fid == 8)
+		ar.p1.setup(0, 0 if is_boss_i else fid, false, 360.0, 1, 0, is_boss_i)
+		ar.p2.setup(1, 1 if fid != 1 else 0, false, 920.0, -1, 0, is_boss_i)
+		intros_cls.begin_match_intro(ar)
+		_chk(ar.intro_cine_active, "Fighter %d must activate intro_cine_active" % fid)
+		var i_steps: int = 0
+		var saw_act1: bool = false
+		var saw_act2: bool = false
+		while ar.intro_cine_active and i_steps < 260:
+			intros_cls.step(ar, 1.0 / 60.0)
+			ar._update_camera(1.0 / 60.0)
+			_chk(is_equal_approx(ar.cam.rotation, 0.0), "Camera must stay strictly 0 deg during intro")
+			if int(ar.intro_state.get("act", 0)) == 1:
+				saw_act1 = true
+			elif int(ar.intro_state.get("act", 0)) == 2:
+				saw_act2 = true
+			i_steps += 1
+		_chk(not ar.intro_cine_active and ar.phase == arena_cls.Phase.FIGHTING, "Fighter %d intro must finish cleanly into FIGHTING" % fid)
+		_chk(saw_act1 and saw_act2, "Fighter %d intro must traverse Act 1 and Act 2" % fid)
+		_chk(ar.p1.visible and ar.p2.visible, "Both fighters must be visible after intro")
+
+	# Verify early skip recovery & clean HUD restoration
+	ar.p1.setup(0, 0, false, 360.0, 1, 0, false)
+	ar.p2.setup(1, 5, false, 920.0, -1, 0, false)
+	gs.language = "en"
+	intros_cls.begin_match_intro(ar)
+	for _s in range(20):
+		intros_cls.step(ar, 1.0 / 60.0)
+	_chk(intros_cls.can_skip(ar), "Intro must allow skip after grace window")
+	intros_cls.finish_intro(ar, true)
+	_chk(not ar.intro_cine_active and ar.phase == arena_cls.Phase.FIGHTING, "Skip must immediately enter FIGHTING")
+	_chk(ar.p1.visible and ar.p2.visible and is_equal_approx(ar.p1._intro_alpha, 1.0) and is_equal_approx(ar.p2._intro_alpha, 1.0), "Skip must restore both fighters cleanly")
+	_chk(is_equal_approx(ar.p1.position.x, 360.0) and is_equal_approx(ar.p2.position.x, 920.0), "Skip must place fighters at start positions")
+	_chk(is_equal_approx(ar.hud.hud_root.modulate.a, 1.0), "Skip must restore HUD alpha to 1.0")
+	_chk(str(ar.intro_state.get("p1_line", "")).length() > 4 and str(ar.intro_state.get("p2_line", "")).length() > 4, "Rival banter lines must be non-empty")
+	print("CINE_PREFIGHT_INTROS_ALL_9_OK")
+
 	ar.queue_free()
 	await process_frame
 	if _failed:

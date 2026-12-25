@@ -55,6 +55,8 @@ var ink_hazards: Array[Dictionary] = []
 var rounds_to_win: int = 2
 
 # Cinematic Wall-Break transition state
+var intro_cine_active: bool = false
+var intro_state: Dictionary = {}
 var trans_timer: float = 0.0
 var trans_duration: float = 1.25
 var trans_wall_idx: int = 0
@@ -479,12 +481,23 @@ func _start_round(is_first: bool) -> void:
 	hud.p2_wins = p2_wins
 	hud.round_timer = round_clock
 	if is_training:
+		intro_cine_active = false
+		if hud != null:
+			hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
 		p1.ink = Fighter.INK_MAX
 		p1_prev_ink = p1.ink
 		phase = Phase.FIGHTING
 		phase_timer = 0.0
 		hud.show_banner(GameState.t("training_title"), "", Color("#a855f7"), 0.85, false)
 		return
+	if is_first and not is_replay_mode:
+		BattleIntros.begin_match_intro(self)
+		return
+	intro_cine_active = false
+	if hud != null:
+		hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
+	p1.visible = true
+	p2.visible = true
 	p1.start_round_intro(360.0, -230.0 if is_first else -45.0, 0.72 if is_first else 0.36)
 	p2.start_round_intro(920.0, 230.0 if is_first else 45.0, 0.72 if is_first else 0.36)
 	phase = Phase.ROUND_INTRO
@@ -629,22 +642,25 @@ func _process(raw_dt: float) -> void:
 	# Round state machine
 	match phase:
 		Phase.ROUND_INTRO:
-			phase_timer -= dt
-			if not is_replay_mode and phase_timer < 1.05:
-				var skip_pressed: bool = Input.is_action_just_pressed("ui_accept") or GameState.is_player_action_just_pressed(0, "light") or GameState.is_player_action_just_pressed(0, "heavy")
-				if skip_pressed:
-					GameState.consume_touch_just_pressed()
-					phase_timer = 0.0
-			p1.step_intro_visual(dt)
-			p2.step_intro_visual(dt)
-			if phase_timer <= 0.0:
-				p1.finish_round_intro()
-				p2.finish_round_intro()
-				phase = Phase.FIGHTING
-				hud.show_banner(GameState.t("fight"), "", Color("#ffd166"), 0.85)
-				SfxPlayer.play("fight_gong", 0.02, -3.5)
-				SfxPlayer.play("ui_confirm", 0.03, -6.0)
-				SfxPlayer.play_announcer("fight")
+			if intro_cine_active:
+				BattleIntros.step(self, dt)
+			else:
+				phase_timer -= dt
+				if not is_replay_mode and phase_timer < 1.05:
+					var skip_pressed: bool = Input.is_action_just_pressed("ui_accept") or GameState.is_player_action_just_pressed(0, "light") or GameState.is_player_action_just_pressed(0, "heavy")
+					if skip_pressed:
+						GameState.consume_touch_just_pressed()
+						phase_timer = 0.0
+				p1.step_intro_visual(dt)
+				p2.step_intro_visual(dt)
+				if phase_timer <= 0.0:
+					p1.finish_round_intro()
+					p2.finish_round_intro()
+					phase = Phase.FIGHTING
+					hud.show_banner(GameState.t("fight"), "", Color("#ffd166"), 0.85)
+					SfxPlayer.play("fight_gong", 0.02, -3.5)
+					SfxPlayer.play("ui_confirm", 0.03, -6.0)
+					SfxPlayer.play_announcer("fight")
 
 		Phase.FIGHTING:
 			if is_training:
@@ -1592,9 +1608,35 @@ func _check_round_end() -> void:
 	hud.p2_wins = p2_wins
 
 
+func _input(event: InputEvent) -> void:
+	if intro_cine_active and not paused and not is_replay_mode and BattleIntros.can_skip(self):
+		if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or (event is InputEventScreenTouch and event.pressed):
+			BattleIntros.finish_intro(self, true)
+			get_viewport().set_input_as_handled()
+
+
 ## Smoothly tracks both fighters (with touch-screen upward framing offset and KO zoom focus) and applies screen shake via cam.offset.
 func _update_camera(dt: float) -> void:
 	if p1 == null or p2 == null:
+		return
+	if intro_cine_active:
+		var itgt: Dictionary = BattleIntros.get_camera_target(self)
+		var ipos: Vector2 = itgt["pos"]
+		var izoom: float = float(itgt["zoom"])
+		var ishake := Vector2.ZERO
+		if shake_mag > 0.2:
+			ishake = Vector2(GameState.vrandf_range(-shake_mag, shake_mag), GameState.vrandf_range(-shake_mag, shake_mag))
+			shake_mag = lerpf(shake_mag, 0.0, clampf(dt * 12.0, 0.0, 1.0))
+		else:
+			shake_mag = 0.0
+		var iz: float = lerpf(cam.zoom.x, izoom, clampf(dt * 6.5, 0.0, 1.0))
+		cam.position = cam.position.lerp(ipos, clampf(dt * 6.5, 0.0, 1.0))
+		cam.offset = ishake
+		cam.rotation = 0.0
+		cam.zoom = Vector2(iz, iz)
+		stage.set_camera_pos(cam.position)
+		if fg_layer != null:
+			fg_layer.queue_redraw()
 		return
 	var is_touch: bool = GameState.is_touch_active()
 	var target_x: float = (p1.position.x + p2.position.x) * 0.5
@@ -1720,6 +1762,8 @@ class _CinematicBgLayer extends Node2D:
 	func _draw() -> void:
 		if arena != null:
 			BattleCinematics.draw_bg_layer(arena, self)
+			if arena.intro_cine_active:
+				BattleIntros.draw_world_fx(arena, self)
 
 
 class _ForegroundLayer extends Node2D:

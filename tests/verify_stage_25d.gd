@@ -137,6 +137,8 @@ func _run() -> void:
 		print("STAGE_25D_STAGE_%d_OK deltas=[%.1f, %.1f, %.1f, %.1f, %.1f] depth=[%.2f, %.2f, %.2f]" % [sid, rays_d, back_d, mid_d, flr_d, fg_d, d_hor, d_flr, d_bot])
 
 	# 3. Verify continuous smooth camera panning (no hard-clamp freeze plateau) and strict 0 deg rotation
+	var intros_cls = load("res://scripts/BattleIntros.gd")
+	intros_cls.finish_intro(ar, true)
 	_chk(ar.cam.ignore_rotation and is_equal_approx(ar.cam.rotation, 0.0), "Camera must remain strictly level")
 	var mids: Array[float] = [200.0, 310.0, 420.0, 530.0, 640.0, 750.0, 860.0, 970.0, 1080.0]
 	var cam_xs: Array[float] = []

@@ -38,9 +38,12 @@ func _run() -> void:
 		for k_arr in ["moves_he", "moves_en", "traits_he", "traits_en"]:
 			for item in fdata.get(k_arr, []):
 				_check_string_glyphs(f_reg, f_bold, str(item), "Fighter(%s).%s" % [cn, k_arr], failures)
+	var intros_cls = load("res://scripts/BattleIntros.gd")
 	for rel in arc_data_cls.get_all_relics():
 		for k_rel in ["name_he", "name_en", "stat_short_he", "stat_short_en", "desc_he", "desc_en", "tag"]:
 			_check_string_glyphs(f_reg, f_bold, str(rel.get(k_rel, "")), "Relic.%s" % k_rel, failures)
+	for b_str in intros_cls.get_all_banter_strings():
+		_check_string_glyphs(f_reg, f_bold, str(b_str), "BattleIntros.banter", failures)
 	if not failures.is_empty():
 		for msg in failures:
 			push_error("GLYPH_ERR: " + msg)

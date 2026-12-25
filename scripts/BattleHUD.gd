@@ -98,6 +98,13 @@ var _confirm_stay_btn: Button
 var _confirm_leave_btn: Button
 var _confirm_callback: Callable = Callable()
 var _match_confirm_exit: bool = false
+var _cinema_overlay: _CinemaIntroOverlay = null
+var _intro_active: bool = false
+var _intro_letterbox_k: float = 0.0
+var _intro_speaker: String = ""
+var _intro_line: String = ""
+var _intro_accent: Color = Color("#38bdf8")
+var _intro_can_skip: bool = false
 var train_dummy_btn: Button
 var train_reset_btn: Button
 var train_trial_btn: Button
@@ -154,6 +161,14 @@ func _ready() -> void:
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
+
+	_cinema_overlay = _CinemaIntroOverlay.new()
+	_cinema_overlay.hud = self
+	_cinema_overlay.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	_cinema_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_cinema_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cinema_overlay.visible = false
+	add_child(_cinema_overlay)
 
 	_build_pause_overlay()
 	_build_match_over_overlay()
@@ -1062,6 +1077,24 @@ func is_confirm_open() -> bool:
 	return confirm_overlay != null and confirm_overlay.visible
 
 
+## Updates the full-viewport cinema letterbox bars, speaker subtitle, and skip cue during pre-fight intros.
+func set_intro_cinema(active: bool, letterbox_k: float, speaker: String, line: String, accent: Color, can_skip: bool) -> void:
+	_intro_active = active
+	_intro_letterbox_k = clampf(letterbox_k, 0.0, 1.0)
+	_intro_speaker = speaker
+	_intro_line = line
+	_intro_accent = accent
+	_intro_can_skip = can_skip
+	if hud_root != null:
+		hud_root.modulate.a = clampf(1.0 - _intro_letterbox_k * 1.15, 0.0, 1.0) if active else 1.0
+	if touch_controls != null:
+		touch_controls.visible = not (active and _intro_letterbox_k > 0.05)
+	if _cinema_overlay != null:
+		_cinema_overlay.visible = active and _intro_letterbox_k > 0.005
+		if _cinema_overlay.visible:
+			_cinema_overlay.queue_redraw()
+
+
 ## Dismisses the quit confirmation modal and restores background modal button focus.
 func close_confirm() -> void:
 	if confirm_overlay != null:
@@ -1092,6 +1125,55 @@ func _make_action_btn(txt: String, col: Color, is_primary: bool = false) -> Butt
 			SfxPlayer.play("ui_move", 0.05, -9.0)
 	)
 	return btn
+
+
+class _CinemaIntroOverlay extends Control:
+	var hud: BattleHUD = null
+
+	func _draw() -> void:
+		if hud == null or not hud._intro_active or hud._intro_letterbox_k <= 0.005:
+			return
+		var vp: Vector2 = size
+		if vp.x < 10.0 or vp.y < 10.0:
+			return
+		var k: float = hud._intro_letterbox_k
+		var bar_h: float = roundf(vp.y * 0.135 * k)
+		var bar_col := Color(0.01, 0.015, 0.03, 0.94)
+		var acc: Color = hud._intro_accent
+		# Full-viewport edge-to-edge cinema letterbox bars (works on 16:9, 21:9, iPhones, Android, and 4:3)
+		draw_rect(Rect2(0.0, 0.0, vp.x, bar_h), bar_col)
+		draw_rect(Rect2(0.0, vp.y - bar_h, vp.x, bar_h), bar_col)
+		# Crisp glowing accent trim lines along the cinema bar inner edges
+		var trim_a: float = clampf((k - 0.15) / 0.85, 0.0, 1.0) * 0.65
+		if trim_a > 0.02:
+			draw_line(Vector2(0.0, bar_h - 1.0), Vector2(vp.x, bar_h - 1.0), Color(acc.r, acc.g, acc.b, trim_a), 2.0)
+			draw_line(Vector2(0.0, vp.y - bar_h + 1.0), Vector2(vp.x, vp.y - bar_h + 1.0), Color(acc.r, acc.g, acc.b, trim_a), 2.0)
+
+		if k < 0.45:
+			return
+		var txt_a: float = clampf((k - 0.45) / 0.45, 0.0, 1.0)
+		var f_bold: Font = GameState.ui_font_bold
+		var f_reg: Font = GameState.ui_font
+		var safe_r: Rect2 = GameState.get_ui_layout(vp)["safe_rect"]
+		var scale_f: float = clampf(vp.y / 720.0, 0.72, 1.35)
+
+		# Subtle skip badge in top bar corner
+		if hud._intro_can_skip:
+			var skip_txt: String = GameState.t("intro_skip")
+			var s_sz: int = int(roundf(14.0 * scale_f))
+			var sx: float = (safe_r.position.x + 22.0) if GameState.is_rtl() else (safe_r.end.x - 240.0 * scale_f)
+			GameState.draw_ui_text(self, f_bold, Vector2(sx, bar_h * 0.5 + 5.0 * scale_f), skip_txt, HORIZONTAL_ALIGNMENT_LEFT if GameState.is_rtl() else HORIZONTAL_ALIGNMENT_RIGHT, 220.0 * scale_f, s_sz, Color(0.86, 0.94, 1.0, 0.74 * txt_a))
+
+		# Speaker tag & matchup banter subtitle centered inside the bottom bar
+		if hud._intro_line != "":
+			var spk: String = hud._intro_speaker
+			var sp_sz: int = int(roundf(15.0 * scale_f))
+			var ln_sz: int = int(roundf(22.0 * scale_f))
+			var bar_top: float = vp.y - bar_h
+			var cw: float = maxf(240.0, safe_r.size.x - 48.0 * scale_f)
+			var cx: float = safe_r.position.x + 24.0 * scale_f
+			GameState.draw_ui_text(self, f_bold, Vector2(cx, bar_top + bar_h * 0.34), spk, HORIZONTAL_ALIGNMENT_CENTER, cw, sp_sz, Color(acc.r, acc.g, acc.b, 0.96 * txt_a))
+			GameState.draw_ui_text(self, f_reg, Vector2(cx, bar_top + bar_h * 0.74), hud._intro_line, HORIZONTAL_ALIGNMENT_CENTER, cw, ln_sz, Color(0.96, 0.98, 1.0, 0.98 * txt_a))
 
 
 class _HudDrawCanvas extends Control:
