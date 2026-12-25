@@ -136,6 +136,16 @@ func _run() -> void:
 	await process_frame
 	print("UI_ARCADEMAP_OK")
 
+	# 4b. Verify OnlineLobby instantiates cleanly without errors
+	var lobby_cls = load("res://scripts/OnlineLobby.gd")
+	var lobby = lobby_cls.new()
+	get_root().add_child(lobby)
+	await process_frame
+	lobby._process(0.016)
+	lobby.queue_free()
+	await process_frame
+	print("UI_ONLINELOBBY_OK")
+
 	# 5. Verify BattleArena Training Mode Micro-Tip + Pause Quick Audio & Move Cards
 	var arena_cls = load("res://scripts/BattleArena.gd")
 	gs.game_mode = gs.GameMode.TRAINING

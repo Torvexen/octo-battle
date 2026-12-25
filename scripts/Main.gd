@@ -20,7 +20,11 @@ func _ready() -> void:
 	_curtain.visible = false
 	_trans_layer.add_child(_curtain)
 
-	_show_main_menu()
+	var url_room: String = NetManager.get_web_room_param()
+	if url_room != "":
+		_show_online_lobby(url_room)
+	else:
+		_show_main_menu()
 
 
 ## Replaces the currently mounted screen node with next_screen after queuing cleanup.
@@ -58,14 +62,30 @@ func _transition_to(builder: Callable) -> void:
 	_transitioning = false
 
 
-## Instantiates and displays MainMenu, resetting any active replay playback state.
+## Instantiates and displays MainMenu, resetting any active replay playback or online session state.
 func _show_main_menu() -> void:
 	GameState.replay_playback_active = false
+	if NetManager.state != NetManager.State.OFFLINE:
+		NetManager.disconnect_session()
 	_transition_to(func() -> Node:
 		var menu := MainMenu.new()
 		menu.start_character_select.connect(_show_char_select)
+		menu.start_online_lobby.connect(_show_online_lobby)
 		menu.start_replay.connect(_show_replay)
 		return menu
+	)
+
+
+## Opens the Online 1v1 room lobby, optionally auto-joining a 4-character ?room= code.
+func _show_online_lobby(auto_join_code: String = "") -> void:
+	GameState.replay_playback_active = false
+	GameState.game_mode = GameState.GameMode.VS_ONLINE
+	_transition_to(func() -> Node:
+		var lobby := OnlineLobby.new()
+		lobby.auto_join_code = auto_join_code
+		lobby.back_to_menu.connect(_show_main_menu)
+		lobby.enter_online_select.connect(_show_char_select)
+		return lobby
 	)
 
 

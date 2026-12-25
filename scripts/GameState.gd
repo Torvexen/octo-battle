@@ -4,7 +4,7 @@ extends Node
 
 signal safe_area_changed
 
-enum GameMode { VS_AI, VS_PLAYER, TRAINING, ARCADE, SURVIVAL }
+enum GameMode { VS_AI, VS_PLAYER, TRAINING, ARCADE, SURVIVAL, VS_ONLINE }
 enum DummyMode { STAND, GUARD, AUTO_GUARD, JUMP }
 enum AIDifficulty { EASY, MEDIUM, HARD }
 enum StageId { CORAL_REEF, SUNKEN_TEMPLE, ABYSSAL_TRENCH, KRAKEN_THRONE, SUNKEN_GALLEON }

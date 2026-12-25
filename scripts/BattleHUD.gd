@@ -101,6 +101,9 @@ var match_replay_btn: Button
 var match_chars_btn: Button
 var match_menu_btn: Button
 var is_replay_mode: bool = false
+var is_online: bool = false
+var local_slot: int = 0
+var online_syncing: bool = false
 var confirm_overlay: ColorRect
 var _confirm_panel: PanelContainer = null
 var _confirm_stay_btn: Button
@@ -355,7 +358,8 @@ func bind_fighters(f1: Fighter, f2: Fighter) -> void:
 		m2.set_shader_parameter("color_b", p2.data["colors"]["body"])
 
 	if touch_controls != null:
-		touch_controls.bind_fighters(f1, f2)
+		var local_f: Fighter = f2 if (is_online and local_slot == 1) else f1
+		touch_controls.bind_fighters(f1, f2, local_f)
 	_layout_for_touch(GameState.is_touch_active())
 	_refresh_move_lists()
 
@@ -489,6 +493,8 @@ func hide_match_over() -> void:
 	if confirm_overlay != null:
 		confirm_overlay.visible = false
 	match_over_overlay.visible = false
+	if match_rematch_btn != null:
+		match_rematch_btn.disabled = false
 	if touch_controls != null:
 		touch_controls.set_battle_active(GameState.is_touch_active() and not pause_overlay.visible)
 
@@ -1417,6 +1423,23 @@ class _HudDrawCanvas extends Control:
 		_draw_trait_gauge(Vector2(104.0, 88.0), hud.p1, true, f_bold)
 		_draw_arm_status_bar(Vector2(720.0, 70.0), hud.p2.arm_system, false, f_reg)
 		_draw_trait_gauge(Vector2(720.0, 88.0), hud.p2, false, f_bold)
+
+		# --- ONLINE 1v1 PING PILL & LOCAL PLAYER INDICATOR ---
+		if hud.is_online:
+			var rtt: int = NetManager.rtt_ms
+			var p_col: Color = Color("#4ade80") if (rtt > 0 and rtt < 80) else (Color("#fbbf24") if rtt < 150 else Color("#fb7185"))
+			var ping_txt: String = (GameState.t("online_ping_fmt") % rtt) if rtt > 0 else "-- ms"
+			var pp := Rect2(592.0, 72.0, 96.0, 22.0)
+			GameState.draw_ocean_card(self, pp, Color(0.015, 0.055, 0.130, 0.90), Color(p_col.r, p_col.g, p_col.b, 0.72), 8, 1, 0)
+			draw_circle(Vector2(pp.position.x + 12.0, pp.get_center().y), 3.8, p_col)
+			GameState.draw_ui_text(self, f_bold, Vector2(pp.position.x + 18.0, pp.position.y + 15.5), ping_txt, HORIZONTAL_ALIGNMENT_CENTER, pp.size.x - 22.0, 11, Color("#e0f2fe"), TextServer.DIRECTION_LTR)
+			var tag_x: float = 438.0 if hud.local_slot == 0 else 788.0
+			var tag_c: Color = Color("#38bdf8") if hud.local_slot == 0 else Color("#f43f5e")
+			GameState.draw_ocean_card(self, Rect2(tag_x, 7.0, 54.0, 19.0), Color(tag_c.r * 0.22, tag_c.g * 0.22, tag_c.b * 0.22, 0.94), tag_c, 6, 1, 0)
+			GameState.draw_ui_text(self, f_bold, Vector2(tag_x, 21.0), GameState.t("online_you_tag"), HORIZONTAL_ALIGNMENT_CENTER, 54.0, 10, Color.WHITE)
+			if hud.online_syncing:
+				GameState.draw_ocean_card(self, Rect2(560.0, 102.0, 160.0, 26.0), Color(0.06, 0.04, 0.01, 0.92), Color("#fbbf24"), 9, 1, 0)
+				GameState.draw_ui_text(self, f_bold, Vector2(564.0, 119.5), GameState.t("online_syncing"), HORIZONTAL_ALIGNMENT_CENTER, 152.0, 12, Color("#fef08a"))
 
 		# --- SF6-STYLE SIDE COMBAT FEED BADGES (outer edges, never occluding fighters) ---
 		_draw_combat_badges(hud.p1_combat_badges, true, f_bold)

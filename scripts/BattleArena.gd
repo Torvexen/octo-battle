@@ -107,6 +107,15 @@ var _rec_meta: Dictionary = {}
 var _pending_just_p1: Dictionary = {}
 var _pending_just_p2: Dictionary = {}
 
+# Online 1v1 lockstep state
+var is_online: bool = false
+var _online_waiting_round: bool = false
+var _online_rematch_local: bool = false
+var _online_rematch_remote: bool = false
+var _online_stall_timer: float = 0.0
+var _online_disconnected: bool = false
+var _online_signals_connected: bool = false
+
 # Phase 1 Cinematic Post-FX, Foreground Parallax & Lens Ink state
 var fg_layer: _ForegroundLayer = null
 var cinematic_bg_layer: _CinematicBgLayer = null
@@ -214,6 +223,8 @@ func _ready() -> void:
 	hud.watch_replay_requested.connect(_on_watch_replay)
 	hud.char_select_requested.connect(func():
 		GameState.replay_playback_active = false
+		if is_online and not _online_disconnected:
+			NetManager.send_back_to_select()
 		request_char_select.emit()
 	)
 	hud.main_menu_requested.connect(func():
@@ -310,6 +321,56 @@ func _start_new_match() -> void:
 		return
 
 	hud.is_replay_mode = false
+	is_online = (GameState.game_mode == GameState.GameMode.VS_ONLINE)
+	_online_waiting_round = false
+	_online_rematch_local = false
+	_online_rematch_remote = false
+	_online_stall_timer = 0.0
+	_online_disconnected = false
+	if is_online:
+		_connect_online_signals()
+		var cfg: Dictionary = NetManager.match_cfg
+		_replay_seed = int(cfg.get("seed", 1337))
+		if _replay_seed == 0:
+			_replay_seed = 1337
+		seed(_replay_seed)
+		_rec_p1.clear()
+		_rec_p2.clear()
+		is_training = false
+		is_arcade = false
+		is_survival = false
+		is_boss_fight = false
+		wall_break_used_match = false
+		active_stage_id = int(cfg.get("stage_id", GameState.stage_id))
+		rounds_to_win = int(cfg.get("rounds_to_win", GameState.get_effective_rounds_to_win()))
+		hud.is_online = true
+		hud.local_slot = clampi(NetManager.local_slot, 0, 1)
+		hud.online_syncing = false
+		hud.rounds_to_win = rounds_to_win
+		stage.setup(active_stage_id)
+		stage.paused = false
+		vfx.paused = false
+		hud.paused = false
+		SfxPlayer.set_music_muffled(false)
+		SfxPlayer.set_combat_intensity(0.0)
+		var on_bgm: String = "boss" if active_stage_id == GameState.StageId.KRAKEN_THRONE else ("stage_%d" % clampi(active_stage_id, 0, 2))
+		SfxPlayer.play_bgm(on_bgm)
+		SfxPlayer.play_stage_ambience(active_stage_id)
+		ai_ctrl = null
+		p1.setup(0, int(cfg.get("p1_id", GameState.p1_fighter_id)), false, 360.0, 1, int(cfg.get("p1_pal", GameState.p1_palette)), false)
+		p2.setup(1, int(cfg.get("p2_id", GameState.p2_fighter_id)), false, 920.0, -1, int(cfg.get("p2_pal", GameState.p2_palette)), false)
+		p1.training_dummy_immortal = false
+		p2.training_dummy_immortal = false
+		p1.active_stage_id = active_stage_id
+		p2.active_stage_id = active_stage_id
+		p1._update_body_shader_uniforms()
+		p2._update_body_shader_uniforms()
+		hud.bind_fighters(p1, p2)
+		_start_round(true)
+		return
+
+	hud.is_online = false
+	hud.online_syncing = false
 	_replay_seed = int(Time.get_ticks_usec() & 0x7FFFFFFF)
 	if _replay_seed == 0:
 		_replay_seed = 1337
@@ -516,11 +577,14 @@ func _start_round(is_first: bool) -> void:
 		phase_timer = 0.0
 		hud.show_banner(GameState.t("training_title"), "", Color("#a855f7"), 0.85, false)
 		return
-	if is_first and not is_replay_mode:
+	if is_first and not is_replay_mode and not is_online:
 		BattleIntros.begin_match_intro(self)
 		return
 	intro_cine_active = false
+	_online_waiting_round = false
+	_online_stall_timer = 0.0
 	if hud != null:
+		hud.online_syncing = false
 		hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
 	p1.visible = true
 	p2.visible = true
@@ -557,12 +621,138 @@ func _exit_tree() -> void:
 	GameState.clear_touch_actions()
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_combat_intensity(0.0)
+	_disconnect_online_signals()
 	SfxPlayer.stop_stage_ambience()
+
+
+func _connect_online_signals() -> void:
+	if _online_signals_connected:
+		return
+	_online_signals_connected = true
+	if not NetManager.round_ready_both.is_connected(_on_online_round_ready_both):
+		NetManager.round_ready_both.connect(_on_online_round_ready_both)
+	if not NetManager.rematch_requested_by_peer.is_connected(_on_online_rematch_peer):
+		NetManager.rematch_requested_by_peer.connect(_on_online_rematch_peer)
+	if not NetManager.back_to_select_by_peer.is_connected(_on_online_back_select_peer):
+		NetManager.back_to_select_by_peer.connect(_on_online_back_select_peer)
+	if not NetManager.match_start_received.is_connected(_on_online_rematch_start):
+		NetManager.match_start_received.connect(_on_online_rematch_start)
+	if not NetManager.peer_left.is_connected(_on_online_peer_left):
+		NetManager.peer_left.connect(_on_online_peer_left)
+
+
+func _disconnect_online_signals() -> void:
+	if not _online_signals_connected:
+		return
+	_online_signals_connected = false
+	if NetManager.round_ready_both.is_connected(_on_online_round_ready_both):
+		NetManager.round_ready_both.disconnect(_on_online_round_ready_both)
+	if NetManager.rematch_requested_by_peer.is_connected(_on_online_rematch_peer):
+		NetManager.rematch_requested_by_peer.disconnect(_on_online_rematch_peer)
+	if NetManager.back_to_select_by_peer.is_connected(_on_online_back_select_peer):
+		NetManager.back_to_select_by_peer.disconnect(_on_online_back_select_peer)
+	if NetManager.match_start_received.is_connected(_on_online_rematch_start):
+		NetManager.match_start_received.disconnect(_on_online_rematch_start)
+	if NetManager.peer_left.is_connected(_on_online_peer_left):
+		NetManager.peer_left.disconnect(_on_online_peer_left)
+
+
+func _on_online_round_ready_both(r_num: int) -> void:
+	if not is_online or r_num != round_num or phase != Phase.ROUND_INTRO:
+		return
+	_online_waiting_round = false
+	_online_stall_timer = 0.0
+	if hud != null:
+		hud.online_syncing = false
+	var delay_cfg: int = int(NetManager.match_cfg.get("delay", 3))
+	NetManager.begin_round_lockstep(r_num, delay_cfg)
+	p1.finish_round_intro()
+	p2.finish_round_intro()
+	phase = Phase.FIGHTING
+	hud.show_banner(GameState.t("fight"), "", Color("#ffd166"), 0.85)
+	SfxPlayer.play("fight_gong", 0.02, -3.5)
+	SfxPlayer.play("ui_confirm", 0.03, -6.0)
+	SfxPlayer.play_announcer("fight")
+
+
+func _on_online_rematch_peer() -> void:
+	if not is_online:
+		return
+	_online_rematch_remote = true
+	_try_host_online_rematch()
+
+
+func _try_host_online_rematch() -> void:
+	if not is_online or NetManager.local_slot != 0:
+		return
+	if _online_rematch_local and _online_rematch_remote:
+		var new_cfg: Dictionary = NetManager.match_cfg.duplicate(true)
+		var s_val: int = int(Time.get_ticks_usec() & 0x7FFFFFFF)
+		new_cfg["seed"] = s_val if s_val != 0 else 1337
+		new_cfg["delay"] = NetManager.compute_recommended_delay()
+		NetManager.send_match_start(new_cfg)
+
+
+func _on_online_rematch_start(_cfg: Dictionary) -> void:
+	if not is_online or phase != Phase.MATCH_OVER:
+		return
+	_start_new_match()
+
+
+func _on_online_back_select_peer() -> void:
+	if not is_online:
+		return
+	request_char_select.emit()
+
+
+func _on_online_peer_left() -> void:
+	if not is_online or _online_disconnected:
+		return
+	_online_disconnected = true
+	paused = false
+	hud.set_paused_ui(false)
+	hud.show_banner(GameState.t("online_disconnected_title"), GameState.t("online_disconnected_body"), Color("#fb7185"), 2.4, false)
+	hud.show_match_over(
+		GameState.t("online_disconnected_title"),
+		GameState.t("online_disconnected_body"),
+		false,
+		"",
+		"",
+		"",
+		false,
+		false,
+		true,
+		false,
+		false
+	)
+
+
+func _compute_sync_checksum() -> int:
+	var h: int = 17
+	h = (h * 31 + int(roundf(p1.position.x * 10.0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(p1.position.y * 10.0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(p1.hp))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(p1.ink))) & 0x7FFFFFFF
+	h = (h * 31 + int(p1.state)) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(p2.position.x * 10.0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(p2.position.y * 10.0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(p2.hp))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(p2.ink))) & 0x7FFFFFFF
+	h = (h * 31 + int(p2.state)) & 0x7FFFFFFF
+	return h
 
 
 ## Toggles pause across arena, stage, VFX, HUD, and audio bus; clears pending inputs when pausing.
 func _toggle_pause() -> void:
 	if phase == Phase.MATCH_OVER:
+		return
+	if is_online:
+		var next_vis: bool = not hud.pause_overlay.visible
+		if next_vis:
+			GameState.clear_touch_actions()
+			_clear_pending_inputs()
+		hud.set_paused_ui(next_vis)
+		SfxPlayer.play("ui_move", 0.04, -8.0)
 		return
 	paused = not paused
 	if paused:
@@ -597,6 +787,19 @@ func _on_watch_replay() -> void:
 
 ## Restarts the current match, consuming an Arcade continue or restarting the run if out of continues.
 func _on_rematch() -> void:
+	if is_online:
+		if _online_disconnected:
+			NetManager.disconnect_session()
+			request_main_menu.emit()
+			return
+		_online_rematch_local = true
+		if hud != null and hud.match_rematch_btn != null:
+			hud.match_rematch_btn.text = GameState.t("online_rematch_waiting")
+			hud.match_rematch_btn.disabled = true
+		NetManager.send_rematch()
+		_try_host_online_rematch()
+		SfxPlayer.play("ui_confirm", 0.04, -6.0)
+		return
 	GameState.replay_playback_active = false
 	SfxPlayer.play("ui_confirm", 0.04, -6.0)
 	if is_arcade and phase == Phase.MATCH_OVER and p2_wins >= rounds_to_win:
@@ -632,12 +835,12 @@ func _process(raw_dt: float) -> void:
 	# otherwise 120Hz/144Hz monitors or 60Hz browser frame jitter (<16.67ms) drop inputs silently.
 	if phase == Phase.FIGHTING and not is_replay_mode:
 		_latch_human_just_inputs(0, _pending_just_p1)
-		if not is_training and ai_ctrl == null:
+		if not is_training and not is_online and ai_ctrl == null:
 			_latch_human_just_inputs(1, _pending_just_p2)
 		GameState.consume_touch_just_pressed()
 
 	var dt: float = minf(raw_dt, 0.033)
-	if clash_cooldown > 0.0:
+	if not is_online and clash_cooldown > 0.0:
 		clash_cooldown = maxf(0.0, clash_cooldown - raw_dt)
 	if dramatic_zoom > 0.0:
 		dramatic_zoom = maxf(0.0, dramatic_zoom - raw_dt * 0.24)
@@ -645,25 +848,27 @@ func _process(raw_dt: float) -> void:
 		ko_focus_timer = maxf(0.0, ko_focus_timer - raw_dt)
 	if slowmo_timer > 0.0:
 		slowmo_timer -= dt
-		dt *= (0.26 if _is_match_ko_slowmo else 0.35)
+		if not is_online:
+			dt *= (0.26 if _is_match_ko_slowmo else 0.35)
 	elif _is_match_ko_slowmo:
 		_is_match_ko_slowmo = false
 
 	_update_camera(dt)
 
-	if hitstop_timer > 0.0:
-		hitstop_timer -= raw_dt
-		if _hitstop_defender != null and is_instance_valid(_hitstop_defender):
-			_hitstop_osc_t += raw_dt
-			var decay_h: float = clampf(hitstop_timer / 0.12, 0.0, 1.0)
-			_hitstop_defender.hitstop_shake_x = sin(_hitstop_osc_t * 95.0) * _hitstop_shake_amp * maxf(0.45, decay_h)
-			_hitstop_defender._update_body_shader_uniforms()
-			_hitstop_defender._queue_all_redraws()
-		if hitstop_timer <= 0.0:
+	if not is_online:
+		if hitstop_timer > 0.0:
+			hitstop_timer -= raw_dt
+			if _hitstop_defender != null and is_instance_valid(_hitstop_defender):
+				_hitstop_osc_t += raw_dt
+				var decay_h: float = clampf(hitstop_timer / 0.12, 0.0, 1.0)
+				_hitstop_defender.hitstop_shake_x = sin(_hitstop_osc_t * 95.0) * _hitstop_shake_amp * maxf(0.45, decay_h)
+				_hitstop_defender._update_body_shader_uniforms()
+				_hitstop_defender._queue_all_redraws()
+			if hitstop_timer <= 0.0:
+				_clear_hitstop_shake()
+			return
+		elif _hitstop_defender != null:
 			_clear_hitstop_shake()
-		return
-	elif _hitstop_defender != null:
-		_clear_hitstop_shake()
 
 	# Round state machine
 	match phase:
@@ -672,7 +877,7 @@ func _process(raw_dt: float) -> void:
 				BattleIntros.step(self, dt)
 			else:
 				phase_timer -= dt
-				if not is_replay_mode and phase_timer < 1.05:
+				if not is_replay_mode and not is_online and phase_timer < 1.05:
 					var skip_pressed: bool = Input.is_action_just_pressed("ui_accept") or GameState.is_player_action_just_pressed(0, "light") or GameState.is_player_action_just_pressed(0, "heavy")
 					if skip_pressed:
 						GameState.consume_touch_just_pressed()
@@ -680,13 +885,20 @@ func _process(raw_dt: float) -> void:
 				p1.step_intro_visual(dt)
 				p2.step_intro_visual(dt)
 				if phase_timer <= 0.0:
-					p1.finish_round_intro()
-					p2.finish_round_intro()
-					phase = Phase.FIGHTING
-					hud.show_banner(GameState.t("fight"), "", Color("#ffd166"), 0.85)
-					SfxPlayer.play("fight_gong", 0.02, -3.5)
-					SfxPlayer.play("ui_confirm", 0.03, -6.0)
-					SfxPlayer.play_announcer("fight")
+					if is_online:
+						if not _online_waiting_round:
+							_online_waiting_round = true
+							if hud != null:
+								hud.online_syncing = true
+							NetManager.send_round_ready(round_num)
+					else:
+						p1.finish_round_intro()
+						p2.finish_round_intro()
+						phase = Phase.FIGHTING
+						hud.show_banner(GameState.t("fight"), "", Color("#ffd166"), 0.85)
+						SfxPlayer.play("fight_gong", 0.02, -3.5)
+						SfxPlayer.play("ui_confirm", 0.03, -6.0)
+						SfxPlayer.play_announcer("fight")
 
 		Phase.FIGHTING:
 			if is_training:
@@ -710,6 +922,47 @@ func _process(raw_dt: float) -> void:
 			_sim_accum += dt
 			var substeps: int = 0
 			while _sim_accum >= FIXED_DT and substeps < 3 and phase == Phase.FIGHTING:
+				if is_online:
+					if _online_disconnected:
+						break
+					if not NetManager.has_local_input_for_current_tick():
+						var local_inp: Dictionary = _build_human_tick_input(0, _pending_just_p1)
+						NetManager.submit_local_input(ReplaySystem.pack_input(local_inp))
+					if not NetManager.can_step_tick():
+						_online_stall_timer += FIXED_DT
+						if hud != null:
+							hud.online_syncing = (_online_stall_timer > 0.08)
+						break
+					_online_stall_timer = 0.0
+					if hud != null:
+						hud.online_syncing = false
+					_sim_accum -= FIXED_DT
+					substeps += 1
+					var net_pair: Dictionary = NetManager.pop_tick_inputs()
+					if clash_cooldown > 0.0:
+						clash_cooldown = maxf(0.0, clash_cooldown - FIXED_DT)
+					if hitstop_timer > 0.0:
+						hitstop_timer -= FIXED_DT
+						if _hitstop_defender != null and is_instance_valid(_hitstop_defender):
+							_hitstop_osc_t += FIXED_DT
+							var decay_on: float = clampf(hitstop_timer / 0.12, 0.0, 1.0)
+							_hitstop_defender.hitstop_shake_x = sin(_hitstop_osc_t * 95.0) * _hitstop_shake_amp * maxf(0.45, decay_on)
+							_hitstop_defender._update_body_shader_uniforms()
+							_hitstop_defender._queue_all_redraws()
+						if hitstop_timer <= 0.0:
+							_clear_hitstop_shake()
+					else:
+						if _hitstop_defender != null:
+							_clear_hitstop_shake()
+						var n1_bits: int = int(net_pair["p1"])
+						var n2_bits: int = int(net_pair["p2"])
+						if _rec_p1.size() < ReplaySystem.MAX_REPLAY_FRAMES:
+							_rec_p1.append(n1_bits)
+							_rec_p2.append(n2_bits)
+						_step_fighting_tick(FIXED_DT, ReplaySystem.unpack_input(n1_bits), ReplaySystem.unpack_input(n2_bits))
+					if int(net_pair["tick"]) % 30 == 0:
+						NetManager.send_checksum(int(net_pair["tick"]), _compute_sync_checksum())
+					continue
 				_sim_accum -= FIXED_DT
 				substeps += 1
 				var f_inp1: Dictionary
@@ -737,7 +990,15 @@ func _process(raw_dt: float) -> void:
 				_step_fighting_tick(FIXED_DT, f_inp1, f_inp2)
 
 		Phase.STAGE_TRANSITION:
-			_step_stage_transition(dt)
+			if is_online:
+				_sim_accum += dt
+				var t_steps: int = 0
+				while _sim_accum >= FIXED_DT and t_steps < 3 and phase == Phase.STAGE_TRANSITION:
+					_sim_accum -= FIXED_DT
+					t_steps += 1
+					_step_stage_transition(FIXED_DT)
+			else:
+				_step_stage_transition(dt)
 
 		Phase.ROUND_OVER:
 			phase_timer -= dt

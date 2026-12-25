@@ -13,6 +13,7 @@ const TOUCH_ACTIONS: Array[String] = [
 var battle_active: bool = false
 var p1: Fighter = null
 var p2: Fighter = null
+var local_fighter: Fighter = null
 var _is_web: bool = false
 var _last_vp: Vector2 = Vector2.ZERO
 var _btn_scale: float = 1.0
@@ -84,12 +85,14 @@ func _update_layout() -> void:
 
 func bind_fighter(f: Fighter) -> void:
 	p1 = f
+	local_fighter = f
 
 
 ## Binds both fighters so TouchControls can adapt Ink button state and proximity-fade near corners.
-func bind_fighters(f1: Fighter, f2: Fighter) -> void:
+func bind_fighters(f1: Fighter, f2: Fighter, local_f: Fighter = null) -> void:
 	p1 = f1
 	p2 = f2
+	local_fighter = local_f if local_f != null else f1
 
 
 ## Enables or disables virtual touch capture; clears held touch actions when disabled.
@@ -141,10 +144,11 @@ func _process(dt: float) -> void:
 
 	var need_pulse: bool = (_stick_finger != -1 or not _btn_fingers.is_empty() or fade_moved)
 	var sig: String = ""
-	if p1 != null:
-		if p1.special_cooldown > 0.0 or p1.ex_prime_timer > 0.0 or p1.ink >= Fighter.INK_MAX:
+	var lf: Fighter = local_fighter if local_fighter != null else p1
+	if lf != null:
+		if lf.special_cooldown > 0.0 or lf.ex_prime_timer > 0.0 or lf.ink >= Fighter.INK_MAX:
 			need_pulse = true
-		sig = "%d|%d|%d|%d" % [p1.state, int(p1.ink >= 25.0) + int(p1.ink >= 50.0) + int(p1.ink >= Fighter.INK_MAX), int(p1.cancel_window), int(p1.burst_ready)]
+		sig = "%d|%d|%d|%d" % [lf.state, int(lf.ink >= 25.0) + int(lf.ink >= 50.0) + int(lf.ink >= Fighter.INK_MAX), int(lf.cancel_window), int(lf.burst_ready)]
 	if need_pulse or sig != _last_draw_sig:
 		_last_draw_sig = sig
 		queue_redraw()
@@ -152,15 +156,16 @@ func _process(dt: float) -> void:
 
 ## Computes the contextual Ink Action button appearance (Super at 100% Ink, Surge/EX Prime >= 50%, EX Prime >= 25%).
 func _get_ink_mode() -> Dictionary:
-	if p1 != null:
-		if p1.state in [Fighter.State.HITSTUN, Fighter.State.BLOCKSTUN, Fighter.State.KNOCKDOWN] and p1.burst_ready:
+	var lf: Fighter = local_fighter if local_fighter != null else p1
+	if lf != null:
+		if lf.state in [Fighter.State.HITSTUN, Fighter.State.BLOCKSTUN, Fighter.State.KNOCKDOWN] and lf.burst_ready:
 			return {"lbl": "t_ink_burst", "icon": "burst_ring", "col": Color("#fb7185"), "active": true, "pulse": true}
-		if p1.state in [Fighter.State.ATTACK_ACTIVE, Fighter.State.ATTACK_RECOVERY] and p1.cancel_window and p1.ink >= 50.0 and not p1.surge_used_this_combo:
+		if lf.state in [Fighter.State.ATTACK_ACTIVE, Fighter.State.ATTACK_RECOVERY] and lf.cancel_window and lf.ink >= 50.0 and not lf.surge_used_this_combo:
 			return {"lbl": "t_ink_surge", "icon": "combo", "col": Color("#38bdf8"), "active": true, "pulse": true}
-		if p1.ink >= Fighter.INK_MAX:
+		if lf.ink >= Fighter.INK_MAX:
 			return {"lbl": "t_ink_super", "icon": "star8", "col": Color("#fbbf24"), "active": true, "pulse": true}
-		if p1.ink >= Fighter.SPECIAL_COST:
-			return {"lbl": "t_ink_ex", "icon": "star8", "col": Color("#f59e0b"), "active": true, "pulse": p1.ex_prime_timer > 0.0}
+		if lf.ink >= Fighter.SPECIAL_COST:
+			return {"lbl": "t_ink_ex", "icon": "star8", "col": Color("#f59e0b"), "active": true, "pulse": lf.ex_prime_timer > 0.0}
 	return {"lbl": "t_ink_ex", "icon": "ink", "col": Color("#475569"), "active": false, "pulse": false}
 
 

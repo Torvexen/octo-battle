@@ -1,0 +1,16 @@
+{
+  "name": "octo-battle-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lightweight WebSocket room relay server for Octo Battle 1v1 online multiplayer.",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -4,6 +4,7 @@ extends Control
 ## smooth hover/focus polish, difficulty/win mastery Records, and a 3-tab illustrated Guide modal.
 
 signal start_character_select
+signal start_online_lobby
 signal start_replay
 
 var anim_t: float = 0.0
@@ -203,16 +204,16 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	_top_bar.add_child(_btn_mute)
 	_focus_map["mute"] = _btn_mute
 
-	# 2. Airy Center Play Card (Title + 3..4 crisp mode buttons, zero explanatory clutter)
+	# 2. Airy Center Play Card (Title + crisp mode buttons, zero explanatory clutter)
 	var show_2p: bool = not _last_touch_layout
 	var card_w: float = 460.0
-	var card_y: float = 226.0 if show_2p else 252.0
+	var card_y: float = 198.0 if show_2p else 224.0
 	_menu_card = PanelContainer.new()
 	_menu_card.position = Vector2((1280.0 - card_w) * 0.5, card_y)
 	_menu_card.custom_minimum_size = Vector2(card_w, 0.0)
 	_menu_card.add_theme_stylebox_override(
 		"panel",
-		GameState.make_ocean_panel_style(Color("#38bdf8"), 24, 22, Color(0.020, 0.070, 0.155, 0.84))
+		GameState.make_ocean_panel_style(Color("#38bdf8"), 24, 20, Color(0.020, 0.070, 0.155, 0.84))
 	)
 	if _intro_t < 1.0:
 		var ease_i: float = 1.0 - pow(1.0 - _intro_t, 3.0)
@@ -222,10 +223,10 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 
 	var center := VBoxContainer.new()
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 9)
+	center.add_theme_constant_override("separation", 8)
 	_menu_card.add_child(center)
 
-	_btn_arcade = _make_icon_btn(GameState.t("play_arcade"), "crown", Color("#d97706"), 0.0, 56.0, 22, true, -1, is_he)
+	_btn_arcade = _make_icon_btn(GameState.t("play_arcade"), "crown", Color("#d97706"), 0.0, 50.0, 21, true, -1, is_he)
 	_btn_arcade.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.ARCADE
@@ -234,7 +235,16 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_arcade)
 	_focus_map["arcade"] = _btn_arcade
 
-	var _btn_survival := _make_icon_btn(GameState.t("play_survival"), "power", Color("#0f766e"), 0.0, 48.0, 19, false, -1, is_he)
+	var _btn_online := _make_icon_btn(GameState.t("play_online"), "globe", Color("#0891b2"), 0.0, 44.0, 18, false, -1, is_he)
+	_btn_online.pressed.connect(func():
+		SfxPlayer.play("ui_confirm", 0.04, -5.0)
+		GameState.game_mode = GameState.GameMode.VS_ONLINE
+		start_online_lobby.emit()
+	)
+	center.add_child(_btn_online)
+	_focus_map["online"] = _btn_online
+
+	var _btn_survival := _make_icon_btn(GameState.t("play_survival"), "power", Color("#0f766e"), 0.0, 44.0, 18, false, -1, is_he)
 	_btn_survival.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.SURVIVAL
@@ -243,7 +253,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_survival)
 	_focus_map["survival"] = _btn_survival
 
-	_btn_ai = _make_icon_btn(GameState.t("play_ai"), "sword", Color("#0ea5e9"), 0.0, 48.0, 19, false, -1, is_he)
+	_btn_ai = _make_icon_btn(GameState.t("play_ai"), "sword", Color("#0ea5e9"), 0.0, 44.0, 18, false, -1, is_he)
 	_btn_ai.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.VS_AI
@@ -252,7 +262,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_ai)
 	_focus_map["ai"] = _btn_ai
 
-	_btn_2p = _make_icon_btn(GameState.t("play_2p"), "players", Color("#f43f5e"), 0.0, 48.0, 19, false, -1, is_he)
+	_btn_2p = _make_icon_btn(GameState.t("play_2p"), "players", Color("#f43f5e"), 0.0, 44.0, 18, false, -1, is_he)
 	_btn_2p.visible = show_2p
 	_btn_2p.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)

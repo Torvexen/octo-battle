@@ -64,6 +64,12 @@ var dossier_next_btn: Button
 var dossier_close_btn: Button
 var _last_vp: Vector2 = Vector2.ZERO
 
+# Online 1v1 lobby sync state
+var _is_online: bool = false
+var _local_ready: bool = false
+var _remote_ready: bool = false
+var _online_launch_sent: bool = false
+
 
 func _ready() -> void:
 	layout_direction = Control.LAYOUT_DIRECTION_LTR
@@ -96,9 +102,101 @@ func _ready() -> void:
 	stage_id = GameState.stage_id
 	_prev_stage_id = stage_id
 	_stage_fade_t = 1.0
+	_is_online = (GameState.game_mode == GameState.GameMode.VS_ONLINE)
+	if _is_online:
+		picking_slot = clampi(NetManager.local_slot, 0, 1)
+		_local_ready = false
+		_remote_ready = false
+		_online_launch_sent = false
+		if not NetManager.peer_selection_updated.is_connected(_on_online_peer_sel):
+			NetManager.peer_selection_updated.connect(_on_online_peer_sel)
+		if not NetManager.match_start_received.is_connected(_on_online_match_start):
+			NetManager.match_start_received.connect(_on_online_match_start)
+		if not NetManager.peer_left.is_connected(_on_online_peer_left):
+			NetManager.peer_left.connect(_on_online_peer_left)
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.play_bgm("menu_select")
 	_build_ui()
+	if _is_online:
+		_send_online_selection()
+
+
+func _exit_tree() -> void:
+	if NetManager.peer_selection_updated.is_connected(_on_online_peer_sel):
+		NetManager.peer_selection_updated.disconnect(_on_online_peer_sel)
+	if NetManager.match_start_received.is_connected(_on_online_match_start):
+		NetManager.match_start_received.disconnect(_on_online_match_start)
+	if NetManager.peer_left.is_connected(_on_online_peer_left):
+		NetManager.peer_left.disconnect(_on_online_peer_left)
+
+
+func _send_online_selection() -> void:
+	if not _is_online:
+		return
+	var my_fid: int = p1_id if NetManager.local_slot == 0 else p2_id
+	var my_pal: int = p1_pal if NetManager.local_slot == 0 else p2_pal
+	NetManager.send_selection(my_fid, my_pal, stage_id, _local_ready)
+
+
+func _on_online_peer_sel(data: Dictionary) -> void:
+	if not _is_online:
+		return
+	var peer_fid: int = clampi(int(data.get("fid", 0)), 0, maxi(roster.size() - 1, 0))
+	var peer_pal: int = clampi(int(data.get("pal", 0)), 0, 2)
+	var peer_stage: int = clampi(int(data.get("stage", stage_id)), 0, 3)
+	_remote_ready = bool(data.get("ready", false))
+	if NetManager.local_slot == 0:
+		p2_id = peer_fid
+		p2_pal = peer_pal
+	else:
+		p1_id = peer_fid
+		p1_pal = peer_pal
+		_set_stage(peer_stage)
+	_refresh_labels(true)
+	_try_host_online_launch()
+
+
+func _try_host_online_launch() -> void:
+	if not _is_online or _online_launch_sent:
+		return
+	if NetManager.local_slot != 0:
+		return
+	if _local_ready and _remote_ready:
+		_online_launch_sent = true
+		var match_seed: int = int(Time.get_ticks_usec() & 0x7FFFFFFF)
+		if match_seed == 0:
+			match_seed = 1337
+		var cfg: Dictionary = {
+			"seed": match_seed,
+			"p1_id": p1_id,
+			"p2_id": p2_id,
+			"p1_pal": p1_pal,
+			"p2_pal": p2_pal,
+			"stage_id": stage_id,
+			"rounds_to_win": GameState.get_effective_rounds_to_win(),
+			"match_length": GameState.match_length,
+			"delay": NetManager.compute_recommended_delay(),
+		}
+		NetManager.send_match_start(cfg)
+
+
+func _on_online_match_start(cfg: Dictionary) -> void:
+	if not _is_online:
+		return
+	GameState.p1_fighter_id = int(cfg.get("p1_id", p1_id))
+	GameState.p2_fighter_id = int(cfg.get("p2_id", p2_id))
+	GameState.p1_palette = int(cfg.get("p1_pal", p1_pal))
+	GameState.p2_palette = int(cfg.get("p2_pal", p2_pal))
+	GameState.stage_id = int(cfg.get("stage_id", stage_id))
+	SfxPlayer.play("round_bell", 0.02, -5.0)
+	start_battle.emit()
+
+
+func _on_online_peer_left() -> void:
+	if not _is_online:
+		return
+	NetManager.disconnect_session()
+	back_to_menu.emit()
 
 
 ## Recomputes centered 1280x720 scale inside device safe insets and sizes the full-screen dossier overlay.
@@ -169,9 +267,14 @@ func _build_ui() -> void:
 	p1_pal_btn.position = Vector2(36.0, 416.0)
 	p1_pal_btn.size = Vector2(138.0, 38.0)
 	p1_pal_btn.pressed.connect(func():
+		if _is_online and NetManager.local_slot != 0:
+			return
 		p1_pal = _next_palette(p1_pal)
+		if _is_online:
+			_local_ready = false
 		SfxPlayer.play("ui_move", 0.05, -7.0)
 		_refresh_labels()
+		_send_online_selection()
 	)
 	add_child(p1_pal_btn)
 
@@ -187,9 +290,14 @@ func _build_ui() -> void:
 	p2_pal_btn.position = Vector2(962.0, 416.0)
 	p2_pal_btn.size = Vector2(138.0, 38.0)
 	p2_pal_btn.pressed.connect(func():
+		if _is_online and NetManager.local_slot != 1:
+			return
 		p2_pal = _next_palette(p2_pal)
+		if _is_online:
+			_local_ready = false
 		SfxPlayer.play("ui_move", 0.05, -7.0)
 		_refresh_labels()
+		_send_online_selection()
 	)
 	add_child(p2_pal_btn)
 
@@ -206,6 +314,8 @@ func _build_ui() -> void:
 	p1_btn.position = Vector2(170.0, 478.0)
 	p1_btn.size = Vector2(360.0, 44.0)
 	p1_btn.pressed.connect(func():
+		if _is_online and NetManager.local_slot != 0:
+			return
 		picking_slot = 0
 		SfxPlayer.play("ui_move", 0.04, -7.0)
 		_refresh_labels()
@@ -222,6 +332,8 @@ func _build_ui() -> void:
 	p2_btn.position = Vector2(750.0, 478.0)
 	p2_btn.size = Vector2(360.0, 44.0)
 	p2_btn.pressed.connect(func():
+		if _is_online and NetManager.local_slot != 1:
+			return
 		picking_slot = 1
 		SfxPlayer.play("ui_move", 0.04, -7.0)
 		_refresh_labels()
@@ -287,6 +399,9 @@ func _pick_random_for_active_slot() -> void:
 		p2_id = next_id
 	else:
 		p1_id = next_id
+	if _is_online:
+		_local_ready = false
+		_send_online_selection()
 	SfxPlayer.play("ui_confirm", 0.05, -6.0)
 	_refresh_labels(true)
 
@@ -357,12 +472,26 @@ func _refresh_labels(pose_on_change: bool = false) -> void:
 	GameState.style_ocean_button(p2_btn, Color("#f43f5e"), 12, picking_slot == 1, Color("#fff1f2"), 10, 6)
 	p1_pal_btn.add_theme_color_override("font_color", c1["accent"])
 	p2_pal_btn.add_theme_color_override("font_color", c2["accent"])
+	if _is_online and btn_go != null:
+		if _local_ready:
+			btn_go.text = GameState.t("online_waiting_ready")
+			GameState.style_ocean_button(btn_go, Color("#0284c7"), 14, false, Color("#fef9c3"), 12, 8)
+		else:
+			btn_go.text = GameState.t("online_ready_btn")
+			GameState.style_ocean_button(btn_go, Color("#059669"), 14, true, Color("#f0f9ff"), 12, 8)
 	_sync_live_previews(pose_on_change)
 	queue_redraw()
 
 
 ## Commits chosen fighters, palettes, and stage to GameState and launches BattleArena or ArcadeMapScreen.
 func _confirm_start() -> void:
+	if _is_online:
+		_local_ready = not _local_ready
+		SfxPlayer.play("ui_confirm" if _local_ready else "ui_move", 0.04, -5.0)
+		_refresh_labels()
+		_send_online_selection()
+		_try_host_online_launch()
+		return
 	GameState.p1_fighter_id = p1_id
 	GameState.p2_fighter_id = p2_id
 	GameState.p1_palette = p1_pal
@@ -414,7 +543,12 @@ func _gui_input(event: InputEvent) -> void:
 		if (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL):
 			for s_i in range(stage_rects.size()):
 				if stage_rects[s_i].has_point(mp):
+					if _is_online and NetManager.local_slot != 0:
+						return
 					_set_stage(s_i)
+					if _is_online:
+						_local_ready = false
+						_send_online_selection()
 					SfxPlayer.play("ui_move", 0.04, -7.0)
 					_refresh_labels()
 					return
@@ -426,7 +560,15 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		for i in range(card_rects.size()):
 			if card_rects[i].has_point(mp):
-				if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
+				if _is_online:
+					if NetManager.local_slot == 0:
+						p1_id = i
+					else:
+						p2_id = i
+					picking_slot = NetManager.local_slot
+					_local_ready = false
+					_send_online_selection()
+				elif (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
 					p1_id = i
 					picking_slot = 0
 				elif picking_slot == 0:
@@ -777,6 +919,28 @@ func _draw() -> void:
 		var target_ctrl: Button = btn_go if bottom_col == 0 else btn_back
 		if target_ctrl != null:
 			GameState.draw_ocean_card(self, Rect2(target_ctrl.position, target_ctrl.size).grow(5.0), Color(0, 0, 0, 0), focus_col, 15, 3, 0)
+
+	if _is_online:
+		var online_hdr: String = "%s  •  %s" % [GameState.t("online_room_code"), NetManager.room_code]
+		if NetManager.rtt_ms > 0:
+			online_hdr += "  •  " + (GameState.t("online_ping_fmt") % NetManager.rtt_ms)
+		GameState.draw_ocean_card(self, Rect2(440.0, 48.0, 400.0, 28.0), Color(0.014, 0.055, 0.130, 0.90), Color("#38bdf8"), 10, 1, 0)
+		GameState.draw_ui_text(self, f_bold, Vector2(448.0, 67.0), online_hdr, HORIZONTAL_ALIGNMENT_CENTER, 384.0, 13, Color("#7dd3fc"))
+		var p1_is_me: bool = (NetManager.local_slot == 0)
+		var p1_rdy: bool = _local_ready if p1_is_me else _remote_ready
+		var p2_rdy: bool = _remote_ready if p1_is_me else _local_ready
+		GameState.draw_ocean_card(self, Rect2(34.0, 90.0, 74.0, 22.0), Color("#0369a1") if p1_is_me else Color("#334155"), Color("#38bdf8"), 7, 1, 0)
+		GameState.draw_ui_text(self, f_bold, Vector2(34.0, 105.0), GameState.t("online_you_tag") if p1_is_me else GameState.t("online_opponent_tag"), HORIZONTAL_ALIGNMENT_CENTER, 74.0, 11, Color.WHITE)
+		if p1_rdy:
+			GameState.draw_ocean_card(self, Rect2(246.0, 90.0, 74.0, 22.0), Color("#065f46"), Color("#4ade80"), 7, 1, 0)
+			GameState.draw_ui_text(self, f_bold, Vector2(246.0, 105.0), GameState.t("online_peer_ready"), HORIZONTAL_ALIGNMENT_CENTER, 74.0, 11, Color("#4ade80"))
+		GameState.draw_ocean_card(self, Rect2(960.0, 90.0, 74.0, 22.0), Color("#0369a1") if not p1_is_me else Color("#334155"), Color("#f43f5e"), 7, 1, 0)
+		GameState.draw_ui_text(self, f_bold, Vector2(960.0, 105.0), GameState.t("online_you_tag") if not p1_is_me else GameState.t("online_opponent_tag"), HORIZONTAL_ALIGNMENT_CENTER, 74.0, 11, Color.WHITE)
+		if p2_rdy:
+			GameState.draw_ocean_card(self, Rect2(1172.0, 90.0, 74.0, 22.0), Color("#065f46"), Color("#4ade80"), 7, 1, 0)
+			GameState.draw_ui_text(self, f_bold, Vector2(1172.0, 105.0), GameState.t("online_peer_ready"), HORIZONTAL_ALIGNMENT_CENTER, 74.0, 11, Color("#4ade80"))
+		if NetManager.local_slot == 1:
+			GameState.draw_ui_text(self, f_bold, Vector2(440.0, 529.0), GameState.t("online_host_stage_hint"), HORIZONTAL_ALIGNMENT_CENTER, 400.0, 12, Color("#fde68a"))
 
 	if not GameState.is_touch_active():
 		var nav_items: Array = [
