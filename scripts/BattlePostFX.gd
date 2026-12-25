@@ -2,6 +2,7 @@ class_name BattlePostFX
 extends RefCounted
 ## Conditional GLSL impact post-FX shader controller (shockwaves, impact frames, lens ink splatters, and dynamic light pools).
 
+## Converts a world-space point into normalized screen UV coordinates (0..1) for impact post-FX shaders.
 static func world_to_screen_uv(a: BattleArena, world_pos: Vector2) -> Vector2:
 	var vp: Viewport = a.get_viewport()
 	if vp == null:
@@ -80,6 +81,7 @@ static func trigger_lens_ink(a: BattleArena, col: Color, count: int = 5) -> void
 		a.lens_fx_node.queue_redraw()
 
 
+## Resets all post-processing timers, chromatic aberration, impact frames, and lens ink splatters.
 static func reset_post_fx(a: BattleArena) -> void:
 	a._clear_hitstop_shake()
 	a._shockwaves.clear()
@@ -119,6 +121,7 @@ static func trigger_super_finisher(a: BattleArena, attacker: Fighter, defender: 
 			a.vfx.spawn("hit_air", hit_pt, acc)
 
 
+## Advances active shockwave rings, anime impact frames, lens splatters, and dynamic fighter lighting.
 static func step_post_fx(a: BattleArena, dt: float) -> void:
 	var sw_i: int = a._shockwaves.size() - 1
 	while sw_i >= 0:

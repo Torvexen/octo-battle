@@ -167,6 +167,22 @@ func _run() -> void:
 				_chk(tc.position.is_equal_approx(Vector2.ZERO), "%s TouchControls.position %s != ZERO" % [pname, str(tc.position)])
 				_chk(tc.size.is_equal_approx(Vector2(vp)), "%s TouchControls.size %s != vp %s" % [pname, str(tc.size), str(vp)])
 			_assert_buttons_in_safe(hud, safe_r, pname + " BattleHUD(Training)")
+			# Check StageDiorama floor/godray span covers extreme camera pan & 4:3/ultra-wide viewports
+			var dio = arena.stage.diorama
+			if dio != null and dio.active and dio._floor_rect != null and dio._godrays_rect != null:
+				dio.set_camera_pos(Vector2(510.0, 360.0))
+				var half_vis: float = (float(vp.x) * 0.5) / 0.94
+				_chk(dio._floor_rect.position.x <= 510.0 - half_vis + 2.0, "%s diorama floor left %.1f misses visible %.1f" % [pname, dio._floor_rect.position.x, 510.0 - half_vis])
+				dio.set_camera_pos(Vector2(770.0, 360.0))
+				_chk(dio._floor_rect.position.x + dio._floor_rect.size.x >= 770.0 + half_vis - 2.0, "%s diorama floor right %.1f misses visible %.1f" % [pname, dio._floor_rect.position.x + dio._floor_rect.size.x, 770.0 + half_vis])
+				_chk(dio._godrays_rect.position.y <= -160.0, "%s diorama godrays top %.1f must cover 4:3" % [pname, dio._godrays_rect.position.y])
+			# Check intro cinema overlay covers full viewport and restores HUD cleanly
+			hud.set_intro_cinema(true, 1.0, "TITAN", "Test intro line.", Color("#38bdf8"), true)
+			await process_frame
+			_chk(hud._cinema_overlay != null and hud._cinema_overlay.visible, "%s cinema overlay must be visible" % pname)
+			_chk(hud._cinema_overlay.size.is_equal_approx(Vector2(vp)), "%s cinema overlay size %s != vp %s" % [pname, str(hud._cinema_overlay.size), str(vp)])
+			hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
+			_chk(is_equal_approx(hud.hud_root.modulate.a, 1.0), "%s HUD alpha must restore to 1.0 after intro" % pname)
 			hud.set_paused_ui(true)
 			await process_frame
 			await process_frame

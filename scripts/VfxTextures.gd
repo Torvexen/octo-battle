@@ -2,6 +2,7 @@ class_name VfxTextures
 extends RefCounted
 ## Procedural baked VFX textures (bubbles, suckers, glow, caustics, ink blot, slash arc) and painterly PNG texture loading.
 
+## Loads painterly VFX sprites and pre-generates procedural bubble/glow/ink textures on GameState.
 static func build_all(gs: Node) -> void:
 	# 1. Translucent glossy bubble sprite (32x32 RGBA8)
 	var b_sz: int = 32

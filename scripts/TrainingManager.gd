@@ -2,11 +2,13 @@ class_name TrainingManager
 extends RefCounted
 ## Training Mode helper managing dummy behaviors, position resets, live input history, and combo trial checks.
 
+## Cycles the Training dummy behavior (Stand, Crouch, Jump, Block, Attack).
 static func cycle_dummy_mode(a: BattleArena) -> void:
 	GameState.training_dummy_mode = (GameState.training_dummy_mode + 1) % 3
 	SfxPlayer.play("ui_move", 0.05, -6.0)
 
 
+## Resets both fighters to Training starting positions with full HP/ink and cleared projectiles.
 static func reset_training_positions(a: BattleArena) -> void:
 	a._clear_projectiles()
 	a.p1.reset_for_round(360.0, 1, true)
@@ -16,6 +18,7 @@ static func reset_training_positions(a: BattleArena) -> void:
 	SfxPlayer.play("ui_confirm", 0.04, -7.0)
 
 
+## Produces deterministic virtual input frames for the Training dummy based on its active behavior mode.
 static func sample_dummy_input(a: BattleArena, dt: float) -> Dictionary:
 	var d_inp: Dictionary = {
 		"move_x": 0.0, "down": false, "up_just": false, "up_held": false,
@@ -33,6 +36,7 @@ static func sample_dummy_input(a: BattleArena, dt: float) -> Dictionary:
 	return d_inp
 
 
+## Refills ink and HP smoothly after idle gaps and refreshes combo/damage Training HUD readouts.
 static func update_training_loop(a: BattleArena, dt: float) -> void:
 	# Never KO the training dummy; keep HP at least 1 and regen smoothly after combo ends!
 	if a.p2.state == Fighter.State.KO:
@@ -64,6 +68,7 @@ static func update_training_loop(a: BattleArena, dt: float) -> void:
 	check_training_trial(a)
 
 
+## Appends distinct directional/attack events from P1 input into the rolling Training input display.
 static func record_input_history(a: BattleArena, inp: Dictionary) -> void:
 	var dir_lbl: String = ""
 	if bool(inp.get("up_just", false)):
@@ -103,6 +108,7 @@ static func record_input_history(a: BattleArena, inp: Dictionary) -> void:
 		a.hud.input_history = a.input_history
 
 
+## Evaluates whether the active character-specific Training combo trial goal has been cleared.
 static func check_training_trial(a: BattleArena) -> void:
 	if a.trials_list.is_empty() or a.trials_cleared[a.trial_idx]:
 		return

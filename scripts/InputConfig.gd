@@ -2,6 +2,7 @@ class_name InputConfig
 extends RefCounted
 ## Configures 1P/2P/Gamepad/UI InputMap bindings and unified action queries including mobile touch state.
 
+## Registers default keyboard and gamepad bindings into Godot's InputMap at startup.
 static func setup_input_map() -> void:
 	# --- 1P Ergonomic Right-Hand Actions (used ONLY in 1P vs AI mode alongside WASD + Controller 0) ---
 	_bind_action("solo_light", [KEY_J], -2)

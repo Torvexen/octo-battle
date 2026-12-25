@@ -2,6 +2,7 @@ class_name StageMechanics
 extends RefCounted
 ## Interactive stage hazard simulation (vents, temple pillars, trench currents, throne crystals) and Wall Break transitions.
 
+## Resets wall integrity, Ink Veils, and interactive stage hazards/props for the active arena.
 static func reset_stage_mechanics(a: BattleArena) -> void:
 	a.wall_integrity = [2, 2]
 	a.wall_hit_cd = [0.0, 0.0]
@@ -206,6 +207,7 @@ static func step_stage_mechanics(a: BattleArena, dt: float) -> void:
 	a.stage.set_interactive_state(a.stage_props, a.ink_veils)
 
 
+## Checks whether an attack hitbox collides with breakable Temple pillars or volatile Throne crystals.
 static func check_stage_props_hit_by_rect(a: BattleArena, rect: Rect2, attacker: Fighter, defender: Fighter, can_trigger: bool) -> void:
 	if not can_trigger or a.stage_props.is_empty():
 		return
@@ -230,6 +232,7 @@ static func check_stage_props_hit_by_rect(a: BattleArena, rect: Rect2, attacker:
 					detonate_throne_crystal(a, i, attacker, defender)
 
 
+## Applies damage to a Sunken Temple destructible marble pillar and triggers shock/stump debris on break.
 static func damage_temple_pillar(a: BattleArena, idx: int, dmg_hits: int, attacker: Fighter, victim: Fighter) -> void:
 	var items: Array = a.stage_props.get("items", [])
 	if idx < 0 or idx >= items.size():
@@ -255,6 +258,7 @@ static func damage_temple_pillar(a: BattleArena, idx: int, dmg_hits: int, attack
 			victim.receive_hit(55.0, kb_d, Vector2(260.0, -290.0), 0.42, 0.20, true, false, false, false, false, true, attacker)
 
 
+## Detonates a Kraken's Throne volatile crystal, launching nearby fighters and setting respawn cooldown.
 static func detonate_throne_crystal(a: BattleArena, idx: int, attacker: Fighter, victim: Fighter) -> void:
 	var items: Array = a.stage_props.get("items", [])
 	if idx < 0 or idx >= items.size():

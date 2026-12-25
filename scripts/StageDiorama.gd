@@ -456,10 +456,12 @@ func scatter_wildlife(world_pos: Vector2, strength: float = 1.0) -> void:
 			kn["push"] = clampf(float(kn["push"]) + push_dir * 1.45 * st * k_falloff, -2.4, 2.4)
 
 
+## Updates normalized combat climax intensity (0..1) for subtle caustic and ray amplification.
 func set_climax_heat(heat: float) -> void:
 	climax_heat = clampf(heat, 0.0, 1.0)
 
 
+## Advances diorama wildlife motion, kelp shockwave decay, Phase 2 blending, and shader uniforms.
 func step(dt: float) -> void:
 	if not active or paused:
 		return
@@ -505,10 +507,34 @@ func step(dt: float) -> void:
 	_queue_layers()
 
 
-## Keeps child nodes (god-rays, kelp) locked to their exact parent parallax plane with zero frame lag.
+## Computes conservative visible horizontal world-space bounds covering 16:9, 4:3, and ultra-wide mobile viewports.
+func _get_visible_world_x_bounds() -> Vector2:
+	var vp_x: float = 1280.0
+	if host != null and host.get_viewport() != null:
+		vp_x = maxf(1280.0, host.get_viewport().get_visible_rect().size.x)
+	var half_w: float = (vp_x * 0.5) / 0.90 + 180.0
+	return Vector2(minf(-520.0, cam_x - half_w), maxf(1800.0, cam_x + half_w))
+
+
+## Keeps child nodes (god-rays, kelp, floor span) locked to their exact parent parallax plane with zero frame lag.
 func _sync_node_positions() -> void:
+	var vp_x: float = 1280.0
+	if host != null and host.get_viewport() != null:
+		vp_x = maxf(1280.0, host.get_viewport().get_visible_rect().size.x)
+	var half_w_static: float = (vp_x * 0.5) / 0.90 + 360.0
 	if _godrays_rect != null:
-		_godrays_rect.position = Vector2(-320.0, -80.0) + get_layer_world_offset("rays")
+		var r_left: float = minf(-320.0, 640.0 - half_w_static)
+		var r_width: float = maxf(1920.0, half_w_static * 2.0)
+		_godrays_rect.size = Vector2(r_width, 760.0)
+		_godrays_rect.position = Vector2(r_left, -220.0) + get_layer_world_offset("rays")
+	if _floor_rect != null:
+		var f_left: float = minf(-440.0, 640.0 - half_w_static)
+		var f_width: float = maxf(2160.0, half_w_static * 2.0)
+		_floor_rect.position.x = f_left
+		_floor_rect.size.x = f_width
+		if _floor_mat != null:
+			_floor_mat.set_shader_parameter("plane_left", f_left)
+			_floor_mat.set_shader_parameter("world_width", f_width)
 	var mid_off: Vector2 = get_layer_world_offset("mid")
 	for kn in _kelp_nodes:
 		var spr: Sprite2D = kn["node"]
@@ -552,8 +578,9 @@ func _queue_layers() -> void:
 func _draw_layer(canvas: CanvasItem, kind: String) -> void:
 	if not active:
 		return
-	var min_x: float = -720.0
-	var max_x: float = 2000.0
+	var wb: Vector2 = _get_visible_world_x_bounds()
+	var min_x: float = wb.x
+	var max_x: float = wb.y
 	var span_w: float = max_x - min_x
 
 	match kind:
@@ -579,14 +606,33 @@ func _draw_layer(canvas: CanvasItem, kind: String) -> void:
 
 			canvas.draw_texture_rect_region(tex_bg, Rect2(bx, top_y, BG_W, draw_h), src_rect, tint)
 			# Seamless horizontal mirror extensions for wide mobile viewports & extreme camera pans
-			if bx > min_x:
-				canvas.draw_set_transform(Vector2(bx, 0.0), 0.0, Vector2(-1.0, 1.0))
-				canvas.draw_texture_rect_region(tex_bg, Rect2(0.0, top_y, BG_W, draw_h), src_rect, tint)
-				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			if bx + BG_W < max_x:
-				canvas.draw_set_transform(Vector2(bx + BG_W * 2.0, 0.0), 0.0, Vector2(-1.0, 1.0))
-				canvas.draw_texture_rect_region(tex_bg, Rect2(0.0, top_y, BG_W, draw_h), src_rect, tint)
-				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			var lx: float = bx
+			var l_flip: bool = true
+			var l_iters: int = 0
+			while lx > min_x and l_iters < 4:
+				var seg_x: float = lx - BG_W
+				if l_flip:
+					canvas.draw_set_transform(Vector2(lx, 0.0), 0.0, Vector2(-1.0, 1.0))
+					canvas.draw_texture_rect_region(tex_bg, Rect2(0.0, top_y, BG_W, draw_h), src_rect, tint)
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				else:
+					canvas.draw_texture_rect_region(tex_bg, Rect2(seg_x, top_y, BG_W, draw_h), src_rect, tint)
+				lx = seg_x
+				l_flip = not l_flip
+				l_iters += 1
+			var rx: float = bx + BG_W
+			var r_flip: bool = true
+			var r_iters: int = 0
+			while rx < max_x and r_iters < 4:
+				if r_flip:
+					canvas.draw_set_transform(Vector2(rx + BG_W, 0.0), 0.0, Vector2(-1.0, 1.0))
+					canvas.draw_texture_rect_region(tex_bg, Rect2(0.0, top_y, BG_W, draw_h), src_rect, tint)
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				else:
+					canvas.draw_texture_rect_region(tex_bg, Rect2(rx, top_y, BG_W, draw_h), src_rect, tint)
+				rx += BG_W
+				r_flip = not r_flip
+				r_iters += 1
 
 		"mid":
 			var off_x: float = get_layer_world_offset("mid").x

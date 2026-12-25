@@ -1137,43 +1137,48 @@ class _CinemaIntroOverlay extends Control:
 		if vp.x < 10.0 or vp.y < 10.0:
 			return
 		var k: float = hud._intro_letterbox_k
-		var bar_h: float = roundf(vp.y * 0.135 * k)
+		var safe_r: Rect2 = GameState.get_ui_layout(vp)["safe_rect"]
+		var scale_f: float = clampf(vp.y / 720.0, 0.72, 1.35)
+		var top_inset: float = maxf(0.0, safe_r.position.y)
+		var bot_inset: float = maxf(0.0, vp.y - safe_r.end.y)
+		var top_bar_h: float = maxf(roundf(vp.y * 0.125 * k), (top_inset + 34.0 * scale_f) * k)
+		var bot_bar_h: float = maxf(roundf(vp.y * 0.135 * k), (bot_inset + 68.0 * scale_f) * k)
 		var bar_col := Color(0.01, 0.015, 0.03, 0.94)
 		var acc: Color = hud._intro_accent
 		# Full-viewport edge-to-edge cinema letterbox bars (works on 16:9, 21:9, iPhones, Android, and 4:3)
-		draw_rect(Rect2(0.0, 0.0, vp.x, bar_h), bar_col)
-		draw_rect(Rect2(0.0, vp.y - bar_h, vp.x, bar_h), bar_col)
+		draw_rect(Rect2(0.0, 0.0, vp.x, top_bar_h), bar_col)
+		draw_rect(Rect2(0.0, vp.y - bot_bar_h, vp.x, bot_bar_h), bar_col)
 		# Crisp glowing accent trim lines along the cinema bar inner edges
 		var trim_a: float = clampf((k - 0.15) / 0.85, 0.0, 1.0) * 0.65
 		if trim_a > 0.02:
-			draw_line(Vector2(0.0, bar_h - 1.0), Vector2(vp.x, bar_h - 1.0), Color(acc.r, acc.g, acc.b, trim_a), 2.0)
-			draw_line(Vector2(0.0, vp.y - bar_h + 1.0), Vector2(vp.x, vp.y - bar_h + 1.0), Color(acc.r, acc.g, acc.b, trim_a), 2.0)
+			draw_line(Vector2(0.0, top_bar_h - 1.0), Vector2(vp.x, top_bar_h - 1.0), Color(acc.r, acc.g, acc.b, trim_a), 2.0)
+			draw_line(Vector2(0.0, vp.y - bot_bar_h + 1.0), Vector2(vp.x, vp.y - bot_bar_h + 1.0), Color(acc.r, acc.g, acc.b, trim_a), 2.0)
 
 		if k < 0.45:
 			return
 		var txt_a: float = clampf((k - 0.45) / 0.45, 0.0, 1.0)
 		var f_bold: Font = GameState.ui_font_bold
 		var f_reg: Font = GameState.ui_font
-		var safe_r: Rect2 = GameState.get_ui_layout(vp)["safe_rect"]
-		var scale_f: float = clampf(vp.y / 720.0, 0.72, 1.35)
 
-		# Subtle skip badge in top bar corner
+		# Subtle skip badge centered inside top bar safe region (avoids notch/status bar)
 		if hud._intro_can_skip:
 			var skip_txt: String = GameState.t("intro_skip")
 			var s_sz: int = int(roundf(14.0 * scale_f))
 			var sx: float = (safe_r.position.x + 22.0) if GameState.is_rtl() else (safe_r.end.x - 240.0 * scale_f)
-			GameState.draw_ui_text(self, f_bold, Vector2(sx, bar_h * 0.5 + 5.0 * scale_f), skip_txt, HORIZONTAL_ALIGNMENT_LEFT if GameState.is_rtl() else HORIZONTAL_ALIGNMENT_RIGHT, 220.0 * scale_f, s_sz, Color(0.86, 0.94, 1.0, 0.74 * txt_a))
+			var sy: float = top_inset + maxf(0.0, top_bar_h - top_inset) * 0.5 + 5.0 * scale_f
+			GameState.draw_ui_text(self, f_bold, Vector2(sx, sy), skip_txt, HORIZONTAL_ALIGNMENT_LEFT if GameState.is_rtl() else HORIZONTAL_ALIGNMENT_RIGHT, 220.0 * scale_f, s_sz, Color(0.86, 0.94, 1.0, 0.74 * txt_a))
 
-		# Speaker tag & matchup banter subtitle centered inside the bottom bar
+		# Speaker tag & matchup banter subtitle centered inside bottom bar safe region (avoids home indicator)
 		if hud._intro_line != "":
 			var spk: String = hud._intro_speaker
 			var sp_sz: int = int(roundf(15.0 * scale_f))
 			var ln_sz: int = int(roundf(22.0 * scale_f))
-			var bar_top: float = vp.y - bar_h
+			var bar_top: float = vp.y - bot_bar_h
+			var usable_h: float = maxf(48.0 * scale_f, bot_bar_h - bot_inset)
 			var cw: float = maxf(240.0, safe_r.size.x - 48.0 * scale_f)
 			var cx: float = safe_r.position.x + 24.0 * scale_f
-			GameState.draw_ui_text(self, f_bold, Vector2(cx, bar_top + bar_h * 0.34), spk, HORIZONTAL_ALIGNMENT_CENTER, cw, sp_sz, Color(acc.r, acc.g, acc.b, 0.96 * txt_a))
-			GameState.draw_ui_text(self, f_reg, Vector2(cx, bar_top + bar_h * 0.74), hud._intro_line, HORIZONTAL_ALIGNMENT_CENTER, cw, ln_sz, Color(0.96, 0.98, 1.0, 0.98 * txt_a))
+			GameState.draw_ui_text(self, f_bold, Vector2(cx, bar_top + usable_h * 0.34), spk, HORIZONTAL_ALIGNMENT_CENTER, cw, sp_sz, Color(acc.r, acc.g, acc.b, 0.96 * txt_a))
+			GameState.draw_ui_text(self, f_reg, Vector2(cx, bar_top + usable_h * 0.74), hud._intro_line, HORIZONTAL_ALIGNMENT_CENTER, cw, ln_sz, Color(0.96, 0.98, 1.0, 0.98 * txt_a))
 
 
 class _HudDrawCanvas extends Control:
