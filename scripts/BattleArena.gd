@@ -1598,7 +1598,7 @@ func _update_camera(dt: float) -> void:
 		return
 	var is_touch: bool = GameState.is_touch_active()
 	var target_x: float = (p1.position.x + p2.position.x) * 0.5
-	var mid_x: float = clampf(target_x, 475.0, 805.0) if is_touch else clampf(target_x, 560.0, 720.0)
+	var mid_x: float = clampf(target_x, 475.0, 805.0) if is_touch else clampf(target_x, 510.0, 770.0)
 	if ko_focus_timer > 0.0:
 		var focus_w: float = clampf(ko_focus_timer / 0.78, 0.0, 1.0) * 0.48
 		mid_x = lerpf(mid_x, clampf(ko_focus_pos.x, 520.0, 760.0), focus_w)
@@ -1619,12 +1619,14 @@ func _update_camera(dt: float) -> void:
 		shake_mag = 0.0
 
 	var z: float = lerpf(cam.zoom.x, target_zoom, clampf(dt * 5.0, 0.0, 1.0))
-	var zoom_y_bias: float = lerpf(436.0, 456.0, clampf((z - 0.94) / 0.18, 0.0, 1.0)) if is_touch else 360.0
+	var top_fighter_y: float = minf(p1.position.y, p2.position.y)
+	var air_y_off: float = clampf((Fighter.FLOOR_Y - top_fighter_y - 40.0) * 0.14, 0.0, 26.0)
+	var zoom_y_bias: float = lerpf(436.0, 456.0, clampf((z - 0.94) / 0.18, 0.0, 1.0)) if is_touch else (360.0 - air_y_off)
 	cam.position = cam.position.lerp(Vector2(mid_x, zoom_y_bias), clampf(dt * 7.0, 0.0, 1.0))
 	cam.offset = shake_off
 	cam.rotation = 0.0
 	cam.zoom = Vector2(z, z)
-	stage.set_camera_x(cam.position.x)
+	stage.set_camera_pos(cam.position)
 	if fg_layer != null:
 		fg_layer.queue_redraw()
 

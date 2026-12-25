@@ -1,0 +1,464 @@
+class_name StageDiorama
+extends RefCounted
+## Modular 5-layer 2.5D underwater parallax diorama subsystem (pilot: Coral Reef).
+## Separates sky/god-rays (0.06x), far reef & giant manta (0.22x), mid reef with flocking
+## painted fish & swaying GPU kelp (0.50x), perspective-projected seafloor (1.00x camera-locked),
+## and out-of-focus foreground coral framing (1.34x). Uses GameState.visual_rng exclusively.
+
+const PARALLAX_SKY: float = 0.06
+const PARALLAX_FAR: float = 0.22
+const PARALLAX_MID: float = 0.50
+const PARALLAX_FLOOR: float = 1.00
+const PARALLAX_FG: float = 1.34
+
+var host: Node2D = null
+var stage_id: int = GameState.StageId.CORAL_REEF
+var active: bool = false
+var paused: bool = false
+var time: float = 0.0
+var cam_x: float = 640.0
+var cam_y: float = 360.0
+var climax_heat: float = 0.0
+
+var tex_sky: Texture2D = null
+var tex_far: Texture2D = null
+var tex_mid: Texture2D = null
+var tex_sand: Texture2D = null
+var tex_fg: Texture2D = null
+var tex_manta: Texture2D = null
+var tex_fish: Texture2D = null
+var tex_kelp: Texture2D = null
+
+var _nodes: Array[Node] = []
+var _layer_sky: _DioramaCanvas = null
+var _layer_far: _DioramaCanvas = null
+var _layer_mid: _DioramaCanvas = null
+var _godrays_rect: ColorRect = null
+var _godrays_mat: ShaderMaterial = null
+var _floor_rect: ColorRect = null
+var _floor_mat: ShaderMaterial = null
+var _kelp_nodes: Array[Dictionary] = []
+
+var _manta: Dictionary = {}
+var _fish_schools: Array[Dictionary] = []
+
+
+## Returns true if the given stage_id has a 5-layer 2.5D diorama asset pack enabled.
+static func supports_stage(p_stage_id: int) -> bool:
+	return p_stage_id == GameState.StageId.CORAL_REEF
+
+
+## Removes all spawned diorama child nodes from host cleanly.
+func cleanup() -> void:
+	for n in _nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+	_nodes.clear()
+	_kelp_nodes.clear()
+	_layer_sky = null
+	_layer_far = null
+	_layer_mid = null
+	_godrays_rect = null
+	_godrays_mat = null
+	_floor_rect = null
+	_floor_mat = null
+	active = false
+
+
+## Initializes the 5-layer diorama for p_stage_id as ordered child nodes under p_host.
+func setup(p_host: Node2D, p_stage_id: int) -> bool:
+	cleanup()
+	host = p_host
+	stage_id = p_stage_id
+	if not supports_stage(p_stage_id):
+		return false
+
+	var dir: String = "res://assets/stages/coral_reef/"
+	tex_sky = GameState.load_texture(dir + "sky.jpg")
+	tex_far = GameState.load_texture(dir + "far_reef.png")
+	tex_mid = GameState.load_texture(dir + "mid_reef.png")
+	tex_sand = GameState.load_texture(dir + "sand_tile.jpg")
+	tex_fg = GameState.load_texture(dir + "fg_coral.png")
+	tex_manta = GameState.load_texture(dir + "manta.png")
+	tex_fish = GameState.load_texture(dir + "fish.png")
+	tex_kelp = GameState.load_texture(dir + "kelp.png")
+
+	if tex_sky == null or tex_far == null or tex_mid == null or tex_sand == null:
+		return false
+
+	active = true
+	time = 0.0
+	climax_heat = 0.0
+
+	# Layer 0: Ocean Sky & Surface (z = -30, parallax 0.06x)
+	_layer_sky = _DioramaCanvas.new()
+	_layer_sky.diorama = self
+	_layer_sky.layer_kind = "sky"
+	_layer_sky.z_index = -30
+	host.add_child(_layer_sky)
+	_nodes.append(_layer_sky)
+
+	# Soft volumetric diagonal sunbeams shader (z = -28)
+	var ray_shader: Shader = load("res://shaders/ocean_godrays.gdshader") as Shader
+	if ray_shader != null:
+		_godrays_rect = ColorRect.new()
+		_godrays_rect.position = Vector2(-680.0, -240.0)
+		_godrays_rect.size = Vector2(2640.0, 920.0)
+		_godrays_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_godrays_rect.z_index = -28
+		_godrays_mat = ShaderMaterial.new()
+		_godrays_mat.shader = ray_shader
+		_godrays_mat.set_shader_parameter("ray_color", Color(0.68, 0.99, 1.0, 1.0))
+		_godrays_mat.set_shader_parameter("intensity", 0.24)
+		_godrays_rect.material = _godrays_mat
+		host.add_child(_godrays_rect)
+		_nodes.append(_godrays_rect)
+
+	# Layer 1: Atmospheric Far Reef Silhouettes + Gliding Giant Manta (z = -24, parallax 0.22x)
+	_layer_far = _DioramaCanvas.new()
+	_layer_far.diorama = self
+	_layer_far.layer_kind = "far"
+	_layer_far.z_index = -24
+	host.add_child(_layer_far)
+	_nodes.append(_layer_far)
+
+	# Layer 2: Vibrant Mid-Ground Reef + Flocking Painted Fish Schools (z = -18, parallax 0.50x)
+	_layer_mid = _DioramaCanvas.new()
+	_layer_mid.diorama = self
+	_layer_mid.layer_kind = "mid"
+	_layer_mid.z_index = -18
+	host.add_child(_layer_mid)
+	_nodes.append(_layer_mid)
+
+	# GPU-swaying painted kelp clusters along left & right mid-ground reef terraces (z = -16)
+	var sway_shader: Shader = load("res://shaders/water_sway.gdshader") as Shader
+	if tex_kelp != null:
+		var specs: Array = [
+			{"x": 165.0, "y": 566.0, "sc": 0.62, "flip": false, "ph": 0.2},
+			{"x": 270.0, "y": 572.0, "sc": 0.50, "flip": true, "ph": 1.6},
+			{"x": 385.0, "y": 566.0, "sc": 0.42, "flip": false, "ph": 2.8},
+			{"x": 895.0, "y": 566.0, "sc": 0.44, "flip": true, "ph": 0.9},
+			{"x": 1015.0, "y": 572.0, "sc": 0.54, "flip": false, "ph": 2.1},
+			{"x": 1125.0, "y": 566.0, "sc": 0.64, "flip": true, "ph": 3.4},
+		]
+		for sp_i in range(specs.size()):
+			var sp: Dictionary = specs[sp_i]
+			var spr := Sprite2D.new()
+			spr.texture = tex_kelp
+			spr.centered = true
+			spr.offset = Vector2(0.0, -float(tex_kelp.get_height()) * 0.5)
+			spr.scale = Vector2(-float(sp["sc"]) if bool(sp["flip"]) else float(sp["sc"]), float(sp["sc"]))
+			spr.position = Vector2(float(sp["x"]), float(sp["y"]))
+			spr.z_index = -16
+			var mat: ShaderMaterial = null
+			if sway_shader != null:
+				mat = ShaderMaterial.new()
+				mat.shader = sway_shader
+				mat.set_shader_parameter("sway_amp", 14.0)
+				mat.set_shader_parameter("sway_speed", 1.45 + float(sp_i % 3) * 0.22)
+				mat.set_shader_parameter("phase", float(sp["ph"]))
+				mat.set_shader_parameter("blast_push", 0.0)
+				spr.material = mat
+			host.add_child(spr)
+			_nodes.append(spr)
+			_kelp_nodes.append({
+				"node": spr,
+				"mat": mat,
+				"base_x": float(sp["x"]),
+				"base_y": float(sp["y"]),
+				"push": 0.0,
+			})
+
+	# Layer 3: True 2.5D Perspective Sandy Seafloor Plane (z = -14, 1.00x locked at Fighter.FLOOR_Y)
+	var floor_shader: Shader = load("res://shaders/seafloor_25d.gdshader") as Shader
+	if floor_shader != null:
+		_floor_rect = ColorRect.new()
+		_floor_rect.position = Vector2(-680.0, 526.0)
+		_floor_rect.size = Vector2(2640.0, 540.0)
+		_floor_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_floor_rect.z_index = -14
+		_floor_mat = ShaderMaterial.new()
+		_floor_mat.shader = floor_shader
+		_floor_mat.set_shader_parameter("sand_tex", tex_sand)
+		_floor_mat.set_shader_parameter("plane_left", -680.0)
+		_floor_mat.set_shader_parameter("world_width", 2640.0)
+		_floor_mat.set_shader_parameter("fog_color", Color(0.06, 0.36, 0.48, 1.0))
+		_floor_mat.set_shader_parameter("caustic_color", Color(0.76, 0.99, 1.0, 1.0))
+		_floor_mat.set_shader_parameter("anchor_uv_y", clampf((Fighter.FLOOR_Y - 526.0) / 540.0, 0.05, 0.90))
+		_floor_rect.material = _floor_mat
+		host.add_child(_floor_rect)
+		_nodes.append(_floor_rect)
+
+	_init_wildlife()
+	_sync_uniforms()
+	return true
+
+
+func _init_wildlife() -> void:
+	_manta = {
+		"x": GameState.vrandf_range(340.0, 920.0),
+		"y": 236.0,
+		"vx": 34.0,
+		"phase": GameState.vrandf_range(0.0, TAU),
+		"sc": 0.56,
+	}
+	_fish_schools.clear()
+	var is_web: bool = OS.has_feature("web")
+	var counts: Array = [4 if is_web else 6, 3 if is_web else 5]
+	var tints: Array = [Color(1.0, 0.98, 0.92, 0.92), Color(1.0, 0.68, 0.78, 0.88)]
+	var bases: Array = [Vector2(360.0, 290.0), Vector2(920.0, 335.0)]
+	var dirs: Array = [1.0, -1.0]
+	for si in range(2):
+		var members: Array = []
+		for mi in range(int(counts[si])):
+			members.append({
+				"ox": GameState.vrandf_range(-56.0, 56.0),
+				"oy": GameState.vrandf_range(-28.0, 28.0),
+				"sz": GameState.vrandf_range(0.32, 0.46),
+				"ph": GameState.vrandf_range(0.0, TAU),
+				"panic": Vector2.ZERO,
+			})
+		_fish_schools.append({
+			"cx": float(bases[si].x),
+			"cy": float(bases[si].y),
+			"vx": float(dirs[si]) * GameState.vrandf_range(44.0, 62.0),
+			"tint": tints[si],
+			"phase": GameState.vrandf_range(0.0, TAU),
+			"members": members,
+		})
+
+
+## Updates camera coordinates for parallax layers and shaders (horizon always remains 0.0 deg).
+func set_camera_pos(p: Vector2) -> void:
+	cam_x = p.x
+	cam_y = p.y
+	_sync_uniforms()
+	_queue_layers()
+
+
+## Returns horizontal parallax offset deltas [sky, far, mid, floor, fg] for verification & debugging.
+func get_parallax_offsets(cam_x_val: float) -> Array[float]:
+	var dx: float = cam_x_val - 640.0
+	return [
+		dx * PARALLAX_SKY,
+		dx * PARALLAX_FAR,
+		dx * PARALLAX_MID,
+		dx * PARALLAX_FLOOR,
+		dx * PARALLAX_FG,
+	]
+
+
+## Scatters flocking fish schools and bends nearby swaying kelp fronds outward from combat impacts.
+func scatter_wildlife(world_pos: Vector2, strength: float = 1.0) -> void:
+	if not active:
+		return
+	var st: float = clampf(strength, 0.3, 1.8)
+	for sch in _fish_schools:
+		var sx: float = float(sch["cx"])
+		var sy: float = float(sch["cy"])
+		var away_dir: float = 1.0 if sx >= world_pos.x else -1.0
+		if absf(sx - world_pos.x) < 420.0:
+			sch["vx"] = away_dir * maxf(absf(float(sch["vx"])), 155.0 * st)
+			for m in sch["members"]:
+				m["panic"] = Vector2(
+					away_dir * GameState.vrandf_range(45.0, 125.0) * st,
+					GameState.vrandf_range(-52.0, 32.0) * st
+				)
+	for kn in _kelp_nodes:
+		var kx: float = float(kn["base_x"])
+		var dist: float = absf(kx - world_pos.x)
+		if dist < 440.0:
+			var push_dir: float = 1.0 if kx >= world_pos.x else -1.0
+			var k_falloff: float = 1.0 - (dist / 440.0)
+			kn["push"] = clampf(float(kn["push"]) + push_dir * 1.45 * st * k_falloff, -2.4, 2.4)
+
+
+func set_climax_heat(heat: float) -> void:
+	climax_heat = clampf(heat, 0.0, 1.0)
+
+
+func step(dt: float) -> void:
+	if not active or paused:
+		return
+	time += dt
+
+	# Giant manta glides smoothly behind mid-reef
+	if not _manta.is_empty():
+		_manta["x"] = float(_manta["x"]) + float(_manta["vx"]) * dt
+		if float(_manta["vx"]) > 0.0 and float(_manta["x"]) > 1520.0:
+			_manta["x"] = -240.0
+		elif float(_manta["vx"]) < 0.0 and float(_manta["x"]) < -240.0:
+			_manta["x"] = 1520.0
+
+	# Coordinated fish schools swim & recover smoothly from scatter bursts
+	for sch in _fish_schools:
+		var cur_vx: float = float(sch["vx"])
+		var base_spd: float = 52.0 * (1.0 if cur_vx >= 0.0 else -1.0)
+		sch["vx"] = lerpf(cur_vx, base_spd, clampf(dt * 1.6, 0.0, 1.0))
+		sch["cx"] = float(sch["cx"]) + float(sch["vx"]) * dt
+		if float(sch["cx"]) > 1480.0:
+			sch["cx"] = -200.0
+		elif float(sch["cx"]) < -200.0:
+			sch["cx"] = 1480.0
+		for m in sch["members"]:
+			m["panic"] = Vector2(m["panic"]).lerp(Vector2.ZERO, clampf(dt * 2.1, 0.0, 1.0))
+
+	# Update kelp positions (0.50x parallax) and shockwave bend decay
+	var px_mid: float = (cam_x - 640.0) * (1.0 - PARALLAX_MID)
+	for kn in _kelp_nodes:
+		kn["push"] = lerpf(float(kn["push"]), 0.0, clampf(dt * 3.2, 0.0, 1.0))
+		var spr: Sprite2D = kn["node"]
+		if is_instance_valid(spr):
+			spr.position = Vector2(float(kn["base_x"]) + px_mid * 0.65, float(kn["base_y"]))
+		var mat: ShaderMaterial = kn["mat"]
+		if mat != null:
+			mat.set_shader_parameter("blast_push", float(kn["push"]))
+
+	_sync_uniforms()
+	_queue_layers()
+
+
+func _sync_uniforms() -> void:
+	if _godrays_mat != null:
+		_godrays_mat.set_shader_parameter("cam_x", cam_x)
+		_godrays_mat.set_shader_parameter("time", time)
+		_godrays_mat.set_shader_parameter("climax_heat", climax_heat)
+	if _floor_mat != null:
+		_floor_mat.set_shader_parameter("cam_x", cam_x)
+		_floor_mat.set_shader_parameter("time", time)
+		_floor_mat.set_shader_parameter("climax_heat", climax_heat)
+
+
+func _queue_layers() -> void:
+	if _layer_sky != null:
+		_layer_sky.queue_redraw()
+	if _layer_far != null:
+		_layer_far.queue_redraw()
+	if _layer_mid != null:
+		_layer_mid.queue_redraw()
+
+
+func _draw_layer(canvas: CanvasItem, kind: String) -> void:
+	if not active:
+		return
+	var dx: float = cam_x - 640.0
+	var dy: float = cam_y - 360.0
+	var min_x: float = -720.0
+	var max_x: float = 2000.0
+	var span_w: float = max_x - min_x
+
+	match kind:
+		"sky":
+			if tex_sky == null:
+				return
+			var off_x: float = -dx * PARALLAX_SKY
+			var off_y: float = -dy * 0.06
+			canvas.draw_rect(Rect2(min_x, -420.0, span_w, 420.0), Color("#084f6b"))
+			canvas.draw_rect(Rect2(min_x, 540.0, span_w, 480.0), Color("#0d586e"))
+			var sw: float = 1620.0
+			var sh: float = 640.0
+			var sx: float = -170.0 + off_x
+			canvas.draw_texture_rect(tex_sky, Rect2(sx, -80.0 + off_y, sw, sh), false)
+			# Seamless mirrored extension for ultra-wide mobile viewports
+			if sx > min_x:
+				canvas.draw_set_transform(Vector2(sx, 0.0), 0.0, Vector2(-1.0, 1.0))
+				canvas.draw_texture_rect(tex_sky, Rect2(0.0, -80.0 + off_y, sw, sh), false)
+				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if sx + sw < max_x:
+				canvas.draw_set_transform(Vector2(sx + sw * 2.0, 0.0), 0.0, Vector2(-1.0, 1.0))
+				canvas.draw_texture_rect(tex_sky, Rect2(0.0, -80.0 + off_y, sw, sh), false)
+				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		"far":
+			var off_x: float = -dx * PARALLAX_FAR
+			var off_y: float = -dy * 0.14
+			if tex_far != null:
+				var fw: float = 1480.0
+				var fh: float = 430.0
+				var fx: float = -100.0 + off_x
+				canvas.draw_texture_rect(tex_far, Rect2(fx, 148.0 + off_y, fw, fh), false, Color(0.86, 0.98, 1.0, 0.94))
+				if fx > min_x:
+					canvas.draw_set_transform(Vector2(fx, 0.0), 0.0, Vector2(-1.0, 1.0))
+					canvas.draw_texture_rect(tex_far, Rect2(0.0, 148.0 + off_y, fw, fh), false, Color(0.86, 0.98, 1.0, 0.94))
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				if fx + fw < max_x:
+					canvas.draw_set_transform(Vector2(fx + fw * 2.0, 0.0), 0.0, Vector2(-1.0, 1.0))
+					canvas.draw_texture_rect(tex_far, Rect2(0.0, 148.0 + off_y, fw, fh), false, Color(0.86, 0.98, 1.0, 0.94))
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+			# Giant painted manta gliding BEHIND mid-ground reefs!
+			if tex_manta != null and not _manta.is_empty():
+				var mx: float = float(_manta["x"]) + off_x * 0.85
+				var my: float = float(_manta["y"]) + off_y + sin(time * 0.85 + float(_manta["phase"])) * 16.0
+				var flap_y: float = 1.0 + sin(time * 2.1 + float(_manta["phase"])) * 0.08
+				var sc: float = float(_manta["sc"])
+				var dir_m: float = 1.0 if float(_manta["vx"]) >= 0.0 else -1.0
+				var mw: float = float(tex_manta.get_width()) * sc
+				var mh: float = float(tex_manta.get_height()) * sc
+				canvas.draw_set_transform(Vector2(mx, my), sin(time * 0.7 + float(_manta["phase"])) * 0.05, Vector2(dir_m, flap_y))
+				canvas.draw_texture_rect(tex_manta, Rect2(-mw * 0.5, -mh * 0.5, mw, mh), false, Color(0.76, 0.94, 1.0, 0.78))
+				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+			# Subtle atmospheric underwater haze separating Layer 1 from Layer 2
+			canvas.draw_rect(Rect2(min_x, 310.0 + off_y, span_w, 260.0), Color(0.08, 0.50, 0.62, 0.14))
+
+		"mid":
+			var off_x: float = -dx * PARALLAX_MID
+			var off_y: float = -dy * 0.28
+			if tex_mid != null:
+				var mw_r: float = 1480.0
+				var mh_r: float = 475.0
+				var mx_r: float = -100.0 + off_x
+				canvas.draw_texture_rect(tex_mid, Rect2(mx_r, 98.0 + off_y, mw_r, mh_r), false)
+				if mx_r > min_x:
+					canvas.draw_set_transform(Vector2(mx_r, 0.0), 0.0, Vector2(-1.0, 1.0))
+					canvas.draw_texture_rect(tex_mid, Rect2(0.0, 98.0 + off_y, mw_r, mh_r), false)
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				if mx_r + mw_r < max_x:
+					canvas.draw_set_transform(Vector2(mx_r + mw_r * 2.0, 0.0), 0.0, Vector2(-1.0, 1.0))
+					canvas.draw_texture_rect(tex_mid, Rect2(0.0, 98.0 + off_y, mw_r, mh_r), false)
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+			# Coordinated flocking schools of painted tropical reef fish
+			if tex_fish != null:
+				var fw_s: float = float(tex_fish.get_width())
+				var fh_s: float = float(tex_fish.get_height())
+				for sch in _fish_schools:
+					var sc_dir: float = 1.0 if float(sch["vx"]) >= 0.0 else -1.0
+					var tint: Color = sch["tint"]
+					var scx: float = float(sch["cx"]) + off_x * 0.90
+					var scy: float = float(sch["cy"]) + off_y + sin(time * 1.4 + float(sch["phase"])) * 14.0
+					for m in sch["members"]:
+						var pan: Vector2 = m["panic"]
+						var fx_m: float = scx + float(m["ox"]) + pan.x
+						var fy_m: float = scy + float(m["oy"]) + pan.y + sin(time * 3.2 + float(m["ph"])) * 6.0
+						var sz: float = float(m["sz"])
+						var wobble_x: float = 1.0 + sin(time * 8.5 + float(m["ph"])) * 0.07
+						canvas.draw_set_transform(Vector2(fx_m, fy_m), sin(time * 2.4 + float(m["ph"])) * 0.08, Vector2(sc_dir * wobble_x, 1.0))
+						canvas.draw_texture_rect(tex_fish, Rect2(-fw_s * sz * 0.5, -fh_s * sz * 0.5, fw_s * sz, fh_s * sz), false, tint)
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Draws out-of-focus backlit foreground coral framing at 1.34x parallax along outer screen corners (z = 12).
+func draw_foreground(canvas: CanvasItem, cam_x_val: float) -> void:
+	if not active or tex_fg == null:
+		return
+	var px: float = (cam_x_val - 640.0) * PARALLAX_FG
+	var sway_l: float = sin(time * 1.15) * 8.0
+	var sway_r: float = sin(time * 1.05 + 1.8) * 8.0
+	var fw: float = 340.0
+	var fh: float = 280.0
+	# Tucked cleanly at lower outer corners so center arena & mobile touch zones stay clear!
+	canvas.draw_texture_rect(tex_fg, Rect2(-180.0 - px * 0.35 + sway_l, 528.0, fw, fh), false, Color(1.0, 1.0, 1.0, 0.72))
+	canvas.draw_set_transform(Vector2(1460.0 - px * 0.35 + sway_r, 528.0), 0.0, Vector2(-1.0, 1.0))
+	canvas.draw_texture_rect(tex_fg, Rect2(0.0, 0.0, fw, fh), false, Color(1.0, 1.0, 1.0, 0.72))
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+class _DioramaCanvas extends Node2D:
+	var diorama: StageDiorama = null
+	var layer_kind: String = "sky"
+
+	func _draw() -> void:
+		if diorama != null:
+			diorama._draw_layer(self, layer_kind)

@@ -8,6 +8,8 @@ var bg_tex: Texture2D = null
 var caustics_rect: ColorRect = null
 var time: float = 0.0
 var cam_x: float = 640.0
+var cam_y: float = 360.0
+var diorama: StageDiorama = null
 var bubbles: Array[Dictionary] = []
 var critters: Array[Dictionary] = []
 var kelp_strands: Array[Dictionary] = []
@@ -324,6 +326,15 @@ func set_boss_phase2(active: bool) -> void:
 
 func set_camera_x(x: float) -> void:
 	cam_x = x
+	if diorama != null and diorama.active:
+		diorama.set_camera_pos(Vector2(cam_x, cam_y))
+
+
+func set_camera_pos(p: Vector2) -> void:
+	cam_x = p.x
+	cam_y = p.y
+	if diorama != null and diorama.active:
+		diorama.set_camera_pos(p)
 
 
 ## Records persistent floor scorch, crack, or ink puddle decals on the arena ground plane.
@@ -501,6 +512,20 @@ func setup(p_stage_id: int) -> void:
 					"p": GameState.vrandf_range(0.0, TAU),
 				})
 	_setup_caustics_shader()
+	if diorama != null:
+		diorama.cleanup()
+		diorama = null
+	if StageDiorama.supports_stage(stage_id):
+		var dio := StageDiorama.new()
+		if dio.setup(self, stage_id):
+			diorama = dio
+			if caustics_rect != null and is_instance_valid(caustics_rect):
+				caustics_rect.queue_free()
+				caustics_rect = null
+			critters.clear()
+			_giant_sil = {}
+			kelp_strands.clear()
+			diorama.set_camera_pos(Vector2(cam_x, cam_y))
 
 
 func _setup_caustics_shader() -> void:
@@ -548,10 +573,15 @@ func trigger_super_flash(col: Color) -> void:
 ## Syncs normalized combat intensity (0..1) so ambient arena glow and embers pulse harder near climax.
 func set_climax_heat(heat: float) -> void:
 	climax_heat = clampf(heat, 0.0, 1.0)
+	if diorama != null and diorama.active:
+		diorama.set_climax_heat(climax_heat)
 
 
 ## Startles nearby background wildlife away from a heavy impact, wall break, super, or KO.
 func scatter_wildlife(origin: Vector2, strength: float = 1.0) -> void:
+	if diorama != null and diorama.active:
+		diorama.scatter_wildlife(origin, strength)
+		return
 	var boost: float = clampf(strength, 0.35, 1.8)
 	for c in critters:
 		var dx: float = float(c["x"]) - origin.x
@@ -575,28 +605,31 @@ func draw_foreground_layer(canvas: CanvasItem, cam_x_val: float) -> void:
 		GameState.StageId.ABYSSAL_TRENCH: fg_col = Color(0.008, 0.018, 0.048, 0.34)
 		GameState.StageId.KRAKEN_THRONE: fg_col = Color(0.025, 0.008, 0.045, 0.32)
 
-	# Outer corner foreground kelp/coral framing (parallax 1.26x, soft rounded silhouettes tucked low at screen edges)
-	var fg_anchors: Array = [
-		[wb.x + 140.0, 1.0, 96.0],
-		[-115.0, 1.0, 82.0],
-		[1395.0, -1.0, 82.0],
-		[wb.y - 140.0, -1.0, 96.0],
-	]
-	for fa in fg_anchors:
-		var ax: float = float(fa[0]) - px * 0.26
-		var side_s: float = float(fa[1])
-		var fh: float = float(fa[2])
-		var sway: float = sin(time * 1.45 + ax * 0.01) * 8.0
-		var poly := PackedVector2Array([
-			Vector2(ax - side_s * 96.0, 790.0),
-			Vector2(ax - side_s * 74.0 + sway * 0.2, 728.0 - fh * 0.42),
-			Vector2(ax - side_s * 38.0 + sway * 0.5, 724.0 - fh * 0.78),
-			Vector2(ax - side_s * 8.0 + sway * 0.7, 722.0 - fh * 0.90),
-			Vector2(ax + side_s * 24.0 + sway * 0.5, 726.0 - fh * 0.74),
-			Vector2(ax + side_s * 54.0 + sway * 0.3, 732.0 - fh * 0.44),
-			Vector2(ax + side_s * 88.0, 790.0),
-		])
-		canvas.draw_colored_polygon(poly, fg_col)
+	# Outer corner foreground kelp/coral framing (parallax 1.34x painted DoF sprites on Coral Reef pilot)
+	if diorama != null and diorama.active:
+		diorama.draw_foreground(canvas, cam_x_val)
+	else:
+		var fg_anchors: Array = [
+			[wb.x + 140.0, 1.0, 96.0],
+			[-115.0, 1.0, 82.0],
+			[1395.0, -1.0, 82.0],
+			[wb.y - 140.0, -1.0, 96.0],
+		]
+		for fa in fg_anchors:
+			var ax: float = float(fa[0]) - px * 0.26
+			var side_s: float = float(fa[1])
+			var fh: float = float(fa[2])
+			var sway: float = sin(time * 1.45 + ax * 0.01) * 8.0
+			var poly := PackedVector2Array([
+				Vector2(ax - side_s * 96.0, 790.0),
+				Vector2(ax - side_s * 74.0 + sway * 0.2, 728.0 - fh * 0.42),
+				Vector2(ax - side_s * 38.0 + sway * 0.5, 724.0 - fh * 0.78),
+				Vector2(ax - side_s * 8.0 + sway * 0.7, 722.0 - fh * 0.90),
+				Vector2(ax + side_s * 24.0 + sway * 0.5, 726.0 - fh * 0.74),
+				Vector2(ax + side_s * 54.0 + sway * 0.3, 732.0 - fh * 0.44),
+				Vector2(ax + side_s * 88.0, 790.0),
+			])
+			canvas.draw_colored_polygon(poly, fg_col)
 
 	# Soft drifting foreground plankton / bioluminescent motes
 	if GameState.tex_glow != null:
@@ -613,6 +646,9 @@ func _process(dt: float) -> void:
 	if paused:
 		return
 	time += dt
+	if diorama != null and diorama.active:
+		diorama.paused = paused
+		diorama.step(dt)
 	if ko_flash_timer > 0.0:
 		ko_flash_timer = maxf(0.0, ko_flash_timer - dt)
 	if super_flash_alpha > 0.0:
@@ -784,8 +820,9 @@ func _draw() -> void:
 	var min_x: float = wb.x
 	var max_x: float = wb.y
 	var span_w: float = max_x - min_x
-	# 1. Painted high-res anime underwater background with subtle Parallax depth!
-	if bg_tex != null:
+	# 1. Painted high-res anime underwater background (skipped when 5-layer 2.5D diorama handles backdrop!)
+	var use_diorama: bool = (diorama != null and diorama.active)
+	if not use_diorama and bg_tex != null:
 		var is_throne: bool = (stage_id == GameState.StageId.KRAKEN_THRONE)
 		var bg_y: float = -188.0 if is_throne else -132.0
 		var bg_h: float = 940.0 if is_throne else 900.0
@@ -871,7 +908,7 @@ func _draw() -> void:
 				draw_set_transform(Vector2(sh_x, Fighter.FLOOR_Y + 18.0), 0.0, Vector2(sh_w / 32.0, 0.22))
 				draw_circle(Vector2.ZERO, 32.0, Color(ray_col.r, ray_col.g, ray_col.b, ray_col.a * 1.6))
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	else:
+	elif not use_diorama:
 		# Graceful fallback gradient if texture is unavailable
 		draw_rect(Rect2(min_x, -120.0, span_w, 980.0), Color("#083344"))
 		draw_rect(Rect2(min_x, Fighter.FLOOR_Y, span_w, 260.0), Color("#264653"))
