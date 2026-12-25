@@ -29,17 +29,24 @@ static func reset_training_positions(a: BattleArena) -> void:
 	SfxPlayer.play("ui_confirm", 0.04, -7.0)
 
 
-## Computes exact frame advantage (+adv / -disadv) on hit or block for the Training HUD.
-static func record_frame_advantage(a: BattleArena, attacker: Fighter, defender: Fighter) -> void:
-	if attacker == null or defender == null or a.hud == null:
-		return
+## Computes exact frame advantage (+adv / -disadv) on hit or block for HUD & live glint cues.
+static func compute_frame_advantage(attacker: Fighter, defender: Fighter) -> int:
+	if attacker == null or defender == null:
+		return 0
 	var def_stun: float = defender.state_timer if defender.state in [Fighter.State.HITSTUN, Fighter.State.BLOCKSTUN, Fighter.State.KNOCKDOWN] else 0.0
 	var atk_rem: float = 0.0
 	if attacker.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE, Fighter.State.ATTACK_RECOVERY]:
 		atk_rem = attacker.state_timer
 		if attacker.state == Fighter.State.ATTACK_ACTIVE:
 			atk_rem += float(attacker.current_move.get("recovery", 0.0))
-	a.hud.training_frame_adv = int(roundf((def_stun - atk_rem) * 60.0))
+	return int(roundf((def_stun - atk_rem) * 60.0))
+
+
+## Computes and displays exact frame advantage (+adv / -disadv) on the Training HUD.
+static func record_frame_advantage(a: BattleArena, attacker: Fighter, defender: Fighter) -> void:
+	if attacker == null or defender == null or a.hud == null:
+		return
+	a.hud.training_frame_adv = compute_frame_advantage(attacker, defender)
 	a.hud.training_frame_adv_timer = 2.6
 
 

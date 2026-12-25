@@ -240,6 +240,7 @@ func _ready() -> void:
 		f.ink_synergy_requested.connect(_on_ink_synergy_requested)
 		f.surge_triggered.connect(_on_surge_triggered)
 		f.projectile_shield_triggered.connect(_on_projectile_shield)
+		f.reversal_triggered.connect(_on_reversal_triggered)
 	p2.boss_phase2_triggered.connect(_on_boss_phase2_triggered)
 
 	_start_new_match()
@@ -1306,12 +1307,29 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		if is_punish:
 			SfxPlayer.play("counter_hit", 0.02, -3.0, 0.84, hit_pt.x)
 			SfxPlayer.play("heavy_hit", 0.03, -2.5, 0.80, hit_pt.x)
+			SfxPlayer.duck_music(0.32)
+			hud.push_combat_badge(attacker.player_idx, GameState.t("badge_punish"), Color("#ff4d6d"))
 		elif is_counter:
 			SfxPlayer.play("counter_hit", 0.03, -4.5, -1.0, hit_pt.x)
+			if is_heavy:
+				SfxPlayer.duck_music(0.24)
+			hud.push_combat_badge(attacker.player_idx, GameState.t("badge_counter"), Color("#fde047"))
 		if is_gc:
 			SfxPlayer.play("guard_crush", 0.04, -2.5, 1.0, hit_pt.x)
+			SfxPlayer.duck_music(0.32)
+			hud.push_combat_badge(attacker.player_idx, GameState.t("badge_guard_crush"), Color("#fb7185"))
 		elif (not is_training) and (not _first_strike_awarded) and outcome == "hit":
 			_first_strike_awarded = true
+			attacker.ink = minf(Fighter.INK_MAX, attacker.ink + 12.0)
+			hud.push_combat_badge(attacker.player_idx, GameState.t("badge_first_attack"), Color("#38bdf8"))
+			SfxPlayer.play("ui_confirm", 0.03, -6.0, 1.24, hit_pt.x)
+		var m_tag_aa: String = str(move_data.get("tag", ""))
+		var is_anti_air: bool = (not defender.grounded) and (m_tag_aa in ["anti_air", "mimic_manta", "fire_upper"] or m_tag_aa.begins_with("cmd_8h_"))
+		if is_anti_air and outcome == "hit":
+			hud.push_combat_badge(attacker.player_idx, GameState.t("badge_anti_air"), Color("#38bdf8"))
+			vfx.spawn("ring", hit_pt, Color("#38bdf8"))
+			_trigger_shockwave(hit_pt, 0.018, 0.34, 0.22)
+			SfxPlayer.play("counter_hit", 0.02, -5.0, 1.24, hit_pt.x)
 		if is_heavy or is_super or outcome == "ko":
 			SfxPlayer.play_vocal(str(defender.data.get("codename", "")), "hurt", defender.position.x)
 		SfxPlayer.rumble(defender.player_idx, 0.7 if outcome == "ko" else (0.45 if is_heavy else 0.2), 0.9 if outcome == "ko" else (0.65 if is_heavy else 0.25), 0.28 if outcome == "ko" else (0.14 if is_heavy else 0.08))
@@ -1406,13 +1424,32 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			slowmo_timer = 1.15 if is_match_ko else 0.95
 			dramatic_zoom = 0.30 if is_match_ko else 0.24
 			shake_mag = 22.0
+	elif outcome == "parried":
+		hud.push_combat_badge(defender.player_idx, GameState.t("badge_parry"), Color("#ffd166"))
+		hitstop_timer = 0.06
+	elif outcome == "teched":
+		hud.push_combat_badge(defender.player_idx, GameState.t("badge_throw_tech"), Color("#2dd4bf"))
+		hitstop_timer = 0.045
 	elif outcome == "blocked" or outcome == "armor":
-		if is_training and outcome == "blocked":
-			TrainingManager.record_frame_advantage(self, attacker, defender)
 		if outcome == "blocked":
+			var adv_f: int = TrainingManager.compute_frame_advantage(attacker, defender)
+			if is_training:
+				hud.training_frame_adv = adv_f
+				hud.training_frame_adv_timer = 2.6
+			if adv_f <= -5:
+				vfx.spawn("adv_minus", attacker.position + Vector2(0.0, -56.0), Color("#fb7185"))
+				vfx.spawn("adv_plus", defender.position + Vector2(0.0, -56.0), Color("#38bdf8"))
+			elif adv_f >= 2:
+				vfx.spawn("adv_plus", attacker.position + Vector2(0.0, -56.0), Color("#38bdf8"))
 			attacker.on_blaze_block_pressure()
 		hitstop_timer = 0.035
 		shake_mag = 4.0
+
+
+func _on_reversal_triggered(f: Fighter) -> void:
+	vfx.spawn("ring", f.position + Vector2(0.0, -56.0), Color("#fde047"))
+	SfxPlayer.play("ui_confirm", 0.03, -6.0, 1.25, f.position.x)
+	hud.push_combat_badge(f.player_idx, GameState.t("badge_reversal"), Color("#fde047"))
 
 
 func _on_spawn_projectile(proj: Projectile) -> void:

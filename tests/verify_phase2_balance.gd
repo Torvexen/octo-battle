@@ -278,6 +278,36 @@ func _run() -> void:
 	gs.training_dummy_mode = gs.DummyMode.STAND
 	print("FULL_UPGRADE_P0_P3_OK")
 
+	# 4d. Verify Advanced Combat Feedback & PWA standalone manifest config
+	ar.hud.push_combat_badge(0, "BADGE_1", Color("#38bdf8"))
+	ar.hud.push_combat_badge(0, "BADGE_2", Color("#fde047"))
+	ar.hud.push_combat_badge(0, "BADGE_3", Color("#fb7185"))
+	_chk(ar.hud.p1_combat_badges.size() == 2, "Combat badge feed must cap at 2 per side")
+	ar.hud.p1_combat_badges.clear()
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p1.state = ar.p1.State.HITSTUN
+	ar.p1.state_timer = 0.005
+	ar.p1.step_fighter(1.0 / 60.0, {}, ar.p2, true)
+	_chk(ar.p1.reversal_window > 0.0, "Exiting HITSTUN must open wakeup reversal_window")
+	var rev_seen: Array[bool] = [false]
+	ar.p1.reversal_triggered.connect(func(_f): rev_seen[0] = true)
+	ar.p1._begin_move({"tag": "special_cast", "is_special": true, "startup": 0.1, "active": 0.1, "recovery": 0.2})
+	_chk(rev_seen[0], "Starting a Special inside reversal_window must emit reversal_triggered")
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p2.reset_for_round(680.0, -1, false)
+	ar.p1.state = ar.p1.State.ATTACK_RECOVERY
+	ar.p1.state_timer = 0.30
+	ar.p2.state = ar.p2.State.BLOCKSTUN
+	ar.p2.state_timer = 0.16
+	var adv_bad: int = tm_cls.compute_frame_advantage(ar.p1, ar.p2)
+	_chk(adv_bad <= -5, "Blocked punishable move must report <= -5f advantage, got %d" % adv_bad)
+	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
+	var ep_txt: String = ep_f.get_as_text() if ep_f != null else ""
+	if ep_f != null:
+		ep_f.close()
+	_chk(ep_txt.contains("progressive_web_app/display=1"), "PWA display must be set to standalone (1)")
+	print("COMBAT_FEEDBACK_PWA_OK adv_bad=%df" % adv_bad)
+
 	ar.queue_free()
 	await process_frame
 

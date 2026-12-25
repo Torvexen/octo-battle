@@ -31,6 +31,8 @@ var training_last_dmg: int = 0
 var training_frame_adv: int = 0
 var training_frame_adv_timer: float = 0.0
 var survival_wave: int = 1
+var p1_combat_badges: Array[Dictionary] = []
+var p2_combat_badges: Array[Dictionary] = []
 var train_hitbox_btn: Button
 var replay_takeover_btn: Button
 var input_history: Array[Dictionary] = []
@@ -367,6 +369,14 @@ func show_banner(main_txt: String, sub_txt: String = "", col: Color = Color("#ff
 	show_vs_splash = is_vs
 
 
+## Pushes a sleek SF6-style side combat feed badge (max 2 stacked per side to prevent visual clutter).
+func push_combat_badge(player_idx: int, label: String, col: Color) -> void:
+	var list: Array[Dictionary] = p1_combat_badges if player_idx == 0 else p2_combat_badges
+	list.push_front({"label": label, "col": col, "age": 0.0, "life": 1.65})
+	while list.size() > 2:
+		list.pop_back()
+
+
 ## Triggers the full-width anime portrait slash Cut-in when a fighter unleashes an 8-Arm Super.
 func trigger_super_cutin(attacker: Fighter) -> void:
 	cutin_timer = cutin_duration
@@ -505,6 +515,13 @@ func _process(dt: float) -> void:
 				show_vs_splash = false
 		if training_frame_adv_timer > 0.0:
 			training_frame_adv_timer = maxf(0.0, training_frame_adv_timer - dt)
+		for b_list in [p1_combat_badges, p2_combat_badges]:
+			var bi: int = b_list.size() - 1
+			while bi >= 0:
+				b_list[bi]["age"] = float(b_list[bi]["age"]) + dt
+				if float(b_list[bi]["age"]) >= float(b_list[bi]["life"]):
+					b_list.remove_at(bi)
+				bi -= 1
 		if replay_takeover_btn != null:
 			replay_takeover_btn.visible = is_replay_mode
 			replay_takeover_btn.text = GameState.t("replay_takeover_touch" if GameState.is_touch_active() else "replay_takeover")
@@ -1325,6 +1342,10 @@ class _HudDrawCanvas extends Control:
 		_draw_arm_status_bar(Vector2(720.0, 70.0), hud.p2.arm_system, false, f_reg)
 		_draw_trait_gauge(Vector2(720.0, 88.0), hud.p2, false, f_bold)
 
+		# --- SF6-STYLE SIDE COMBAT FEED BADGES (outer edges, never occluding fighters) ---
+		_draw_combat_badges(hud.p1_combat_badges, true, f_bold)
+		_draw_combat_badges(hud.p2_combat_badges, false, f_bold)
+
 		# --- INK / SUPER METER FRAMES & BURST BADGES ---
 		var cd1: float = clampf(hud.p1.special_cooldown / maxf(hud.p1.special_cooldown_max, 0.1), 0.0, 1.0)
 		var cd2: float = clampf(hud.p2.special_cooldown / maxf(hud.p2.special_cooldown_max, 0.1), 0.0, 1.0)
@@ -1539,6 +1560,33 @@ class _HudDrawCanvas extends Control:
 		GameState.draw_ui_text(self, font, Vector2(tx, 166.0), sub_super, HORIZONTAL_ALIGNMENT_CENTER, 820.0, 17, Color(c.r, c.g, c.b, fade_out))
 		GameState.draw_ui_text(self, font, Vector2(tx + 3.0, 219.0), hud.cutin_title, HORIZONTAL_ALIGNMENT_CENTER, 820.0, title_pop, Color(0.0, 0.0, 0.0, 0.9 * fade_out))
 		GameState.draw_ui_text(self, font, Vector2(tx, 216.0), hud.cutin_title, HORIZONTAL_ALIGNMENT_CENTER, 820.0, title_pop, Color(1.0, 0.88, 0.30, fade_out))
+
+
+	func _draw_combat_badges(badges: Array[Dictionary], is_left: bool, f_bold: Font) -> void:
+		if badges.is_empty():
+			return
+		var is_t: bool = GameState.is_touch_active()
+		var base_y: float = 152.0 if is_t else 148.0
+		var step_y: float = 26.0 if is_t else 28.0
+		var bw: float = 196.0
+		var bh: float = 22.0 if is_t else 24.0
+		for i in range(badges.size()):
+			var b: Dictionary = badges[i]
+			var age: float = float(b["age"])
+			var life: float = maxf(0.1, float(b["life"]))
+			var slide_k: float = clampf(age / 0.10, 0.0, 1.0)
+			var slide_e: float = 1.0 - pow(1.0 - slide_k, 3.0)
+			var fade_out: float = 1.0 if age < life - 0.30 else clampf((life - age) / 0.30, 0.0, 1.0)
+			var off_x: float = (1.0 - slide_e) * (-bw if is_left else bw)
+			var bx: float = (18.0 if is_left else (1262.0 - bw)) + off_x
+			var by: float = base_y + float(i) * step_y
+			var col: Color = b["col"]
+			var bg := Color(0.025, 0.065, 0.145, 0.88 * fade_out)
+			var bd := Color(col.r, col.g, col.b, 0.95 * fade_out)
+			GameState.draw_ocean_card(self, Rect2(bx, by, bw, bh), bg, bd, 8, 2, 4)
+			var accent_x: float = (bx + 4.0) if is_left else (bx + bw - 8.0)
+			draw_rect(Rect2(accent_x, by + 4.0, 4.0, bh - 8.0), Color(col.r, col.g, col.b, fade_out), true)
+			GameState.draw_ui_text(self, f_bold, Vector2(bx + 12.0, by + bh - 6.0), str(b["label"]), HORIZONTAL_ALIGNMENT_CENTER, bw - 24.0, 12, Color(col.r, col.g, col.b, fade_out).lerp(Color(1.0, 1.0, 1.0, fade_out), 0.35))
 
 
 	func _draw_skew_bar(x: float, y: float, w: float, h: float, skew: float, ratio: float, col: Color, pad: float) -> void:

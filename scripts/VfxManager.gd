@@ -158,6 +158,12 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 		"low_flash":
 			rings.append({"pos": pos, "r": 6.0, "max_r": 46.0, "col": Color("#38bdf8"), "life": 0.18, "age": 0.0, "w": 4.2})
 			_spawn_streaks(pos, Color("#7dd3fc"), 5, 220.0)
+		"adv_plus":
+			rings.append({"pos": pos, "r": 12.0, "max_r": 56.0, "col": Color("#38bdf8"), "life": 0.22, "age": 0.0, "w": 4.2})
+			_spawn_streaks(pos, Color("#7dd3fc"), 5, 210.0)
+		"adv_minus":
+			rings.append({"pos": pos, "r": 10.0, "max_r": 52.0, "col": Color("#fb7185"), "life": 0.24, "age": 0.0, "w": 4.5})
+			_spawn_streaks(pos, Color("#fb7185"), 5, 195.0)
 		"super_ring":
 			rings.append({"pos": pos, "r": 20.0, "max_r": 235.0, "col": col, "life": 0.44, "age": 0.0, "w": 9.0})
 			rings.append({"pos": pos, "r": 14.0, "max_r": 155.0, "col": Color.WHITE, "life": 0.30, "age": 0.0, "w": 5.0})

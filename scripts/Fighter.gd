@@ -16,6 +16,7 @@ signal ink_veil_requested(fighter: Fighter)
 signal ink_synergy_requested(fighter: Fighter)
 signal surge_triggered(fighter: Fighter)
 signal projectile_shield_triggered(fighter: Fighter, radius: float)
+signal reversal_triggered(fighter: Fighter)
 
 enum HitHeight { MID, HIGH, LOW, OVERHEAD }
 
@@ -151,6 +152,7 @@ var counter_hits_left: int = 0
 var light_chain_step: int = 0
 var parry_window: float = 0.0
 var parry_cooldown: float = 0.0
+var reversal_window: float = 0.0
 var prev_block_held: bool = false
 var grapple_tech_timer: float = 0.0
 var wall_bounce_used: bool = false
@@ -395,6 +397,7 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	light_chain_step = 0
 	parry_window = 0.0
 	parry_cooldown = 0.0
+	reversal_window = 0.0
 	block_held = false
 	prev_block_held = false
 	grapple_tech_timer = 0.0
@@ -616,6 +619,8 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		parry_window = maxf(0.0, parry_window - dt)
 	if parry_cooldown > 0.0:
 		parry_cooldown = maxf(0.0, parry_cooldown - dt)
+	if reversal_window > 0.0:
+		reversal_window = maxf(0.0, reversal_window - dt)
 	if grapple_tech_timer > 0.0:
 		grapple_tech_timer = maxf(0.0, grapple_tech_timer - dt)
 	if bool(inp.get("light_just", false)):
@@ -861,6 +866,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			_apply_physics(dt)
 			if state_timer <= 0.0:
 				state = State.IDLE if grounded else State.AIRBORNE
+				reversal_window = 0.11
 
 		State.KNOCKDOWN:
 			state_timer -= dt
@@ -870,6 +876,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 				state = State.GETUP
 				state_timer = 0.24
 				invuln_timer = 0.30
+				reversal_window = 0.26
 				wakeup_roll_dir = int(signf(move_x)) if (can_control and absf(move_x) > 0.35) else 0
 				if wakeup_roll_dir != 0:
 					SfxPlayer.play("jet_dash", 0.1, -9.0)
@@ -1507,6 +1514,9 @@ func _start_super(_opponent: Fighter) -> void:
 
 
 func _begin_move(move_dict: Dictionary) -> void:
+	if reversal_window > 0.0 and (bool(move_dict.get("is_special", false)) or bool(move_dict.get("is_super", false)) or str(move_dict.get("tag", "")).begins_with("cmd_4s_")):
+		reversal_window = 0.0
+		reversal_triggered.emit(self)
 	FighterCombat.begin_move(self, move_dict)
 
 
