@@ -469,11 +469,14 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				elif low_or_fwd < 0.50:
 					inp["move_x"] = dir_to_opp
 			elif roll < 0.72:
-				if difficulty >= GameState.AIDifficulty.MEDIUM and randf() < 0.42:
+				if difficulty >= GameState.AIDifficulty.MEDIUM and randf() < 0.56:
+					var h_roll: float = randf()
 					if opp.is_crouch_guarding():
-						inp["move_x"] = dir_to_opp
-					else:
-						inp["down"] = true
+						inp["move_x"] = dir_to_opp # 6H Overhead!
+					elif h_roll < 0.34:
+						inp["move_x"] = -dir_to_opp # 4H Tactical Signature!
+					elif h_roll < 0.68:
+						inp["down"] = true # 2H Low Sweep!
 				elif codename == "titan" and difficulty != GameState.AIDifficulty.EASY and randf() < 0.35:
 					crouch_timer = 0.14
 					inp["down"] = true
@@ -482,12 +485,17 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				inp["grapple_just"] = true
 			elif (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0 or (codename == "blaze" and me.trait_value >= 100.0)) and randf() < special_prob:
 				inp["special_just"] = true
-				if randf() < 0.52:
+				var s_roll: float = randf()
+				if difficulty >= GameState.AIDifficulty.MEDIUM and s_roll < 0.24:
+					inp["move_x"] = -dir_to_opp # 4S Defensive / Counter / Retreat!
+				elif s_roll < 0.62:
 					inp["down"] = true # 2S tactical
 				else:
 					inp["move_x"] = dir_to_opp # 6S advancing special!
 			else:
 				inp["light_just"] = true
+				if difficulty >= GameState.AIDifficulty.MEDIUM and dist < 130.0 and randf() < 0.22:
+					inp["move_x"] = -dir_to_opp # 4L Check!
 			move_hold = 0.0
 			breather_timer = post_atk_breather
 			return _with_parry_intent(inp, me)
@@ -534,6 +542,11 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["heavy_just"] = true
 				else:
 					move_hold = dir_to_opp
+				breather_timer = post_atk_breather
+				return _with_parry_intent(inp, me)
+			elif dist < 190.0 and difficulty >= GameState.AIDifficulty.MEDIUM and randf() < 0.26:
+				inp["heavy_just"] = true
+				inp["move_x"] = -dir_to_opp # 4H mid-range sway/launcher/arc!
 				breather_timer = post_atk_breather
 				return _with_parry_intent(inp, me)
 			elif dist < 162.0:

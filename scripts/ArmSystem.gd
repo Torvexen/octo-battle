@@ -1187,6 +1187,86 @@ func _curve_attack(
 			var ac_x: float = f * (96.0 + spread * 18.0) * r * ext
 			var tip := root + Vector2(ac_x, (32.0 + spread * 18.0) * s)
 			return _build_bezier(root, root + Vector2(f * 32.0 * r, -16.0 * s), tip + Vector2(-f * 18.0 * s, -12.0 * s), tip)
+		"cmd_6l_jab":
+			var j6_x: float = f * (152.0 * r * ext)
+			var j6_y: float = (-12.0 + spread * 10.0) * s
+			var tip := root + Vector2(j6_x, j6_y)
+			return _build_bezier(root, root + Vector2(j6_x * 0.28, -22.0 * s), root + Vector2(j6_x * 0.72, j6_y - 6.0 * s), tip)
+		"cmd_6l_double":
+			var dbl_dir: float = -1.0 if slot % 2 == 0 else 1.0
+			var dbl_ext: float = ext * (0.72 + 0.34 * sin(prog * PI * 2.0 + float(slot) * 1.4))
+			var tip := root + Vector2(f * 150.0 * r * dbl_ext, (dbl_dir * 20.0 + sin(prog * PI * 4.0) * 14.0) * s)
+			return _build_bezier(root, root + Vector2(f * 42.0 * r, -dbl_dir * 24.0 * s), tip + Vector2(-f * 32.0 * r, dbl_dir * 16.0 * s), tip)
+		"cmd_4l_check":
+			var c4_x: float = f * (116.0 * r * ext)
+			var c4_y: float = (-18.0 + spread * 18.0) * s
+			var tip := root + Vector2(c4_x, c4_y)
+			return _build_bezier(root, root + Vector2(-f * 14.0 * r, -26.0 * s), root + Vector2(c4_x * 0.56, c4_y - 18.0 * s), tip)
+		"cmd_6h_hammer":
+			var hm_a: float = lerpf(-2.15, 0.48, clampf(prog, 0.0, 1.0)) + spread * 0.14
+			var hm_len: float = 158.0 * r * ext
+			var tip := root + Vector2(cos(hm_a) * hm_len * f, sin(hm_a) * hm_len * 0.88 - 18.0 * s)
+			return _build_bezier(root, root + Vector2(f * 14.0 * r, -84.0 * s), root + Vector2(cos(hm_a - 0.35) * hm_len * 0.68 * f, sin(hm_a - 0.35) * hm_len * 0.66 - 24.0 * s), tip)
+		"cmd_6h_flip":
+			var fl_a: float = lerpf(-2.4, 0.32, clampf(prog, 0.0, 1.0)) + spread * 0.22
+			var fl_len: float = 148.0 * r * ext
+			var tip := root + Vector2(cos(fl_a) * fl_len * f, sin(fl_a) * fl_len * 0.90 - 20.0 * s)
+			return _build_bezier(root, root + Vector2(-f * 18.0 * r, -64.0 * s), tip + Vector2(-f * 24.0 * r, -34.0 * s), tip)
+		"cmd_6h_whip_over":
+			var wo_a: float = lerpf(-1.65, 0.42, clampf(prog, 0.0, 1.0)) + spread * 0.12
+			var wo_len: float = 186.0 * r * ext
+			var tip := root + Vector2(cos(wo_a) * wo_len * f, sin(wo_a) * wo_len * 0.72 - 14.0 * s)
+			return _build_bezier(root, root + Vector2(f * 52.0 * r, -96.0 * s), root + Vector2(cos(wo_a - 0.2) * wo_len * 0.72 * f, -58.0 * s), tip)
+		"cmd_4h_stomp":
+			var st_y: float = lerpf(-78.0, 10.0, clampf(prog * 1.15, 0.0, 1.0))
+			var tip := Vector2(root.x + f * (138.0 + spread * 22.0) * r * ext, minf(-2.0, st_y))
+			return _build_bezier(root, root + Vector2(f * 24.0 * r, -70.0 * s), root + Vector2(f * 92.0 * r * ext, -34.0 * s + st_y * 0.4), tip)
+		"cmd_4h_sway_strike":
+			var sw_x: float = lerpf(-38.0, 162.0, clampf(prog * 1.2, 0.0, 1.0)) * f * r * ext
+			var tip := root + Vector2(sw_x, (-18.0 + spread * 14.0) * s)
+			return _build_bezier(root, root + Vector2(-f * 36.0 * r, -10.0 * s), root + Vector2(sw_x * 0.58, -32.0 * s + spread * 12.0 * s), tip)
+		"cmd_4h_launcher":
+			var lc_a: float = lerpf(0.65, -1.75, clampf(prog, 0.0, 1.0)) + spread * 0.16
+			var lc_len: float = 152.0 * r * ext
+			var tip := root + Vector2(cos(lc_a) * lc_len * f, sin(lc_a) * lc_len * 0.92 - 20.0 * s)
+			return _build_bezier(root, root + Vector2(f * 46.0 * r, 10.0 * s), root + Vector2(cos(lc_a + 0.3) * lc_len * 0.65 * f, sin(lc_a + 0.3) * lc_len * 0.62), tip)
+		"cmd_4h_lob":
+			var lb_x: float = f * (104.0 + spread * 16.0) * r * ext
+			var tip := root + Vector2(lb_x, (-66.0 + spread * 18.0) * s)
+			return _build_bezier(root, root + Vector2(f * 20.0 * r, 8.0 * s), tip + Vector2(-f * 30.0 * r, -26.0 * s), tip)
+		"cmd_4h_undertow":
+			var ut_a: float = lerpf(-0.9, 0.9, clampf(prog, 0.0, 1.0))
+			var ut_x: float = f * (166.0 - 44.0 * prog) * r * ext
+			var tip := root + Vector2(ut_x, (sin(ut_a) * 32.0 + spread * 16.0) * s)
+			return _build_bezier(root, root + Vector2(f * 58.0 * r, -44.0 * s), root + Vector2(ut_x * 0.85, 28.0 * s), tip)
+		"cmd_2h_sweep":
+			var swp_x: float = f * (174.0 * r * ext)
+			var tip := Vector2(root.x + swp_x, -4.0 + spread * 4.0)
+			return _build_bezier(root, root + Vector2(f * 32.0 * r, 32.0 * s), Vector2(root.x + swp_x * 0.65, -2.0), tip)
+		"cmd_8h_clamp":
+			var cl_side: float = -1.0 if slot % 2 == 0 else 1.0
+			var cl_x: float = f * (64.0 + cl_side * lerpf(56.0, 8.0, prog)) * r
+			var tip := root + Vector2(cl_x, (-136.0 + absf(spread) * 18.0) * r * ext)
+			return _build_bezier(root, root + Vector2(f * cl_side * 58.0 * r, -44.0 * s), tip + Vector2(f * cl_side * 22.0 * r, 36.0 * s), tip)
+		"cmd_8h_spin_up":
+			var sp_a: float = anim_time * 20.0 + float(slot) * (TAU / float(maxi(total, 1)))
+			var sp_r: float = lerpf(32.0, 74.0, clampf(prog, 0.0, 1.0)) * r
+			var tip := root + Vector2(cos(sp_a) * sp_r + f * 32.0 * r, -138.0 * r * ext + sin(sp_a) * 18.0 * s)
+			return _build_bezier(root, root + Vector2(cos(sp_a - 0.8) * sp_r * 0.65, -42.0 * s), root + Vector2(cos(sp_a - 0.4) * sp_r * 0.9, -98.0 * s), tip)
+		"cmd_8h_halo":
+			var hl_a: float = -PI * 0.5 + (float(slot) - float(total - 1) * 0.5) * 0.48
+			var hl_r: float = 128.0 * r * ext
+			var tip := root + Vector2(cos(hl_a) * hl_r + f * 18.0 * r, sin(hl_a) * hl_r - 22.0 * s)
+			return _build_bezier(root, root + Vector2(cos(hl_a) * 44.0 * r, -38.0 * s), tip + Vector2(-cos(hl_a) * 20.0 * s, 26.0 * s), tip)
+		"cmd_4s_stance":
+			var st_a: float = float(slot) * (TAU / float(maxi(total, 1))) + anim_time * 7.5
+			var st_r: float = 78.0 * r * ext
+			var tip := root + Vector2(cos(st_a) * st_r, sin(st_a) * st_r * 0.90)
+			return _build_bezier(root, root + Vector2(cos(st_a - 0.65) * st_r * 0.52, sin(st_a - 0.65) * st_r * 0.46), tip + Vector2(sin(st_a) * 20.0 * s, -cos(st_a) * 20.0 * s), tip)
+		"cmd_4s_retreat":
+			var rt_x: float = f * (96.0 + spread * 14.0) * r * ext
+			var tip := root + Vector2(rt_x, (8.0 + spread * 24.0) * s)
+			return _build_bezier(root, root + Vector2(-f * 26.0 * r, -18.0 * s), root + Vector2(rt_x * 0.55, 22.0 * s), tip)
 		_:
 			var r_var_def: float = 1.06 - absf(spread) * 0.10
 			var arc_s_def: float = -1.0 if slot % 2 == 0 else 1.0

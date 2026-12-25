@@ -7,6 +7,13 @@ static func start_light(f: Fighter, inp: Dictionary) -> void:
 	var pwr: float = float(f.data["power_mult"])
 	var codename: String = str(f.data["codename"])
 	var arms: int = 2 if codename in ["spark", "cloud"] else 1
+	# Pre-jump 8H forgiveness: if pressing Up+Heavy during the first 3 jump frames on touch/keyboard, snap cleanly into grounded 8H Anti-Air.
+	var prejump_up_heavy: bool = (not f.grounded and f.position.y > Fighter.FLOOR_Y - 28.0 and f.velocity.y < -150.0 and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))))
+	if prejump_up_heavy:
+		f.position.y = Fighter.FLOOR_Y
+		f.velocity.y = 0.0
+		f.grounded = true
+
 	if not f.grounded:
 		f._begin_move({
 			"tag": "air_light",
@@ -53,9 +60,12 @@ static func start_light(f: Fighter, inp: Dictionary) -> void:
 			"sfx": "light_hit",
 			"heavy": false,
 		})
-	elif float(inp.get("move_x", 0.0)) * float(f.facing) > 0.45 and f.light_chain_step == 0:
+	elif float(inp.get("move_x", 0.0)) * float(f.facing) > 0.35 and f.light_chain_step == 0:
 		f.light_chain_step = 1
 		f._begin_move(MoveData.build_6l(codename, spd, pwr))
+	elif float(inp.get("move_x", 0.0)) * float(f.facing) < -0.35 and f.light_chain_step == 0:
+		f.light_chain_step = 1
+		f._begin_move(MoveData.build_4l(codename, spd, pwr))
 	elif f.light_chain_step == 1:
 		f.light_chain_step = 2
 		f._begin_move({
@@ -172,6 +182,13 @@ static func start_heavy(f: Fighter, inp: Dictionary) -> void:
 	var pwr: float = float(f.data["power_mult"])
 	var codename: String = str(f.data["codename"])
 
+	# Pre-jump 8H forgiveness: if pressing Up+Heavy during the first 3 jump frames on touch/keyboard, snap cleanly into grounded 8H Anti-Air.
+	var prejump_up_heavy: bool = (not f.grounded and f.position.y > Fighter.FLOOR_Y - 28.0 and f.velocity.y < -150.0 and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))))
+	if prejump_up_heavy:
+		f.position.y = Fighter.FLOOR_Y
+		f.velocity.y = 0.0
+		f.grounded = true
+
 	if not f.grounded:
 		if codename == "cloud":
 			# Cloud fires a 3-Bubble (or Overpressurized 5-Bubble!) Diagonal Aerial Spread!
@@ -259,34 +276,22 @@ static func start_heavy(f: Fighter, inp: Dictionary) -> void:
 		})
 		return
 
+	if bool(inp.get("down", false)):
+		f._begin_move(MoveData.build_2h(codename, spd, pwr, f.trait_value))
+		return
+
 	if bool(inp.get("up_held", false)) or bool(inp.get("up_just", false)):
 		f.invuln_timer = 0.14
-		var is_manta: bool = (codename == "mirage")
-		f._begin_move({
-			"tag": "mimic_manta" if is_manta else "anti_air",
-			"arms_used": 6 if is_manta else 4,
-			"startup": 0.12 / spd,
-			"active": 0.14,
-			"recovery": 0.26 / spd,
-			"damage": 92.0 * pwr,
-			"reach": 148.0 if is_manta else 116.0,
-			"y_offset": -112.0,
-			"height": 120.0 if is_manta else 112.0,
-			"hitstun": 0.42,
-			"blockstun": 0.22,
-			"knockback": Vector2(160.0, -490.0),
-			"ink_gain": 11.0,
-			"sfx": "heavy_hit",
-			"heavy": true,
-		})
+		f._begin_move(MoveData.build_8h(codename, spd, pwr))
 		return
 
-	if bool(inp.get("down", false)):
-		f._begin_move(MoveData.build_2h(codename, spd, pwr))
-		return
-
-	if float(inp.get("move_x", 0.0)) * float(f.facing) > 0.45:
+	var mx_dir: float = float(inp.get("move_x", 0.0)) * float(f.facing)
+	if mx_dir > 0.35:
 		f._begin_move(MoveData.build_6h(codename, spd, pwr))
+		return
+
+	if mx_dir < -0.35:
+		f._begin_move(MoveData.build_4h(codename, spd, pwr, f.trait_value))
 		return
 
 	# Cloud (Dumbo) Ground Heavy shoots a pressurized Hydro Bubble Cannon (or 2 bubbles with Orb!)
@@ -489,6 +494,13 @@ static func start_grapple(f: Fighter, inp: Dictionary = {}) -> void:
 		f.throw_dir_choice = 2
 	else:
 		f.throw_dir_choice = 0
+	# Pre-jump 8H forgiveness: if pressing Up+Heavy during the first 3 jump frames on touch/keyboard, snap cleanly into grounded 8H Anti-Air.
+	var prejump_up_heavy: bool = (not f.grounded and f.position.y > Fighter.FLOOR_Y - 28.0 and f.velocity.y < -150.0 and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))))
+	if prejump_up_heavy:
+		f.position.y = Fighter.FLOOR_Y
+		f.velocity.y = 0.0
+		f.grounded = true
+
 	if not f.grounded:
 		f._begin_move(MoveData.build_air_throw(spd, pwr))
 		return
@@ -559,15 +571,27 @@ static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> voi
 		SfxPlayer.play("rage", 0.05, -7.0, 1.25)
 
 	# Airborne Special (Air S) for all fighters!
+	# Pre-jump 8H forgiveness: if pressing Up+Heavy during the first 3 jump frames on touch/keyboard, snap cleanly into grounded 8H Anti-Air.
+	var prejump_up_heavy: bool = (not f.grounded and f.position.y > Fighter.FLOOR_Y - 28.0 and f.velocity.y < -150.0 and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))))
+	if prejump_up_heavy:
+		f.position.y = Fighter.FLOOR_Y
+		f.velocity.y = 0.0
+		f.grounded = true
+
 	if not f.grounded:
 		f._pending_spec_mode = 0
 		f._begin_move(MoveData.build_air_s(codename, spd, pwr, is_ex))
 		return
 
-	# Forward + Special (6S) for all fighters!
-	if not is_down_spec and float(inp.get("move_x", 0.0)) * float(f.facing) > 0.45:
+	# Forward + Special (6S) & Back + Special (4S) for all fighters!
+	var spec_mx: float = float(inp.get("move_x", 0.0)) * float(f.facing)
+	if not is_down_spec and spec_mx > 0.35:
 		f._pending_spec_mode = 0
 		f._begin_move(MoveData.build_6s(codename, spd, pwr, is_ex, f.trait_value))
+		return
+	if not is_down_spec and spec_mx < -0.35:
+		f._pending_spec_mode = 0
+		f._begin_move(MoveData.build_4s(codename, spd, pwr, is_ex, f.trait_value))
 		return
 
 	f._pending_spec_mode = 2 if is_ex else 1

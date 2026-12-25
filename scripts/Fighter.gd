@@ -146,6 +146,8 @@ var buf_timer: float = 0.0
 var buf_down: bool = false
 var buf_up: bool = false
 var buf_forward: bool = false
+var buf_back: bool = false
+var counter_hits_left: int = 0
 var light_chain_step: int = 0
 var parry_window: float = 0.0
 var parry_cooldown: float = 0.0
@@ -527,7 +529,7 @@ func is_anchored() -> bool:
 ## Computes the fighter's world-space hurtbox Rect2 (lowered when crouching or Aqua sliding).
 func get_hurtbox_world() -> Rect2:
 	var s: float = float(data["body_scale"])
-	var is_sliding: bool = (state in [State.ATTACK_ACTIVE, State.ATTACK_STARTUP] and str(current_move.get("tag", "")) == "water_slide")
+	var is_sliding: bool = (state in [State.ATTACK_ACTIVE, State.ATTACK_STARTUP] and (str(current_move.get("tag", "")) == "water_slide" or bool(current_move.get("low_slide_evade", false))))
 	var h: float = (62.0 if is_sliding else (86.0 if state == State.CROUCH_ANCHOR else 112.0)) * s
 	var w: float = 68.0 * s
 	return Rect2(position.x - w * 0.5, position.y - h, w, h)
@@ -1015,6 +1017,8 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 
 	if super_armor_hits > 0 and not (state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.JET_DASH]):
 		super_armor_hits = 0
+	if counter_hits_left > 0 and not (state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE]):
+		counter_hits_left = 0
 
 	# Update procedural 8-arm system
 	var atk_info: Dictionary = _get_arm_attack_info()
@@ -1150,7 +1154,7 @@ func _handle_neutral_state(
 			state = State.IDLE
 			velocity.x = lerpf(velocity.x, 0.0, clampf(dt * 16.0, 0.0, 1.0))
 
-		if up_just and can_control:
+		if up_just and can_control and not bool(inp.get("heavy_just", false)):
 			velocity.y = -float(data["jump_force"])
 			grounded = false
 			state = State.AIRBORNE
@@ -1275,23 +1279,30 @@ func _capture_input_buffer(inp: Dictionary) -> void:
 
 	if act != "":
 		buf_action = act
-		buf_timer = 0.13
+		buf_timer = 0.16
 		buf_down = bool(inp.get("down", false))
 		buf_up = bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))
-		buf_forward = (float(inp.get("move_x", 0.0)) * float(facing) > 0.45)
+		var b_mx: float = float(inp.get("move_x", 0.0)) * float(facing)
+		buf_forward = (b_mx > 0.35)
+		buf_back = (b_mx < -0.35)
 
 
 func _clear_buffer() -> void:
 	buf_action = ""
 	buf_timer = 0.0
+	buf_forward = false
+	buf_back = false
 
 
 func _merge_buffered_input(inp: Dictionary) -> Dictionary:
 	if buf_timer <= 0.0 or buf_action == "":
 		return inp
 	var merged: Dictionary = inp.duplicate()
-	if buf_forward and absf(float(merged.get("move_x", 0.0))) < 0.2:
-		merged["move_x"] = float(facing)
+	if absf(float(merged.get("move_x", 0.0))) < 0.2:
+		if buf_forward:
+			merged["move_x"] = float(facing)
+		elif buf_back:
+			merged["move_x"] = -float(facing)
 	match buf_action:
 		"super": merged["super_just"] = true
 		"ink_act": merged["ink_act_just"] = true
@@ -1413,8 +1424,8 @@ func _check_cancel_inputs(inp: Dictionary, opponent: Fighter) -> bool:
 		_begin_move(rek2)
 		return true
 
-	# 2. Anti-Air Jump-Cancel (all fighters) & Zephyr Universal Air-Chase Jump-Cancel!
-	var can_jump_chase: bool = (cur_tag in ["anti_air", "mimic_manta"]) or (str(data.get("codename", "")) == "zephyr" and cur_tag in ["light2", "light3", "light4", "air_cutter"])
+	# 2. Anti-Air / Launcher Jump-Cancel & Zephyr Universal Air-Chase Jump-Cancel!
+	var can_jump_chase: bool = bool(current_move.get("jump_cancel", false)) or (cur_tag in ["anti_air", "mimic_manta"]) or (str(data.get("codename", "")) == "zephyr" and cur_tag in ["light2", "light3", "light4", "air_cutter", "cmd_4l_check", "cmd_4h_launcher"])
 	if can_jump_chase and grounded and bool(eff.get("up_just", false)):
 		_clear_buffer()
 		current_move = {}
@@ -1450,15 +1461,15 @@ func _check_cancel_inputs(inp: Dictionary, opponent: Fighter) -> bool:
 		_start_special(eff, opponent)
 		return true
 
-	# 4. Light attacks branch cleanly into 5H / 6H Overhead / 2H Low Sweep!
-	if cur_tag in ["light", "light2", "light3", "light4", "light5", "poke", "low", "air_light"] and bool(eff.get("heavy_just", false)):
+	# 4. Light attacks branch cleanly into 5H / 6H / 4H / 2H / 8H!
+	if cur_tag in ["light", "light2", "light3", "light4", "light5", "poke", "cmd_6l_jab", "cmd_6l_double", "cmd_4l_check", "low", "air_light"] and bool(eff.get("heavy_just", false)):
 		_clear_buffer()
 		_start_heavy(eff)
 		return true
 
 	# 5. Light Target Combo (3-Hit normal, or 5-Hit Rapid Barrage for Spark!)
 	var max_chain: int = int(data.get("max_light_chain", 3))
-	if grounded and cur_tag in ["light", "poke", "light2", "light3", "light4"] and light_chain_step < max_chain and bool(eff.get("light_just", false)):
+	if grounded and cur_tag in ["light", "poke", "cmd_6l_jab", "cmd_6l_double", "light2", "light3", "light4"] and light_chain_step < max_chain and bool(eff.get("light_just", false)):
 		_clear_buffer()
 		_start_light(eff)
 		return true

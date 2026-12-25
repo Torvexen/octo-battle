@@ -71,10 +71,16 @@ static func update_training_loop(a: BattleArena, dt: float) -> void:
 ## Appends distinct directional/attack events from P1 input into the rolling Training input display.
 static func record_input_history(a: BattleArena, inp: Dictionary) -> void:
 	var dir_lbl: String = ""
-	if bool(inp.get("up_just", false)):
-		dir_lbl = "↑"
-	elif bool(inp.get("down", false)) and (bool(inp.get("light_just", false)) or bool(inp.get("special_just", false))):
+	var mx_rel: float = float(inp.get("move_x", 0.0)) * float(a.p1.facing if a.p1 != null else 1)
+	if bool(inp.get("down", false)):
 		dir_lbl = "↓+"
+	elif bool(inp.get("up_just", false)) or bool(inp.get("up_held", false)):
+		if bool(inp.get("heavy_just", false)) or bool(inp.get("special_just", false)):
+			dir_lbl = "↑+"
+	elif mx_rel > 0.35:
+		dir_lbl = "→+"
+	elif mx_rel < -0.35:
+		dir_lbl = "←+"
 	var act: String = ""
 	var col: Color = Color("#94a3b8")
 	if bool(inp.get("super_just", false)):
@@ -95,6 +101,9 @@ static func record_input_history(a: BattleArena, inp: Dictionary) -> void:
 	elif bool(inp.get("light_just", false)):
 		act = dir_lbl + ("L" if not GameState.is_rtl() else "קלה")
 		col = Color("#38bdf8")
+	elif bool(inp.get("up_just", false)):
+		act = "↑"
+		col = Color("#94a3b8")
 	elif bool(inp.get("dash_just", false)):
 		act = "DASH" if not GameState.is_rtl() else "סילון"
 		col = Color("#4ade80")

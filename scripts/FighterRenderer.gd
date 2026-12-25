@@ -250,23 +250,31 @@ func step_visual_springs(f: Fighter, dt: float) -> void:
 
 	match f.state:
 		Fighter.State.ATTACK_STARTUP:
-			if m_tag in ["low_heavy", "water_slide", "spec_rekka_2_low"]:
+			if m_tag in ["low_heavy", "cmd_2h_sweep", "water_slide", "spec_rekka_2_low"]:
 				target_off = Vector2(dir_f * 4.0 * s, 5.0 * s)
 				target_tilt = dir_f * 0.14
 				target_shear = 0.010
+			elif m_tag in ["cmd_4h_sway_strike", "cmd_4h_undertow", "cmd_4l_check", "cmd_4s_retreat", "cmd_4s_stance"]:
+				target_off = Vector2(-dir_f * 10.5 * s, 1.5 * s)
+				target_tilt = -dir_f * 0.22
+				target_shear = -0.020
 			else:
 				target_off = Vector2(-dir_f * 6.5 * s, -2.5 * s)
 				target_tilt = -dir_f * 0.14
 				target_shear = -0.015
 		Fighter.State.ATTACK_ACTIVE:
-			if m_tag in ["anti_air", "special_updraft", "air_cutter", "geyser"]:
+			if m_tag in ["anti_air", "special_updraft", "air_cutter", "geyser", "cmd_8h_clamp", "cmd_8h_spin_up", "cmd_8h_halo", "cmd_4h_launcher"]:
 				target_off = Vector2(dir_f * 3.0 * s, -5.0 * s)
 				target_tilt = -dir_f * 0.15
 				target_shear = 0.008
-			elif m_tag in ["low_heavy", "water_slide", "spec_rekka_2_low"]:
+			elif m_tag in ["low_heavy", "cmd_2h_sweep", "water_slide", "spec_rekka_2_low"]:
 				target_off = Vector2(dir_f * 8.0 * s, 6.0 * s)
 				target_tilt = dir_f * 0.18
 				target_shear = 0.015
+			elif m_tag in ["cmd_4s_retreat", "cmd_4s_stance"]:
+				target_off = Vector2(-dir_f * 6.0 * s, 0.5 * s)
+				target_tilt = -dir_f * 0.14
+				target_shear = -0.012
 			else:
 				target_off = Vector2(dir_f * 8.5 * s, 1.5 * s)
 				target_tilt = dir_f * 0.16

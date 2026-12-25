@@ -117,11 +117,89 @@ func _run() -> void:
 			raw_dmg += float(m.get("proj_dmg", 0.0))
 		_chk(raw_dmg >= 230.0 and raw_dmg <= 290.0, "Fighter %d super base dmg %.1f outside fair band [230, 290]" % [fid, raw_dmg])
 	print("SUPER_BALANCE_BAND_OK")
+
+	# 4b. Verify Command Tentacles (6L, 4L, 6H, 4H, 2H, 8H, 4S Free/EX) across all 9 fighters + ergonomics + counter rules
+	var move_data_cls = load("res://scripts/MoveData.gd")
+	for fid in range(9):
+		var is_boss_t: bool = (fid == 8)
+		ar.p1.setup(0, 0 if is_boss_t else fid, false, 500.0, 1, 0, is_boss_t)
+		ar.p1.facing = 1
+		var c_name: String = str(ar.p1.data["codename"])
+		var cmds: Array = [
+			["6L", {"light_just": true, "move_x": 1.0}],
+			["4L", {"light_just": true, "move_x": -1.0}],
+			["6H", {"heavy_just": true, "move_x": 1.0}],
+			["4H", {"heavy_just": true, "move_x": -1.0}],
+			["2H", {"heavy_just": true, "down": true}],
+			["8H", {"heavy_just": true, "up_just": true, "up_held": true}],
+			["4S_free", {"special_just": true, "move_x": -1.0}],
+			["4S_ex", {"special_just": true, "move_x": -1.0}],
+		]
+		for cm in cmds:
+			ar.p1.reset_for_round(500.0, 1, false)
+			ar.p1.facing = 1
+			ar.p1.ink = 60.0
+			if str(cm[0]) == "4S_ex":
+				ar.p1.ex_prime_timer = 1.5
+			var ci: Dictionary = cm[1]
+			if bool(ci.get("light_just", false)):
+				ar.p1._start_light(ci)
+			elif bool(ci.get("heavy_just", false)):
+				ar.p1._start_heavy(ci)
+			elif bool(ci.get("special_just", false)):
+				ar.p1._start_special(ci, ar.p2)
+			_chk(not ar.p1.current_move.is_empty(), "%s %s failed to start move" % [c_name, str(cm[0])])
+			var m_tag: String = str(ar.p1.current_move.get("tag", ""))
+			_chk(m_tag != "", "%s %s returned empty tag" % [c_name, str(cm[0])])
+			if str(cm[0]) == "6H":
+				_chk(int(ar.p1.current_move.get("hit_height", 0)) == move_data_cls.HIT_OVERHEAD, "%s 6H must be HIT_OVERHEAD" % c_name)
+			elif str(cm[0]) == "2H":
+				_chk(int(ar.p1.current_move.get("hit_height", 0)) == move_data_cls.HIT_LOW, "%s 2H must be HIT_LOW" % c_name)
+			elif str(cm[0]) == "4S_ex":
+				_chk(bool(ar.p1.current_move.get("is_ex_special", false)), "%s 4S_ex must set is_ex_special" % c_name)
+
+	# Verify buf_back buffer restoration
+	ar.p1.setup(0, 4, false, 500.0, 1, 0, false) # Zephyr
+	ar.p1.facing = 1
+	ar.p1._capture_input_buffer({"heavy_just": true, "move_x": -1.0})
+	_chk(ar.p1.buf_back and ar.p1.buf_action == "heavy", "buf_back must latch on back+heavy")
+	var merged_b: Dictionary = ar.p1._merge_buffered_input({"move_x": 0.0})
+	_chk(float(merged_b.get("move_x", 0.0)) < -0.5, "_merge_buffered_input must restore back move_x")
+
+	# Verify pre-jump 8H forgiveness (first 3 frames of jump snap cleanly into grounded 8H)
+	ar.p1.reset_for_round(500.0, 1, false)
+	ar.p1.position.y = 582.0 - 12.0
+	ar.p1.velocity.y = -320.0
+	ar.p1.grounded = false
+	ar.p1._start_heavy({"heavy_just": true, "up_held": true})
+	_chk(ar.p1.grounded and str(ar.p1.current_move.get("tag", "")) == "cmd_8h_spin_up", "Pre-jump Up+Heavy must snap to grounded 8H")
+
+	# Verify Grapple beats Mirage 4S Mimic Counter & Terra 4S Crystal Bastion, while strikes trigger counters!
+	ar.p1.setup(0, 2, false, 500.0, 1, 0, false) # Mirage
+	ar.p2.setup(1, 0, false, 590.0, -1, 0, false) # Titan
+	ar.p1._start_special({"special_just": true, "move_x": -1.0}, ar.p2)
+	var r_strike: Dictionary = ar.p1.receive_hit(50.0, -1.0, Vector2(180, 0), 0.3, 0.16, false, false, false, false, false, false, ar.p2)
+	_chk(str(r_strike["result"]) == "parried", "Mirage 4S Mimic Counter must parry incoming strike")
+	ar.p1.reset_for_round(500.0, 1, false)
+	ar.p1._start_special({"special_just": true, "move_x": -1.0}, ar.p2)
+	var r_grab_m: Dictionary = ar.p1.receive_hit(110.0, -1.0, Vector2(180, 0), 0.3, 0.16, true, false, true, false, false, false, ar.p2)
+	_chk(str(r_grab_m["result"]) == "grappled", "Grapple MUST beat Mirage 4S Mimic Counter")
+
+	ar.p1.setup(0, 5, false, 500.0, 1, 0, false) # Terra
+	ar.p1._start_special({"special_just": true, "move_x": -1.0}, ar.p2)
+	var r_grab_t: Dictionary = ar.p1.receive_hit(110.0, -1.0, Vector2(180, 0), 0.3, 0.16, true, false, true, false, false, false, ar.p2)
+	_chk(str(r_grab_t["result"]) == "grappled", "Grapple MUST beat Terra 4S Crystal Bastion")
+	ar.p1.reset_for_round(500.0, 1, false)
+	ar.p1._start_special({"special_just": true, "move_x": -1.0}, ar.p2)
+	var prev_sh: float = ar.p1.trait_value
+	var r_hit_t: Dictionary = ar.p1.receive_hit(50.0, -1.0, Vector2(180, 0), 0.3, 0.16, false, false, false, false, false, false, ar.p2)
+	_chk(str(r_hit_t["result"]) == "armor" and ar.p1.trait_value >= prev_sh + 0.9, "Terra 4S Crystal Bastion must absorb strike & grant Shard")
+	print("COMMAND_TENTACLES_ALL_9_OK")
 	ar.queue_free()
 	await process_frame
 
-	# 5. Cross-archetype AI-vs-AI round-duration balance check (Medium AI)
-	var pairs: Array = [[0, 1], [2, 5], [6, 7], [3, 4]]
+	# 5. Cross-archetype AI-vs-AI round-duration balance check (Medium AI across all 8 playable fighters)
+	var pairs: Array = [[0, 1], [2, 5], [6, 7], [3, 4], [0, 4], [1, 5], [2, 6], [3, 7]]
 	var durs: Array[float] = []
 	for pair in pairs:
 		gs.p1_fighter_id = int(pair[0])

@@ -1460,7 +1460,7 @@ func _step_projectiles(dt: float) -> void:
 			if p_rect.intersects(hb):
 				var is_sup: bool = (proj.kind == "super_wave")
 				var is_ground_hazard: bool = proj.kind in ["earth_spire", "geyser", "shockwave", "abyss_tentacle"]
-				var target_sliding: bool = (not is_sup and not is_ground_hazard and str(target.data.get("codename", "")) == "aqua" and target.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and str(target.current_move.get("tag", "")) == "water_slide")
+				var target_sliding: bool = (not is_sup and not is_ground_hazard and str(target.data.get("codename", "")) == "aqua" and target.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and (str(target.current_move.get("tag", "")) == "water_slide" or bool(target.current_move.get("low_slide_evade", false))))
 				if target_sliding:
 					target.on_aqua_evade_projectile()
 					i -= 1

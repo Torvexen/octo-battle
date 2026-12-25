@@ -29,6 +29,13 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 
 	if int(m.get("grant_armor", 0)) > 0:
 		f.super_armor_hits = maxi(f.super_armor_hits, int(m["grant_armor"]))
+	if int(m.get("counter_hits", 0)) > 0:
+		f.counter_hits_left = int(m["counter_hits"])
+	else:
+		f.counter_hits_left = 0
+	var s_inv: float = float(m.get("startup_invuln", 0.0))
+	if s_inv > 0.0:
+		f.invuln_timer = maxf(f.invuln_timer, s_inv)
 
 	# Entangle Soft Friction: 2 tied arms add +3 frames (+0.05s) to heavy 4+ arm startups without ever locking buttons!
 	if f.entangled_arms >= 2 and int(m.get("arms_used", 1)) >= 4:
@@ -95,6 +102,13 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 	f.squash = Vector2(0.91, 1.11)
 	if f.grounded:
 		f.velocity.x *= 0.25
+	var bstep: float = float(m.get("backstep_vel", 0.0))
+	if bstep > 0.0:
+		f.velocity.x = -float(f.facing) * bstep
+	var shop_y: float = float(m.get("startup_hop_y", 0.0))
+	if shop_y < 0.0:
+		f.velocity.y = shop_y
+		f.grounded = false
 	SfxPlayer.play("whiff", 0.12, -11.0, -1.0, f.position.x)
 	if bool(m.get("heavy", false)) and not bool(m.get("is_super", false)):
 		SfxPlayer.play_vocal(str(f.data.get("codename", "")), "attack", f.position.x)
@@ -115,10 +129,41 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 	if lunge > 0.0 and f.grounded:
 		f.velocity.x = float(f.facing) * lunge
 
-	if str(f.current_move.get("tag", "")) in ["titan_slam", "earth_boulder"]:
+	if str(f.current_move.get("tag", "")) in ["titan_slam", "earth_boulder"] or bool(f.current_move.get("floor_crack", false)):
 		f.floor_decal_requested.emit(f.position.x + float(f.facing) * 65.0, "crack", f.data["colors"]["accent"])
 	elif str(f.current_move.get("tag", "")) in ["fire_upper", "super_inferno", "fire_whip"]:
 		f.spawn_vfx.emit("rage_flame", f.position + Vector2(float(f.facing) * 42.0, -64.0), Color("#fb923c"), "")
+
+	# Archetype trait gain / full-charge rewards (e.g. Titan 4S Anchor Brace, Blaze 6L/4S, Cloud 4S Meditate, Zephyr 8H)
+	var t_set: float = float(f.current_move.get("trait_set", -1.0))
+	var t_gain: float = float(f.current_move.get("trait_gain", 0.0))
+	if t_set >= 0.0 or t_gain > 0.0:
+		var t_code: String = str(f.data.get("codename", ""))
+		if t_set >= 0.0:
+			f.trait_value = minf(f.trait_max, t_set)
+		else:
+			f.trait_value = minf(f.trait_max, f.trait_value + t_gain)
+		if t_code == "zephyr":
+			f.trait_timer = 3.6
+			f.trait_active_flag = (f.trait_value >= 1.0)
+			f.air_dashes_left = 1
+		elif t_code == "cloud":
+			f.trait_active_flag = (f.trait_value >= 1.0)
+		elif t_code == "blaze":
+			f.trait_timer = 2.6
+			f.trait_active_flag = (f.trait_value >= 100.0)
+		elif t_code == "titan":
+			f.trait_active_flag = (f.trait_value >= 100.0)
+		elif t_code == "mirage":
+			f.trait_active_flag = (f.trait_value >= 75.0)
+		elif t_code == "spark":
+			if f.trait_value >= 100.0 and not f.trait_active_flag:
+				f.trait_active_flag = true
+				f.trait_timer = 5.0
+		if str(f.current_move.get("tag", "")) == "cmd_4s_stance" and t_code == "titan":
+			f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -138.0), f.data["colors"]["accent"], GameState.t("call_brace"))
+		elif t_code == "cloud" and str(f.current_move.get("tag", "")) == "cmd_4s_stance":
+			f.spawn_vfx.emit("bubble_pop", f.position + Vector2(0.0, -56.0), f.data["colors"]["accent"], "")
 
 	FighterTraits.on_active_move_triggers(f, opponent)
 
@@ -276,6 +321,48 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 			f.spawn_vfx.emit("cast_water", tw_pos, f.data["colors"]["accent"], "")
 			proj.setup(f.player_idx, "tidal_wave", tw_pos, Vector2(float(f.facing) * 460.0, 0.0), dmg, 46.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 2, 1.8, false)
 			SfxPlayer.play("bubble", 0.08, -5.0)
+		elif proj_kind == "bubble_arc":
+			f.spawn_vfx.emit("cast_bubble", start_p, f.data["colors"]["accent"], "")
+			var ba := Projectile.new()
+			ba.setup(f.player_idx, "bubble", start_p, Vector2(float(f.facing) * 440.0, -290.0), dmg, 26.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.0, false)
+			ba.is_free_shot = free_shot
+			f.spawn_projectile.emit(ba)
+			if bool(f.current_move.get("cloud_overpressure", false)):
+				f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -130.0), f.data["colors"]["accent"], GameState.t("call_overpressure"))
+				var ba2 := Projectile.new()
+				ba2.setup(f.player_idx, "bubble", start_p + Vector2(-float(f.facing) * 14.0, -18.0), Vector2(float(f.facing) * 320.0, -370.0), dmg * 0.9, 24.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.1, false)
+				ba2.is_free_shot = free_shot
+				f.spawn_projectile.emit(ba2)
+			SfxPlayer.play("bubble", 0.08, -6.0)
+			return
+		elif proj_kind == "volt_spark_trap":
+			var tr_n: int = clampi(int(f.current_move.get("trap_count", 1)), 1, 2)
+			f.spawn_vfx.emit("cast_electric", f.position + Vector2(0.0, -48.0), f.data["colors"]["accent"], "")
+			for ti in range(tr_n):
+				var tx_off: float = float(f.facing) * (34.0 + float(ti) * 46.0)
+				var vp := Projectile.new()
+				vp.setup(f.player_idx, "volt_mine", f.position + Vector2(tx_off, -48.0 - float(ti) * 28.0), Vector2.ZERO, dmg, 28.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.8, false, true)
+				vp.is_free_shot = free_shot
+				f.spawn_projectile.emit(vp)
+			SfxPlayer.play("clash", 0.08, -7.0, 1.32)
+			return
+		elif proj_kind == "wind_gust":
+			f.spawn_vfx.emit("cast_air", f.position + Vector2(float(f.facing) * 30.0, -52.0), f.data["colors"]["accent"], "")
+			var wg := Projectile.new()
+			wg.setup(f.player_idx, "tornado", f.position + Vector2(float(f.facing) * 36.0, -52.0), Vector2(float(f.facing) * 210.0, 0.0), dmg, 34.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.25, false)
+			wg.is_free_shot = free_shot
+			f.spawn_projectile.emit(wg)
+			SfxPlayer.play("jet_dash", 0.08, -6.0, 1.15)
+			return
+		elif proj_kind == "aqua_wave_small":
+			var aw_pos := Vector2(f.position.x + float(f.facing) * 42.0, Fighter.FLOOR_Y - 40.0)
+			f.spawn_vfx.emit("cast_water", aw_pos, f.data["colors"]["accent"], "")
+			var aw := Projectile.new()
+			aw.setup(f.player_idx, "tidal_wave", aw_pos, Vector2(float(f.facing) * 410.0, 0.0), dmg, 36.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.3, false)
+			aw.is_free_shot = free_shot
+			f.spawn_projectile.emit(aw)
+			SfxPlayer.play("bubble", 0.08, -5.0, 1.12)
+			return
 		elif proj_kind == "super_wave":
 			f.spawn_vfx.emit("cast_water", start_p, f.data["colors"]["accent"], "")
 			proj.setup(f.player_idx, "super_wave", start_p, Vector2(float(f.facing) * 660.0, 20.0), dmg, 62.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 3, 2.2, true)
@@ -496,6 +583,62 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 		f.spawn_vfx.emit("ring", f.position + Vector2(0.0, -56.0), Color("#ff66ff"), "")
 		return {"result": "grappled", "damage": 0}
 
+	# Check active Command Counter / Bastion / Reversal stances (strictly beaten by Grapple above!)
+	if not is_super and f.counter_hits_left > 0 and f.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]:
+		var c_kind: String = str(f.current_move.get("counter_stance", ""))
+		if c_kind == "mimic_counter":
+			f.counter_hits_left = 0
+			var is_ex_mc: bool = bool(f.current_move.get("is_ex_special", false))
+			var old_pos: Vector2 = f.position
+			f.invuln_timer = 0.24
+			f.current_move = {}
+			f.state = Fighter.State.IDLE if f.grounded else Fighter.State.AIRBORNE
+			if is_ex_mc:
+				var cl_mc := Projectile.new()
+				cl_mc.setup(f.player_idx, "ink_clone", old_pos + Vector2(0.0, -48.0), Vector2.ZERO, 60.0 * float(f.data["power_mult"]), 44.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 3.2, true)
+				f.spawn_projectile.emit(cl_mc)
+				f.trait_value = 100.0
+				f.trait_active_flag = true
+			if attacker != null:
+				var behind_x: float = attacker.position.x - float(attacker.facing) * 96.0
+				f.position.x = clampf(behind_x, Fighter.LEFT_WALL + 12.0, Fighter.RIGHT_WALL - 12.0)
+				f.facing = 1 if attacker.position.x >= f.position.x else -1
+				attacker.ink_slow_timer = maxf(attacker.ink_slow_timer, 2.0)
+			SfxPlayer.play("ink_splat", 0.05, -4.0, 1.15, f.position.x)
+			f.spawn_vfx.emit("ink_burst", old_pos + Vector2(0.0, -56.0), f.data["colors"]["ink"], "")
+			f.spawn_vfx.emit("ink_burst", f.position + Vector2(0.0, -56.0), f.data["colors"]["accent"], "")
+			f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -142.0), f.data["colors"]["accent"], GameState.t("call_counter"))
+			return {"result": "parried", "damage": 0}
+		elif c_kind == "crystal_bastion":
+			f.counter_hits_left -= 1
+			var is_ex_cb: bool = bool(f.current_move.get("is_ex_special", false))
+			if is_ex_cb:
+				f.trait_value = 3.0
+			else:
+				f.trait_value = minf(3.0, f.trait_value + 1.0)
+			f.trait_active_flag = (f.trait_value >= 3.0)
+			if attacker != null and attacker.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]:
+				attacker.hp = maxf(1.0, attacker.hp - 22.0)
+				attacker.flash_timer = 0.10
+				attacker.flash_color = Color("#10b981")
+			f.flash_timer = 0.14
+			f.flash_color = Color("#10b981")
+			SfxPlayer.play("wall_bounce", 0.05, -5.0, 1.25, f.position.x)
+			f.spawn_vfx.emit("super_ring", f.position + Vector2(0.0, -56.0), Color("#10b981"), "")
+			f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -138.0), Color("#10b981"), GameState.t("call_bastion"))
+			return {"result": "armor", "damage": 0}
+		elif c_kind == "aqua_reversal" and f.state == Fighter.State.ATTACK_STARTUP:
+			f.counter_hits_left = 0
+			f.trait_value = minf(3.0, f.trait_value + 1.0)
+			f.trait_active_flag = (f.trait_value >= 3.0)
+			f.hp = minf(f.max_hp, f.hp + 12.0)
+			f.invuln_timer = 0.14
+			SfxPlayer.play("parry", 0.04, -5.0, 1.18, f.position.x)
+			f.spawn_vfx.emit("super_ring", f.position + Vector2(0.0, -56.0), Color("#38bdf8"), "")
+			f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -138.0), Color("#38bdf8"), GameState.t("call_ebb"))
+			enter_attack_active(f, attacker)
+			return {"result": "parried", "damage": 0}
+
 	# Check Block / Guard — with Perfect Parry, High/Low/Overhead Mix-Up, and Diegetic Guard Integrity!
 	if f.is_guarding() and f.state != Fighter.State.HITSTUN and f.state != Fighter.State.KNOCKDOWN:
 		var height_defeated: bool = false
@@ -651,6 +794,11 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 		kb_applied.x *= 1.28
 	if triggered_venom_burst:
 		kb_applied.y = minf(kb_applied.y, -260.0)
+	if attacker != null and bool(attacker.current_move.get("ground_bounce", false)) and f.grounded:
+		kb_applied = Vector2(kb_dir_x * 165.0 / w_scale, -355.0 / w_scale)
+		hitstun_dur = maxf(hitstun_dur, 0.48)
+		causes_knockdown = false
+		f.spawn_vfx.emit("ring", Vector2(f.position.x, Fighter.FLOOR_Y - 10.0), Color("#fbbf24"), "")
 
 	f.velocity = kb_applied
 	if kb_applied.y < -60.0:
