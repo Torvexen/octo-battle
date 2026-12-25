@@ -48,10 +48,7 @@ var paused: bool = false
 var active_stage_id: int = GameState.StageId.CORAL_REEF
 var wall_integrity: Array[int] = [2, 2]
 var wall_hit_cd: Array[float] = [0.0, 0.0]
-var floor_integrity: int = 2
-var floor_hit_cd: float = 0.0
 var stage_transition_used_round: bool = false
-var trans_mode: String = "wall"
 var stage_props: Dictionary = {}
 var ink_veils: Array[Dictionary] = []
 var ink_hazards: Array[Dictionary] = []
@@ -106,8 +103,6 @@ var _pending_just_p2: Dictionary = {}
 # Phase 1 Cinematic Post-FX, Foreground Parallax & Lens Ink state
 var fg_layer: _ForegroundLayer = null
 var cinematic_bg_layer: _CinematicBgLayer = null
-var cam_tilt: float = 0.0
-var cam_tilt_target: float = 0.0
 var cine_focus_timer: float = 0.0
 var cine_focus_dur: float = 0.35
 var cine_focus_pos: Vector2 = Vector2(640.0, 360.0)
@@ -168,7 +163,8 @@ func _ready() -> void:
 
 	cam = Camera2D.new()
 	cam.position = Vector2(640.0, 360.0)
-	cam.ignore_rotation = false
+	cam.ignore_rotation = true
+	cam.rotation = 0.0
 	cam.enabled = true
 	add_child(cam)
 	BattleCinematics.reset(self)
@@ -1298,9 +1294,6 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			stage.scatter_wildlife(hit_pt, 0.75)
 			if is_super:
 				_trigger_shockwave(hit_pt, 0.022, 0.48, 0.28)
-		# Vertical Abyss Break check on central slams/knockdowns/guard-crushes
-		if outcome in ["hit", "ko"] and not is_super and (bool(move_data.get("knockdown", false)) or is_gc or (is_heavy and not attacker.grounded)):
-			StageMechanics.apply_floor_impact(self, defender, attacker)
 		# Passive Ink Pool splash on heavy/special hits (4.5s cooldown per fighter, max 3 pools)
 		if outcome == "hit" and (is_heavy or bool(move_data.get("is_special", false))) and not is_super and attacker.ink_drop_cd <= 0.0:
 			attacker.ink_drop_cd = 4.5
@@ -1625,19 +1618,11 @@ func _update_camera(dt: float) -> void:
 	else:
 		shake_mag = 0.0
 
-	var target_tilt: float = cam_tilt_target
-	if cine_focus_timer <= 0.0 and not super_cine_active:
-		# Gentle living combat tilt driven by horizontal fighter momentum (capped to ±1.6 deg)
-		var net_vx: float = clampf((p1.velocity.x + p2.velocity.x) * 0.000045, -0.028, 0.028)
-		target_tilt = net_vx
-	cam_tilt_target = lerpf(cam_tilt_target, 0.0, clampf(dt * 4.5, 0.0, 1.0))
-	cam_tilt = lerpf(cam_tilt, clampf(target_tilt, -0.072, 0.072), clampf(dt * 8.0, 0.0, 1.0))
-
 	var z: float = lerpf(cam.zoom.x, target_zoom, clampf(dt * 5.0, 0.0, 1.0))
 	var zoom_y_bias: float = lerpf(436.0, 456.0, clampf((z - 0.94) / 0.18, 0.0, 1.0)) if is_touch else 360.0
 	cam.position = cam.position.lerp(Vector2(mid_x, zoom_y_bias), clampf(dt * 7.0, 0.0, 1.0))
 	cam.offset = shake_off
-	cam.rotation = cam_tilt
+	cam.rotation = 0.0
 	cam.zoom = Vector2(z, z)
 	stage.set_camera_x(cam.position.x)
 	if fg_layer != null:

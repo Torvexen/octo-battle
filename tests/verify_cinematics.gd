@@ -100,31 +100,34 @@ func _run() -> void:
 	_chk(ar.stage.battle_scars.size() == 0, "battle_scars must clear on stage swap/setup")
 	print("CINE_BATTLE_SCARS_OK")
 
-	# 5. Verify vertical Abyss Break (crack -> shatter -> stage swap) + max 1 transition per round
+	# 5. Verify camera stays level (rotation == 0.0) and Wall Break enforces max 1 transition per round
+	ar.p1.velocity.x = 600.0
+	ar._update_camera(0.1)
+	_chk(ar.cam.ignore_rotation and is_equal_approx(ar.cam.rotation, 0.0), "Camera must stay strictly level with ignore_rotation=true")
 	ar.active_stage_id = gs.StageId.CORAL_REEF
 	ar.stage.setup(gs.StageId.CORAL_REEF)
 	ar._reset_stage_mechanics()
 	ar.stage_transition_used_round = false
 	ar.phase = arena_cls.Phase.FIGHTING
-	ar.p2.position = Vector2(640.0, fighter_cls.FLOOR_Y)
-	stage_mech_cls.apply_floor_impact(ar, ar.p2, ar.p1)
-	_chk(ar.floor_integrity == 1 and ar.phase == arena_cls.Phase.FIGHTING, "1st central floor slam must crack floor to integrity=1")
-	ar.floor_hit_cd = 0.0
-	stage_mech_cls.apply_floor_impact(ar, ar.p2, ar.p1)
-	_chk(ar.phase == arena_cls.Phase.STAGE_TRANSITION and ar.trans_mode == "abyss_down", "2nd central floor slam must trigger abyss_down STAGE_TRANSITION")
-	_chk(ar.stage_transition_used_round, "Abyss Break must mark stage_transition_used_round=true")
+	ar.p2.position = Vector2(fighter_cls.RIGHT_WALL - 4.0, fighter_cls.FLOOR_Y)
+	stage_mech_cls.apply_wall_impact(ar, ar.p2, ar.p1, 1)
+	_chk(ar.wall_integrity[1] == 1 and ar.phase == arena_cls.Phase.FIGHTING, "1st wall impact must crack wall to integrity=1")
+	ar.wall_hit_cd[1] = 0.0
+	stage_mech_cls.apply_wall_impact(ar, ar.p2, ar.p1, 1)
+	_chk(ar.phase == arena_cls.Phase.STAGE_TRANSITION, "2nd wall impact must trigger STAGE_TRANSITION")
+	_chk(ar.stage_transition_used_round, "Wall Break must mark stage_transition_used_round=true")
 	var t_steps: int = 0
 	while ar.phase == arena_cls.Phase.STAGE_TRANSITION and t_steps < 140:
 		ar._step_stage_transition(1.0 / 60.0)
 		t_steps += 1
-	_chk(ar.phase == arena_cls.Phase.FIGHTING, "Vertical Abyss Break must return cleanly to FIGHTING")
-	_chk(ar.active_stage_id == gs.StageId.SUNKEN_TEMPLE, "Abyss Break from Coral Reef must transition to Sunken Temple")
-	# Attempt wall break in same round after transition already used
+	_chk(ar.phase == arena_cls.Phase.FIGHTING, "Wall Break must return cleanly to FIGHTING")
+	_chk(ar.active_stage_id == gs.StageId.SUNKEN_TEMPLE, "Wall Break from Coral Reef must transition to Sunken Temple")
+	# Attempt another wall break in same round after transition already used
 	ar.wall_integrity[0] = 1
 	ar.wall_hit_cd[0] = 0.0
 	stage_mech_cls.apply_wall_impact(ar, ar.p2, ar.p1, 0)
 	_chk(ar.phase == arena_cls.Phase.FIGHTING, "Must enforce max 1 stage transition per round")
-	print("CINE_ABYSS_BREAK_OK")
+	print("CINE_WALL_BREAK_AND_LEVEL_CAM_OK")
 
 	ar.queue_free()
 	await process_frame

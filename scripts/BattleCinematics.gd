@@ -17,8 +17,6 @@ static func reset(a: BattleArena) -> void:
 	a.cine_focus_timer = 0.0
 	a.cine_focus_dur = 0.35
 	a.cine_focus_zoom = 0.0
-	a.cam_tilt = 0.0
-	a.cam_tilt_target = 0.0
 	a.cine_state = {
 		"wash_timer": 0.0,
 		"wash_dur": 0.45,
@@ -96,13 +94,12 @@ static func trigger_kinetic_call(
 		a.cinematic_bg_layer.queue_redraw()
 
 
-## Requests a brief camera focus + zoom + dutch-angle tilt pulse on a dramatic combat beat.
-static func pulse_camera(a: BattleArena, focus_pos: Vector2, zoom_boost: float, tilt_rad: float, dur: float = 0.34) -> void:
+## Requests a brief camera focus and zoom pulse on a dramatic combat beat (horizon stays level).
+static func pulse_camera(a: BattleArena, focus_pos: Vector2, zoom_boost: float, _tilt_rad: float = 0.0, dur: float = 0.34) -> void:
 	a.cine_focus_pos = focus_pos
 	a.cine_focus_zoom = maxf(a.cine_focus_zoom, zoom_boost)
 	a.cine_focus_dur = maxf(0.10, dur)
 	a.cine_focus_timer = maxf(a.cine_focus_timer, dur)
-	a.cam_tilt_target = clampf(tilt_rad, -0.072, 0.072)
 
 
 ## Advances non-simulation cinematic visuals (wash decay, kinetic callout decay, camera focus pulse).
@@ -378,7 +375,6 @@ static func step_super_cinematic(a: BattleArena, dt: float) -> void:
 			if def.position.y >= Fighter.FLOOR_Y:
 				def.position.y = Fighter.FLOOR_Y
 				def.grounded = true
-		a.cam_tilt_target = 0.0
 		if not a.is_training:
 			a._check_round_end()
 
