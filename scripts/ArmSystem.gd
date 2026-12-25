@@ -875,6 +875,14 @@ func _curve_attack(
 
 	if phase == "startup":
 		var coil: float = sin(prog * PI * 0.5)
+		if tag.begins_with("super_"):
+			# Dramatic radial 8-arm charging crown so Super startup reads unmistakably
+			var s_ang: float = float(slot) * (TAU / float(maxi(total, 1))) - PI * 0.5 + sin(anim_time * 14.0 + float(slot)) * 0.10
+			var s_rad: float = lerpf(58.0, 128.0, coil) * r
+			var tip_sc := root + Vector2(cos(s_ang) * s_rad - f * 24.0 * r * coil, sin(s_ang) * s_rad * 0.85 - 16.0 * s)
+			var p1_sc := root + Vector2(cos(s_ang - 0.35) * s_rad * 0.42, sin(s_ang - 0.35) * s_rad * 0.36)
+			var p2_sc := tip_sc + Vector2(cos(s_ang + 0.55) * 28.0 * s, sin(s_ang + 0.55) * 22.0 * s)
+			return _build_bezier(root, p1_sc, p2_sc, tip_sc)
 		if proj_kind in ["boulder", "earth_spire"]:
 			# Reach down to scoop rock out of the seafloor!
 			var tip_ec := root + Vector2(f * (34.0 + spread * 14.0) * r, (30.0 * coil) * s)
@@ -885,7 +893,9 @@ func _curve_attack(
 		var p2 := tip + Vector2(f * 16.0 * s, -24.0 * s)
 		return _build_bezier(root, p1, p2, tip)
 
-	var ext: float = 1.0 if phase == "active" else (1.0 - prog * 0.72)
+	var ext: float = 1.0
+	if phase != "active":
+		ext = (1.0 - pow(prog, 1.6) * 0.62) if (tag == "special_cast" or tag.begins_with("super_")) else (1.0 - prog * 0.72)
 
 	match tag:
 		"light", "air_light":
@@ -1052,11 +1062,49 @@ func _curve_attack(
 				var cy_a: float = anim_time * 20.0 + float(slot) * 2.1
 				var tip_to := root + Vector2(f * 110.0 * r * ext, -20.0 * s + sin(cy_a) * 32.0 * s)
 				return _build_bezier(root, root + Vector2(f * 34.0 * r, cos(cy_a) * 30.0 * s), tip_to + Vector2(-f * 26.0 * r, -sin(cy_a) * 24.0 * s), tip_to)
+			elif proj_kind == "shockwave":
+				# Heavy two-arm ground-pound downward slam arc
+				var sw_side: float = -1.0 if slot % 2 == 0 else 1.0
+				var sw_y: float = lerpf(-96.0 * s, 26.0 * s, clampf(prog * 1.35, 0.0, 1.0))
+				var tip_sw := root + Vector2(f * (96.0 + sw_side * 24.0) * r * ext, sw_y + absf(spread) * 6.0 * s)
+				return _build_bezier(root, root + Vector2(f * 28.0 * r, -78.0 * s), root + Vector2(f * 72.0 * r * ext, sw_y - 26.0 * s), tip_sw)
+			elif proj_kind == "volt_mine":
+				# Rapid low electric whip-flick forward-down
+				var vm_ang: float = lerpf(-0.45, 0.62, prog) + spread * 0.14
+				var vm_len: float = 132.0 * r * ext
+				var tip_vm := root + Vector2(cos(vm_ang) * vm_len * f, sin(vm_ang) * vm_len * 0.68 + 8.0 * s)
+				return _build_bezier(root, root + Vector2(f * 46.0 * r, -16.0 * s), tip_vm + Vector2(-f * 28.0 * r, -22.0 * s), tip_vm)
+			elif proj_kind == "ink_blade":
+				# Razor-sharp diagonal cross-scythe slash arc
+				var ib_dir: float = -1.0 if slot % 2 == 0 else 1.0
+				var ib_ang: float = ib_dir * lerpf(-0.95, 0.55, prog)
+				var ib_len: float = 158.0 * r * ext
+				var tip_ib := root + Vector2(cos(ib_ang) * ib_len * f, sin(ib_ang) * ib_len * 0.72 - 18.0 * s)
+				return _build_bezier(root, root + Vector2(f * 36.0 * r, ib_dir * -44.0 * s), root + Vector2(cos(ib_ang - 0.28 * ib_dir) * ib_len * 0.72 * f, sin(ib_ang - 0.28 * ib_dir) * ib_len * 0.58 - 18.0 * s), tip_ib)
+			elif proj_kind == "ink_cloud":
+				# Buoyant upward petal-lofting arc
+				var ic_ang: float = lerpf(0.25, -1.05, prog) + spread * 0.26
+				var ic_len: float = 118.0 * r * ext
+				var tip_ic := root + Vector2(cos(ic_ang) * ic_len * f, sin(ic_ang) * ic_len * 0.85 - 24.0 * s)
+				return _build_bezier(root, root + Vector2(f * 34.0 * r, 8.0 * s), root + Vector2(cos(ic_ang + 0.35) * ic_len * 0.68 * f, sin(ic_ang + 0.35) * ic_len * 0.62 - 12.0 * s), tip_ic)
+			elif proj_kind == "void_orb" or proj_kind == "abyss_tentacle":
+				# Regal wide-spread twin-claw dark summoning thrust
+				var vo_side: float = -1.0 if slot % 2 == 0 else 1.0
+				var vo_y: float = vo_side * (38.0 + absf(spread) * 16.0) * s - 16.0 * s
+				var tip_vo := root + Vector2(f * 138.0 * r * ext, vo_y)
+				return _build_bezier(root, root + Vector2(f * 26.0 * r, vo_y * 1.45), tip_vo + Vector2(-f * 32.0 * r, vo_y * -0.45), tip_vo)
 			var cast_x: float = f * (116.0 * r * ext)
 			var tip := root + Vector2(cast_x, (-20.0 + spread * 28.0) * s)
 			var p1 := root + Vector2(f * 38.0 * r, spread * 32.0 * s)
 			var p2 := tip + Vector2(-f * 24.0 * r, -spread * 16.0 * s)
 			return _build_bezier(root, p1, p2, tip)
+		"ink_veil":
+			# Swirling upward 8-arm ink-shroud vortex wrapping around the mantle and flaring outward
+			var iv_a: float = anim_time * 16.0 + float(slot) * (TAU / float(maxi(total, 1)))
+			var iv_rad: float = lerpf(58.0, 108.0, sin(clampf(prog, 0.0, 1.0) * PI)) * r * ext
+			var iv_y: float = (-38.0 + sin(iv_a * 1.3) * 30.0 + spread * 8.0) * s
+			var tip_iv := root + Vector2(cos(iv_a) * iv_rad, iv_y)
+			return _build_bezier(root, root + Vector2(cos(iv_a - 0.8) * iv_rad * 0.55, 8.0 * s), root + Vector2(cos(iv_a - 0.35) * iv_rad * 0.92, iv_y * 0.65), tip_iv)
 		"special_updraft":
 			var up_ang: float = anim_time * 22.0 + float(slot) * (TAU / float(maxi(total, 1)))
 			var up_rad: float = (94.0 + sin(prog * PI) * 42.0) * r * ext
@@ -1138,6 +1186,26 @@ func _curve_attack(
 			var f_y: float = (spread * 24.0 + cos(anim_time * 30.0 + float(slot)) * 20.0) * s
 			var tip := root + Vector2(f_x, f_y)
 			return _build_bezier(root, root + Vector2(f * 50.0 * r, f_y * 0.4), root + Vector2(f_x * 0.72, f_y * 1.15), tip)
+		"super_tectonic":
+			# Twin seismic overhead tectonic slams + radiating emerald earth-crusher tentacles
+			if slot < 2 or slot >= total - 2:
+				var st_a: float = lerpf(-2.15, 0.42, clampf(prog * 1.15, 0.0, 1.0)) + spread * 0.12
+				var st_len: float = 178.0 * r * ext
+				var tip_st := root + Vector2(cos(st_a) * st_len * f, sin(st_a) * st_len * 0.88 - 10.0 * s)
+				return _build_bezier(root, root + Vector2(f * 22.0 * r, -96.0 * s), root + Vector2(cos(st_a - 0.3) * st_len * 0.7 * f, sin(st_a - 0.3) * st_len * 0.65 - 24.0 * s), tip_st)
+			var ec_ang: float = float(slot) * (TAU / 8.0) + sin(anim_time * 12.0) * 0.25
+			var ec_rad: float = (138.0 + sin(prog * PI) * 44.0) * r * ext
+			var tip_ec := root + Vector2(cos(ec_ang) * ec_rad, sin(ec_ang) * ec_rad * 0.58 + 12.0 * s)
+			return _build_bezier(root, root + Vector2(cos(ec_ang) * ec_rad * 0.42, -32.0 * s), tip_ec + Vector2(-cos(ec_ang) * 26.0 * s, -22.0 * s), tip_ec)
+		"super_tsunami":
+			# Surging high-cresting 8-arm wave sweep whipping forward in staggered sinusoidal crests
+			var ts_phase: float = prog * PI * 2.2 + float(slot) * 0.55
+			var ts_len: float = (196.0 + sin(ts_phase) * 28.0) * r * ext
+			var ts_y: float = (-42.0 + cos(ts_phase) * 58.0 + spread * 14.0) * s
+			var tip_ts := root + Vector2(f * ts_len, ts_y)
+			var p1_ts := root + Vector2(f * ts_len * 0.34, -76.0 * s + sin(ts_phase) * 26.0 * s)
+			var p2_ts := root + Vector2(f * ts_len * 0.72, ts_y - 34.0 * s)
+			return _build_bezier(root, p1_ts, p2_ts, tip_ts)
 		"super_abyss":
 			var ab_ang: float = anim_time * 16.0 + float(slot) * (TAU / float(maxi(total, 1)))
 			var ab_rad: float = 178.0 * r * ext

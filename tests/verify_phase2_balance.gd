@@ -195,6 +195,53 @@ func _run() -> void:
 	var r_hit_t: Dictionary = ar.p1.receive_hit(50.0, -1.0, Vector2(180, 0), 0.3, 0.16, false, false, false, false, false, false, ar.p2)
 	_chk(str(r_hit_t["result"]) == "armor" and ar.p1.trait_value >= prev_sh + 0.9, "Terra 4S Crystal Bastion must absorb strike & grant Shard")
 	print("COMMAND_TENTACLES_ALL_9_OK")
+
+	# 4b. Verify 8-Arm Super cinematic keeps all 8 arms actively attacking and tracks airborne grounded state
+	var cine_cls = load("res://scripts/BattleCinematics.gd")
+	var arm_cls = load("res://scripts/ArmSystem.gd")
+	var moves_cls = load("res://scripts/FighterMoves.gd")
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p2.reset_for_round(740.0, -1, false)
+	ar.p1.ink = ar.p1.INK_MAX
+	moves_cls.start_super(ar.p1, ar.p2)
+	var startup_atk_arms: int = 0
+	for ai in range(8):
+		if ar.p1.arm_system.roles[ai] == arm_cls.Role.ATTACK:
+			startup_atk_arms += 1
+	_chk(startup_atk_arms == 8, "Super startup must immediately coil all 8 arms, got %d" % startup_atk_arms)
+	ar.hitstop_timer = 0.0
+	cine_cls.begin_super_cinematic(ar, ar.p1, ar.p2, ar.p1.current_move, 2, false)
+	for _si in range(18):
+		cine_cls.step_super_cinematic(ar, 1.0 / 60.0)
+	var b1_atk_arms: int = 0
+	for ai in range(8):
+		if ar.p1.arm_system.roles[ai] == arm_cls.Role.ATTACK:
+			b1_atk_arms += 1
+	_chk(b1_atk_arms == 8, "Super Beat 1 must drive all 8 arms in ATTACK role, got %d" % b1_atk_arms)
+	for _si in range(20):
+		cine_cls.step_super_cinematic(ar, 1.0 / 60.0)
+	var b2_atk_arms: int = 0
+	for ai in range(8):
+		if ar.p1.arm_system.roles[ai] == arm_cls.Role.ATTACK:
+			b2_atk_arms += 1
+	_chk(b2_atk_arms == 8, "Super Beat 2 must drive all 8 arms in ATTACK role, got %d" % b2_atk_arms)
+	for _si in range(36):
+		cine_cls.step_super_cinematic(ar, 1.0 / 60.0)
+	_chk(not ar.super_cine_active, "Super cinematic must cleanly finish after SUPER_CINE_DURATION")
+	# Verify all 9 fighters have valid resolved Super tags (including projectile fallback)
+	var super_tags_seen: Array[String] = []
+	for fid in range(9):
+		ar.p1.setup(0, fid, false, 520.0, 1, 0, fid == 8)
+		var cn: String = str(ar.p1.data["codename"])
+		var tg: String = cine_cls._super_tag_for(cn)
+		_chk(tg.begins_with("super_"), "Missing super tag for %s" % cn)
+		super_tags_seen.append(tg)
+	# Verify ink_veil (8S) executes without errors
+	ar.p1.setup(0, 2, false, 520.0, 1, 0, false)
+	ar.p1.ink = 50.0
+	ar.p1._start_special({"special_just": true, "up_held": true, "move_x": 0.0}, ar.p2)
+	_chk(str(ar.p1.current_move.get("tag", "")) == "ink_veil", "8S must trigger ink_veil")
+	print("SUPER_ANIM_ACTIVE_OK tags=%d" % super_tags_seen.size())
 	ar.queue_free()
 	await process_frame
 

@@ -1105,7 +1105,7 @@ static func start_super(f: Fighter, _opponent: Fighter) -> void:
 			f.super_armor_hits = 2
 			f.floor_decal_requested.emit(f.position.x, "crack", Color("#10b981"))
 			f._begin_move({
-				"tag": "super_vortex",
+				"tag": "super_tectonic",
 				"arms_used": 8,
 				"startup": 0.22,
 				"active": 0.44,
@@ -1152,7 +1152,7 @@ static func start_super(f: Fighter, _opponent: Fighter) -> void:
 			})
 		"aqua":
 			f._begin_move({
-				"tag": "super_nova",
+				"tag": "super_tsunami",
 				"arms_used": 8,
 				"startup": 0.20,
 				"active": 0.30,
@@ -1192,5 +1192,15 @@ static func start_super(f: Fighter, _opponent: Fighter) -> void:
 				"sfx": "heavy_hit",
 				"heavy": true,
 			})
+
+	# Snap attacker immediately into coiled 8-arm Super windup pose so the brief activation freeze looks dramatic
+	if not f.current_move.is_empty():
+		f.step_cutscene_visual(0.016, {
+			"arms_used": 8,
+			"phase": "startup",
+			"progress": 0.72,
+			"tag": str(f.current_move.get("tag", "")),
+			"spawn_proj": str(f.current_move.get("spawn_proj", "")),
+		}, Vector2.ZERO, f.grounded)
 
 

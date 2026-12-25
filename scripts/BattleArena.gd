@@ -1371,18 +1371,18 @@ func _on_spawn_vfx(kind: String, pos: Vector2, col: Color, txt: String) -> void:
 
 
 func _on_super_triggered(attacker: Fighter) -> void:
-	hitstop_timer = 0.34
+	hitstop_timer = 0.22
 	shake_mag = 12.0
 	dramatic_zoom = 0.16
 	var sup_pt: Vector2 = attacker.position + Vector2(0.0, -56.0)
-	_trigger_shockwave(sup_pt, 0.030, 0.72, 0.36)
-	_trigger_impact_frame(0.075, attacker.data["colors"]["accent"], false, 0.012)
-	_trigger_lens_ink(attacker.data["colors"]["ink"], 5)
+	_trigger_shockwave(sup_pt, 0.026, 0.68, 0.32)
+	_trigger_impact_frame(0.038, attacker.data["colors"]["accent"], false, 0.007)
+	_trigger_lens_ink(attacker.data["colors"]["ink"], 3)
 	stage.scatter_wildlife(sup_pt, 1.35)
 	SfxPlayer.duck_music(0.95)
 	SfxPlayer.rumble(attacker.player_idx, 0.5, 0.8, 0.26)
 	stage.trigger_super_flash(attacker.data["colors"]["accent"])
-	BattleCinematics.trigger_sumi_wash(self, attacker.position + Vector2(0.0, -64.0), attacker.data["colors"]["accent"], 0.48, 0.85)
+	BattleCinematics.trigger_sumi_wash(self, attacker.position + Vector2(0.0, -64.0), attacker.data["colors"]["accent"], 0.36, 0.56)
 	BattleCinematics.pulse_camera(self, attacker.position + Vector2(0.0, -64.0), 0.14, float(attacker.facing) * 0.045, 0.36)
 	SfxPlayer.play_stinger("super")
 	SfxPlayer.play_vocal(str(attacker.data.get("codename", "")), "super", attacker.position.x)

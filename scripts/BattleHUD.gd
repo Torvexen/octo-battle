@@ -46,7 +46,7 @@ var show_vs_splash: bool = false
 
 # Cinematic Anime Super Cut-In state!
 var cutin_timer: float = 0.0
-var cutin_duration: float = 0.72
+var cutin_duration: float = 0.46
 var cutin_portrait: Texture2D = null
 var cutin_title: String = ""
 var cutin_color: Color = Color("#ffd166")
@@ -1446,56 +1446,57 @@ class _HudDrawCanvas extends Control:
 		var cy_min: float = minf(-120.0, (-off_c.y - 20.0) / s_c)
 		var cy_max: float = maxf(840.0, (vp_c.y - off_c.y + 20.0) / s_c)
 		var prog: float = 1.0 - (hud.cutin_timer / hud.cutin_duration)
-		var slide_in: float = clampf(prog * 5.0, 0.0, 1.0)
-		var fade_out: float = 1.0 if prog < 0.72 else (1.0 - (prog - 0.72) / 0.28)
-		var slide_x: float = lerpf(-420.0 if hud.cutin_from_left else 420.0, 0.0, pow(slide_in, 0.45))
+		var slide_in: float = clampf(prog * 6.5, 0.0, 1.0)
+		var exit_t: float = 0.0 if prog < 0.58 else clampf((prog - 0.58) / 0.42, 0.0, 1.0)
+		var fade_out: float = 1.0 - exit_t
+		var dir_cut: float = 1.0 if hud.cutin_from_left else -1.0
+		var slide_x: float = lerpf(-380.0 * dir_cut, 0.0, pow(slide_in, 0.45)) + exit_t * exit_t * 420.0 * dir_cut
 
-		# Full-viewport dramatic vignette dim behind slanted cut-in band
-		draw_rect(Rect2(cx_min, cy_min, cx_max - cx_min, cy_max - cy_min), Color(0.01, 0.02, 0.07, 0.48 * fade_out))
+		# Subtle vignette dim that keeps both fighters fully readable on the stage below
+		draw_rect(Rect2(cx_min, cy_min, cx_max - cx_min, cy_max - cy_min), Color(0.01, 0.02, 0.07, 0.26 * fade_out))
 
-		# Slanted anime dark band across full expanded screen
+		# Upper-third slanted anime band (y = 110..264): sits above fighter heads and below HP/Ink bars
 		var band := PackedVector2Array([
-			Vector2(cx_min, 232.0), Vector2(cx_max, 188.0),
-			Vector2(cx_max, 388.0), Vector2(cx_min, 432.0),
+			Vector2(cx_min, 134.0), Vector2(cx_max, 110.0),
+			Vector2(cx_max, 240.0), Vector2(cx_min, 264.0),
 		])
-		draw_colored_polygon(band, Color(0.02, 0.04, 0.12, 0.90 * fade_out))
+		draw_colored_polygon(band, Color(0.02, 0.04, 0.12, 0.86 * fade_out))
 		var c: Color = hud.cutin_color
-		draw_line(Vector2(cx_min, 226.0), Vector2(cx_max, 182.0), Color(c.r, c.g, c.b, 0.35 * fade_out), 10.0)
-		draw_line(Vector2(cx_min, 232.0), Vector2(cx_max, 188.0), Color(c.r, c.g, c.b, fade_out), 6.0)
-		draw_line(Vector2(cx_min, 432.0), Vector2(cx_max, 388.0), Color(1.0, 0.84, 0.25, fade_out), 6.0)
+		draw_line(Vector2(cx_min, 130.0), Vector2(cx_max, 106.0), Color(c.r, c.g, c.b, 0.35 * fade_out), 8.0)
+		draw_line(Vector2(cx_min, 134.0), Vector2(cx_max, 110.0), Color(c.r, c.g, c.b, fade_out), 4.5)
+		draw_line(Vector2(cx_min, 264.0), Vector2(cx_max, 240.0), Color(1.0, 0.84, 0.25, fade_out), 4.5)
 
 		# High-speed scrolling anime streak lines inside band + racing specular sweep
-		var dir_cut: float = 1.0 if hud.cutin_from_left else -1.0
-		for i in range(10):
-			var ly: float = 230.0 + float(i) * 18.0
-			var dash_off: float = fmod(hud.hud_time * 1650.0 * dir_cut + float(i) * 210.0 + 3200.0, 1800.0) - 300.0
-			draw_line(Vector2(cx_min, ly + 8.0), Vector2(cx_max, ly - 34.0), Color(c.r, c.g, c.b, 0.24 * fade_out), 2.5)
-			draw_line(Vector2(dash_off - 110.0, ly), Vector2(dash_off + 110.0, ly - 5.0), Color(1.0, 1.0, 1.0, 0.35 * fade_out), 3.2)
+		for i in range(7):
+			var ly: float = 138.0 + float(i) * 16.0
+			var dash_off: float = fmod(hud.hud_time * 1750.0 * dir_cut + float(i) * 210.0 + 3200.0, 1800.0) - 300.0
+			draw_line(Vector2(cx_min, ly + 6.0), Vector2(cx_max, ly - 18.0), Color(c.r, c.g, c.b, 0.22 * fade_out), 2.0)
+			draw_line(Vector2(dash_off - 90.0, ly), Vector2(dash_off + 90.0, ly - 4.0), Color(1.0, 1.0, 1.0, 0.32 * fade_out), 2.6)
 
-		var sweep_t: float = clampf(prog * 1.8, 0.0, 1.2)
+		var sweep_t: float = clampf(prog * 2.0, 0.0, 1.2)
 		if sweep_t < 1.1:
 			var sw_x: float = lerpf(cx_min, cx_max, sweep_t / 1.1) if hud.cutin_from_left else lerpf(cx_max, cx_min, sweep_t / 1.1)
-			draw_line(Vector2(sw_x - 30.0, 430.0), Vector2(sw_x + 48.0, 188.0), Color(1.0, 1.0, 1.0, 0.32 * fade_out), 32.0)
+			draw_line(Vector2(sw_x - 24.0, 262.0), Vector2(sw_x + 38.0, 110.0), Color(1.0, 1.0, 1.0, 0.30 * fade_out), 26.0)
 
-		# Portrait + elemental halo + bevel frame + Super Name!
-		var px: float = (130.0 if hud.cutin_from_left else 940.0) + slide_x
-		var p_rect := Rect2(px, 212.0, 196.0, 196.0)
+		# Compact portrait (132x132) + elemental halo + bevel frame + Super Name
+		var px: float = (118.0 if hud.cutin_from_left else 1030.0) + slide_x
+		var p_rect := Rect2(px, 122.0, 132.0, 132.0)
 		if GameState.tex_glow != null:
-			draw_texture_rect(GameState.tex_glow, Rect2(px - 36.0, 176.0, 268.0, 268.0), false, Color(c.r, c.g, c.b, 0.65 * fade_out))
+			draw_texture_rect(GameState.tex_glow, Rect2(px - 26.0, 96.0, 184.0, 184.0), false, Color(c.r, c.g, c.b, 0.60 * fade_out))
 		if hud.cutin_portrait != null:
 			draw_texture_rect(hud.cutin_portrait, p_rect, false, Color(1.0, 1.0, 1.0, fade_out))
 		if prog < 0.16:
-			var wf_a: float = (1.0 - prog / 0.16) * 0.65
+			var wf_a: float = (1.0 - prog / 0.16) * 0.55
 			draw_rect(p_rect, Color(1.0, 1.0, 1.0, wf_a), true)
-		draw_rect(Rect2(px - 4.0, 208.0, 204.0, 204.0), Color(c.r, c.g, c.b, 0.85 * fade_out), false, 3.0)
-		draw_rect(p_rect, Color(1.0, 0.84, 0.25, fade_out), false, 4.5)
+		draw_rect(Rect2(px - 3.0, 119.0, 138.0, 138.0), Color(c.r, c.g, c.b, 0.85 * fade_out), false, 2.5)
+		draw_rect(p_rect, Color(1.0, 0.84, 0.25, fade_out), false, 3.5)
 
-		var tx: float = 350.0 if hud.cutin_from_left else 100.0
-		var title_pop: int = int(roundf(56.0 * lerpf(1.18, 1.0, clampf(prog * 4.5, 0.0, 1.0))))
+		var tx: float = (270.0 if hud.cutin_from_left else 190.0) + slide_x * 0.45
+		var title_pop: int = int(roundf(44.0 * lerpf(1.15, 1.0, clampf(prog * 5.0, 0.0, 1.0))))
 		var sub_super: String = "סופר 8 זרועות" if GameState.language == "he" else "8-ARM SUPER"
-		GameState.draw_ui_text(self, font, Vector2(tx, 276.0), sub_super, HORIZONTAL_ALIGNMENT_CENTER, 760.0, 19, Color(c.r, c.g, c.b, fade_out))
-		GameState.draw_ui_text(self, font, Vector2(tx + 4.0, 338.0), hud.cutin_title, HORIZONTAL_ALIGNMENT_CENTER, 760.0, title_pop, Color(0.0, 0.0, 0.0, 0.9 * fade_out))
-		GameState.draw_ui_text(self, font, Vector2(tx, 334.0), hud.cutin_title, HORIZONTAL_ALIGNMENT_CENTER, 760.0, title_pop, Color(1.0, 0.88, 0.30, fade_out))
+		GameState.draw_ui_text(self, font, Vector2(tx, 166.0), sub_super, HORIZONTAL_ALIGNMENT_CENTER, 820.0, 17, Color(c.r, c.g, c.b, fade_out))
+		GameState.draw_ui_text(self, font, Vector2(tx + 3.0, 219.0), hud.cutin_title, HORIZONTAL_ALIGNMENT_CENTER, 820.0, title_pop, Color(0.0, 0.0, 0.0, 0.9 * fade_out))
+		GameState.draw_ui_text(self, font, Vector2(tx, 216.0), hud.cutin_title, HORIZONTAL_ALIGNMENT_CENTER, 820.0, title_pop, Color(1.0, 0.88, 0.30, fade_out))
 
 
 	func _draw_skew_bar(x: float, y: float, w: float, h: float, skew: float, ratio: float, col: Color, pad: float) -> void:

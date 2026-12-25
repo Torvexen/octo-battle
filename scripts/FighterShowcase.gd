@@ -333,26 +333,44 @@ static func trigger_element_reaction(f: Fighter, style: String, dur: float = 0.3
 	f.elem_react_timer = f.elem_react_dur
 
 
-## Animates procedural posture and arm trailing during Wall-Break cutscene transitions.
-static func step_cutscene_visual(f: Fighter, dt: float) -> void:
+## Animates procedural posture, body lean, and arm motion during cutscenes and Super choreographies.
+## Optional overrides allow 3-beat Super cinematics to drive live 8-arm poses, visual velocity, and grounded flags.
+static func step_cutscene_visual(
+	f: Fighter,
+	dt: float,
+	attack_info_override: Dictionary = {},
+	vis_vel_override: Variant = null,
+	grounded_override: Variant = null
+) -> void:
 	if f.data.is_empty():
 		return
 	f.anim_time += dt
 	f.flash_timer = maxf(0.0, f.flash_timer - dt)
 	f.squash = f.squash.lerp(Vector2.ONE, minf(1.0, dt * 12.0))
 	f._update_cached_posture(dt)
+	var use_vel: Vector2 = vis_vel_override if vis_vel_override is Vector2 else f.velocity
+	var use_grounded: bool = bool(grounded_override) if grounded_override != null else f.grounded
+	if not attack_info_override.is_empty():
+		var ov_phase: String = str(attack_info_override.get("phase", ""))
+		var dir_f: float = float(f.facing)
+		if ov_phase == "startup":
+			f._cached_tilt = -dir_f * 0.14
+		elif ov_phase == "active":
+			f._cached_tilt = dir_f * 0.16
+		elif ov_phase == "recovery":
+			f._cached_tilt = dir_f * 0.06
 	f.arm_system.update_arms(
 		dt,
 		f.facing,
 		Vector2(f._vis_head_off.x, f._cached_bob_y + f._vis_head_off.y),
-		f.velocity,
-		f.grounded,
+		use_vel,
+		use_grounded,
 		maxf(0.0, Fighter.FLOOR_Y - f.position.y),
 		false,
 		false,
 		f.state == Fighter.State.HITSTUN or f.state == Fighter.State.KNOCKDOWN,
 		f.state == Fighter.State.KO,
-		{},
+		attack_info_override,
 		Vector2.ZERO,
 		0,
 		float(f.data["arm_reach"]),

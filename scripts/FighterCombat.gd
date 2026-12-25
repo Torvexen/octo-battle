@@ -337,7 +337,7 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 			return
 		elif proj_kind == "volt_spark_trap":
 			var tr_n: int = clampi(int(f.current_move.get("trap_count", 1)), 1, 2)
-			f.spawn_vfx.emit("cast_electric", f.position + Vector2(0.0, -48.0), f.data["colors"]["accent"], "")
+			f.spawn_vfx.emit("cast_electric", f.position + Vector2(float(f.facing) * 52.0, -48.0), f.data["colors"]["accent"], "")
 			for ti in range(tr_n):
 				var tx_off: float = float(f.facing) * (34.0 + float(ti) * 46.0)
 				var vp := Projectile.new()

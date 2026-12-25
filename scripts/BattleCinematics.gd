@@ -80,7 +80,7 @@ static func trigger_kinetic_call(
 	if a.cine_state.is_empty():
 		reset(a)
 	var is_touch: bool = GameState.is_touch_active()
-	var ky: float = 258.0 if is_touch else 288.0
+	var ky: float = (224.0 if is_touch else 236.0) if a.super_cine_active else (258.0 if is_touch else 288.0)
 	var kx: float = clampf(focus_x, 380.0, 900.0)
 	a.cine_state["kinetic_timer"] = maxf(0.18, dur)
 	a.cine_state["kinetic_dur"] = maxf(0.18, dur)
@@ -125,6 +125,28 @@ static func step_visuals(a: BattleArena, raw_dt: float) -> void:
 			a.cinematic_bg_layer.queue_redraw()
 
 
+static func _super_tag_for(cname: String) -> String:
+	match cname:
+		"titan":
+			return "super_vortex"
+		"spark":
+			return "super_blitz"
+		"mirage":
+			return "super_sweep"
+		"cloud":
+			return "super_nova"
+		"zephyr":
+			return "super_hurricane"
+		"terra":
+			return "super_tectonic"
+		"blaze":
+			return "super_inferno"
+		"aqua":
+			return "super_tsunami"
+		_:
+			return "super_abyss"
+
+
 ## Begins a hit-confirmed 3-beat bespoke 8-Arm Super choreography without changing total Super damage.
 static func begin_super_cinematic(
 	a: BattleArena,
@@ -142,6 +164,9 @@ static func begin_super_cinematic(
 		reset(a)
 
 	var cname: String = str(attacker.data.get("codename", "titan"))
+	var super_tag: String = str(move_data.get("tag", ""))
+	if super_tag == "":
+		super_tag = _super_tag_for(cname)
 	var acc: Color = attacker.data["colors"]["accent"]
 	var ink_c: Color = attacker.data["colors"]["ink"]
 	var per_hit_raw: float = maxf(0.0, float(move_data.get("damage", 56.0)))
@@ -167,6 +192,7 @@ static func begin_super_cinematic(
 	var kb_final: Vector2 = move_data.get("knockback", Vector2(390.0, -260.0))
 	a.cine_state["super"] = {
 		"codename": cname,
+		"super_tag": super_tag,
 		"attacker": attacker,
 		"defender": defender,
 		"acc": acc,
@@ -188,7 +214,7 @@ static func begin_super_cinematic(
 	}
 
 	var sub_title: String = GameState.t("super_sub_" + cname)
-	trigger_sumi_wash(a, mid_pt, acc, SUPER_CINE_DURATION + 0.18, 0.90)
+	trigger_sumi_wash(a, mid_pt, acc, SUPER_CINE_DURATION + 0.18, 0.62)
 	trigger_kinetic_call(a, sub_title, acc, mid_pt.x, GameState.t("super_call"), SUPER_CINE_DURATION - 0.08, atk_dir)
 	pulse_camera(a, mid_pt, 0.22, atk_dir * 0.052, SUPER_CINE_DURATION)
 	a.dramatic_zoom = maxf(a.dramatic_zoom, 0.18)
@@ -221,11 +247,8 @@ static func step_super_cinematic(a: BattleArena, dt: float) -> void:
 	var atk_a: Vector2 = sc["atk_anchor"]
 	var def_a: Vector2 = sc["def_anchor"]
 
-	# Visual breathing & pose animation without touching combat state timers
-	atk.step_cutscene_visual(dt)
-	def.step_cutscene_visual(dt)
-	atk.facing = int(dir_x)
-	def.facing = int(-dir_x)
+	var prev_atk_pos: Vector2 = atk.position
+	var prev_def_pos: Vector2 = def.position
 
 	# Keep Sumi-e wash focused on live action midpoint
 	a.cine_state["wash_focus"] = mid_pt
@@ -233,9 +256,17 @@ static func step_super_cinematic(a: BattleArena, dt: float) -> void:
 	a.cine_state["wash_time"] = float(a.cine_state.get("wash_time", 0.0)) + dt
 
 	# --- Character-Specific Motion Choreography ---
+	var atk_phase: String = "active"
+	var atk_phase_prog: float = 0.0
 	if t < BEAT2_TIME:
 		var k1: float = clampf(t / BEAT2_TIME, 0.0, 1.0)
 		var e1: float = 1.0 - pow(1.0 - k1, 2.2)
+		if k1 < 0.22:
+			atk_phase = "startup"
+			atk_phase_prog = clampf(k1 / 0.22, 0.0, 1.0)
+		else:
+			atk_phase = "active"
+			atk_phase_prog = clampf((k1 - 0.22) / 0.78, 0.0, 1.0)
 		match cname:
 			"titan":
 				atk.position = sc["atk_start"].lerp(atk_a + Vector2(dir_x * 26.0, -28.0), e1)
@@ -269,6 +300,8 @@ static func step_super_cinematic(a: BattleArena, dt: float) -> void:
 	elif t < BEAT3_TIME:
 		var k2: float = clampf((t - BEAT2_TIME) / (BEAT3_TIME - BEAT2_TIME), 0.0, 1.0)
 		var e2: float = k2 * k2
+		atk_phase = "active"
+		atk_phase_prog = k2
 		match cname:
 			"titan":
 				atk.position = Vector2(atk_a.x + dir_x * 46.0, lerpf(Fighter.FLOOR_Y - 28.0, Fighter.FLOOR_Y, e2))
@@ -290,6 +323,42 @@ static func step_super_cinematic(a: BattleArena, dt: float) -> void:
 			_:
 				atk.position = atk_a + Vector2(dir_x * 32.0 * k2, 0.0)
 				def.position = def_a + Vector2(0.0, lerpf(-60.0, -14.0, e2))
+	else:
+		var k3: float = clampf((t - BEAT3_TIME) / maxf(0.01, SUPER_CINE_DURATION - BEAT3_TIME), 0.0, 1.0)
+		if k3 < 0.38:
+			atk_phase = "active"
+			atk_phase_prog = 0.72 + 0.28 * (k3 / 0.38)
+		else:
+			atk_phase = "recovery"
+			atk_phase_prog = (k3 - 0.38) / 0.62
+		atk.position.y = lerpf(atk.position.y, Fighter.FLOOR_Y, minf(1.0, dt * 8.0))
+		if bool(sc["beat3_done"]):
+			def.velocity.y += Fighter.GRAVITY * 0.55 * dt
+			def.position += def.velocity * dt * 0.65
+			def.position.x = clampf(def.position.x, Fighter.LEFT_WALL + 44.0, Fighter.RIGHT_WALL - 44.0)
+			if def.position.y >= Fighter.FLOOR_Y:
+				def.position.y = Fighter.FLOOR_Y
+				def.velocity.y = 0.0
+
+	# Update facing after choreography moves so teleport/zigzag strikes always swing at the opponent
+	atk.facing = 1 if def.position.x >= atk.position.x else -1
+	def.facing = -atk.facing
+
+	# Drive live 8-arm Super poses, visual velocity, and grounded flags every tick
+	var atk_info: Dictionary = {
+		"arms_used": 8,
+		"phase": atk_phase,
+		"progress": atk_phase_prog,
+		"tag": str(sc.get("super_tag", _super_tag_for(cname))),
+		"spawn_proj": "",
+	}
+	var inv_dt: float = 1.0 / maxf(dt, 0.001)
+	var atk_vis_vel: Vector2 = (atk.position - prev_atk_pos) * inv_dt
+	var def_vis_vel: Vector2 = (def.position - prev_def_pos) * inv_dt
+	var atk_g: bool = (atk.position.y >= Fighter.FLOOR_Y - 3.0)
+	var def_g: bool = (def.position.y >= Fighter.FLOOR_Y - 3.0)
+	atk.step_cutscene_visual(dt, atk_info, atk_vis_vel, atk_g)
+	def.step_cutscene_visual(dt, {}, def_vis_vel, def_g)
 
 	# --- BEAT 2: Mid-Climax Hit (38% of remaining Super damage, non-lethal clamp if > 1 HP so KO lands on Beat 3!) ---
 	if not bool(sc["beat2_done"]) and t >= BEAT2_TIME:
@@ -304,6 +373,8 @@ static func step_super_cinematic(a: BattleArena, dt: float) -> void:
 		def.flash_timer = 0.14
 		def.flash_color = acc
 		def._vis_wobble = 1.0
+		atk.squash = Vector2(1.14, 0.88)
+		def.squash = Vector2(0.86, 1.14)
 		var hit_p2: Vector2 = def.position + Vector2(0.0, -56.0)
 		_spawn_character_beat_vfx(a, cname, mid_pt, def.position, acc, false)
 		BattlePostFX.trigger_shockwave(a, hit_p2, 0.018, 0.44, 0.24)
@@ -325,12 +396,13 @@ static func step_super_cinematic(a: BattleArena, dt: float) -> void:
 		var dmg_b3: float = raw_b3 * atk.dmg_deal_mult * float(def.data.get("dmg_taken_mult", 1.0))
 		def.apply_direct_throw_damage(dmg_b3, kb_f, atk)
 		var hit_p3: Vector2 = def.position + Vector2(0.0, -56.0)
+		atk.squash = Vector2(1.20, 0.84)
+		def.squash = Vector2(0.80, 1.22)
 		_spawn_character_beat_vfx(a, cname, mid_pt, def.position, acc, true)
 		BattlePostFX.trigger_super_finisher(a, atk, def, hit_p3)
 		# Clear transient foreground bursts before Beat 3 so the behind-fighter kinetic title stays razor-sharp
 		if a.vfx != null:
 			a.vfx.clear_transient()
-		BattlePostFX.trigger_impact_frame(a, 0.040, acc, false, 0.005)
 		a.stage.add_battle_scar(def.position.x, _scar_kind_for(cname), acc, 1.25)
 		BattlePostFX.trigger_lens_ink(a, sc["ink"], 4)
 		pulse_camera(a, hit_p3, 0.30, dir_x * 0.048, 0.38)
@@ -358,7 +430,7 @@ static func step_super_cinematic(a: BattleArena, dt: float) -> void:
 			else:
 				SfxPlayer.play_announcer("ko")
 		else:
-			BattlePostFX.trigger_impact_frame(a, 0.055, acc, true, 0.007)
+			BattlePostFX.trigger_impact_frame(a, 0.042, acc, false, 0.006)
 
 	# --- Settle back to live arena ---
 	if prog >= 1.0:
@@ -444,8 +516,8 @@ static func draw_bg_layer(a: BattleArena, canvas: CanvasItem) -> void:
 		var w_foc: Vector2 = a.cine_state.get("wash_focus", Vector2(640.0, 360.0))
 		var wt: float = float(a.cine_state.get("wash_time", 0.0))
 
-		# Deep desaturated ocean-ink wash veil covering full overscanned arena
-		canvas.draw_rect(Rect2(min_x, -420.0, span_w, 1520.0), Color(0.012, 0.018, 0.042, 0.78 * wa))
+		# Deep desaturated ocean-ink wash veil covering full overscanned arena (kept translucent so fighters pop)
+		canvas.draw_rect(Rect2(min_x, -420.0, span_w, 1520.0), Color(0.012, 0.018, 0.042, 0.56 * wa))
 
 		# Feathered ink blot & mist clouds expanding behind fighters
 		if GameState.tex_ink_blot != null:

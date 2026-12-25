@@ -1113,8 +1113,13 @@ func trigger_element_reaction(style: String, dur: float = 0.36) -> void:
 
 
 
-func step_cutscene_visual(dt: float) -> void:
-	FighterShowcase.step_cutscene_visual(self, dt)
+func step_cutscene_visual(
+	dt: float,
+	attack_info_override: Dictionary = {},
+	vis_vel_override: Variant = null,
+	grounded_override: Variant = null
+) -> void:
+	FighterShowcase.step_cutscene_visual(self, dt, attack_info_override, vis_vel_override, grounded_override)
 
 
 

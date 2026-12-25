@@ -481,9 +481,15 @@ func get_body_posture(f: Fighter) -> Dictionary:
 		bob_y = 14.0 + hover_off_y * 0.4
 		base_tilt = 0.0
 	elif f.state == Fighter.State.ATTACK_STARTUP:
-		base_tilt = -dir_f * 0.12
+		var m_tag_s: String = str(f.current_move.get("tag", ""))
+		base_tilt = -dir_f * (0.18 if m_tag_s.begins_with("super_") else 0.12)
 	elif f.state == Fighter.State.ATTACK_ACTIVE:
-		base_tilt = dir_f * 0.14
+		var m_tag_a: String = str(f.current_move.get("tag", ""))
+		if m_tag_a == "ink_veil":
+			bob_y -= 10.0
+			base_tilt = -dir_f * 0.06
+		else:
+			base_tilt = dir_f * (0.20 if m_tag_a.begins_with("super_") else 0.14)
 	elif f.state == Fighter.State.KNOCKDOWN or f.state == Fighter.State.KO:
 		bob_y = 26.0
 
