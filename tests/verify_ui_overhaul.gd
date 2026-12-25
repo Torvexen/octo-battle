@@ -31,13 +31,28 @@ func _run() -> void:
 		var table: Dictionary = gs.STRINGS[lang]
 		for k in table.keys():
 			_check_string_glyphs(f_reg, f_bold, str(table[k]), "STRINGS[%s][%s]" % [lang, k], failures)
-	for fdata in roster_cls.get_all():
+	var all_fighters: Array = []
+	all_fighters.append_array(roster_cls.get_all())
+	all_fighters.append(roster_cls.get_boss_kraken())
+	for fdata in all_fighters:
 		var cn: String = str(fdata.get("codename", ""))
 		for k in ["name_he", "name_en", "role_he", "role_en", "bio_he", "bio_en", "quote_he", "quote_en", "super_name_he", "super_name_en"]:
-			_check_string_glyphs(f_reg, f_bold, str(fdata.get(k, "")), "Fighter(%s).%s" % [cn, k], failures)
+			if fdata.has(k):
+				_check_string_glyphs(f_reg, f_bold, str(fdata.get(k, "")), "Fighter(%s).%s" % [cn, k], failures)
 		for k_arr in ["moves_he", "moves_en", "traits_he", "traits_en"]:
 			for item in fdata.get(k_arr, []):
 				_check_string_glyphs(f_reg, f_bold, str(item), "Fighter(%s).%s" % [cn, k_arr], failures)
+		for ce in fdata.get("command_list", []):
+			for ck in ["input_he", "input_en", "name_he", "name_en", "tag_he", "tag_en"]:
+				_check_string_glyphs(f_reg, f_bold, str(ce.get(ck, "")), "Fighter(%s).cmd.%s" % [cn, ck], failures)
+	for tip_id in [0, 1, 2, 3, 4, 5, 6, 7, 99]:
+		var tip: Dictionary = arc_data_cls.get_matchup_tip(tip_id)
+		_check_string_glyphs(f_reg, f_bold, str(tip.get("he", "")), "MatchupTip(%d).he" % tip_id, failures)
+		_check_string_glyphs(f_reg, f_bold, str(tip.get("en", "")), "MatchupTip(%d).en" % tip_id, failures)
+	for end_id in range(8):
+		var ed: Dictionary = arc_data_cls.get_ending(end_id)
+		for ek in ["title_he", "title_en", "story_he", "story_en"]:
+			_check_string_glyphs(f_reg, f_bold, str(ed.get(ek, "")), "Ending(%d).%s" % [end_id, ek], failures)
 	var intros_cls = load("res://scripts/BattleIntros.gd")
 	for rel in arc_data_cls.get_all_relics():
 		for k_rel in ["name_he", "name_en", "stat_short_he", "stat_short_en", "desc_he", "desc_en", "tag"]:

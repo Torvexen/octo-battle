@@ -111,6 +111,7 @@ var _cinema_overlay: _CinemaIntroOverlay = null
 var _intro_active: bool = false
 var _intro_letterbox_k: float = 0.0
 var _intro_speaker: String = ""
+var _intro_speaker_sub: String = ""
 var _intro_line: String = ""
 var _intro_accent: Color = Color("#38bdf8")
 var _intro_can_skip: bool = false
@@ -559,14 +560,15 @@ func _refresh_pause_audio_btns() -> void:
 		_pause_mus_pct.text = ("%d%%" % int(roundf(GameState.music_volume * 100.0))) if mus_on else GameState.t("vol_off")
 
 
-func _populate_move_cards(box: VBoxContainer, fighter: Fighter, ctrl_hint: String, accent_col: Color, is_he: bool) -> void:
+func _populate_move_cards(box: VBoxContainer, fighter: Fighter, ctrl_items: Array, accent_col: Color, is_he: bool) -> void:
 	if box == null or fighter == null or fighter.data.is_empty():
 		return
 	for ch in box.get_children():
 		ch.queue_free()
 	var k_name: String = "name_he" if is_he else "name_en"
-	var k_moves: String = "moves_he" if is_he else "moves_en"
-	var k_sup: String = "super_name_he" if is_he else "super_name_en"
+	var k_inp: String = "input_he" if is_he else "input_en"
+	var k_mv: String = "name_he" if is_he else "name_en"
+	var k_tag: String = "tag_he" if is_he else "tag_en"
 
 	var hdr := Label.new()
 	hdr.text = str(fighter.data.get(k_name, ""))
@@ -575,22 +577,41 @@ func _populate_move_cards(box: VBoxContainer, fighter: Fighter, ctrl_hint: Strin
 	hdr.add_theme_color_override("font_color", accent_col.lightened(0.22))
 	box.add_child(hdr)
 
-	var ctrl_l := Label.new()
-	ctrl_l.text = ctrl_hint
-	ctrl_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	GameState.apply_font(ctrl_l, 13, false)
-	GameState.apply_body_align(ctrl_l)
-	ctrl_l.add_theme_color_override("font_color", Color("#cbd5e1"))
-	box.add_child(ctrl_l)
+	if not ctrl_items.is_empty():
+		var ctrl_flow := HFlowContainer.new()
+		ctrl_flow.add_theme_constant_override("h_separation", 8)
+		ctrl_flow.add_theme_constant_override("v_separation", 5)
+		GameState.apply_row_dir(ctrl_flow)
+		for raw_c in ctrl_items:
+			var ci: Dictionary = raw_c
+			var grp := HBoxContainer.new()
+			grp.add_theme_constant_override("separation", 4)
+			GameState.apply_row_dir(grp)
+			var k_s: String = str(ci.get("key", ""))
+			var l_s: String = str(ci.get("label", ""))
+			var c_col: Color = ci.get("col", Color("#38bdf8"))
+			if k_s != "":
+				grp.add_child(GameState.make_keycap_badge(k_s, c_col, 10))
+			if l_s != "":
+				var cl := Label.new()
+				cl.text = l_s
+				cl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				GameState.apply_font(cl, 12, false)
+				cl.add_theme_color_override("font_color", Color("#cbd5e1"))
+				grp.add_child(cl)
+			ctrl_flow.add_child(grp)
+		box.add_child(ctrl_flow)
 
-	var moves: Array = fighter.data.get(k_moves, [])
-	for i in range(moves.size()):
-		var mv_txt: String = str(moves[i])
-		var meta: Dictionary = GameState.classify_move_card(mv_txt, i, is_he)
+	var cmd_list: Array = fighter.data.get("command_list", [])
+	for i in range(cmd_list.size()):
+		var entry: Dictionary = cmd_list[i]
+		var cat: String = str(entry.get("cat", "combat"))
+		var meta: Dictionary = Localization.classify_move_category(cat, is_he)
 		var t_col: Color = meta["color"]
 		var is_sup_row: bool = bool(meta["is_super"])
 		var row_card := PanelContainer.new()
-		row_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color(t_col.r, t_col.g, t_col.b, 0.45), 9, 8, Color(0.012, 0.04, 0.095, 0.88)))
+		var bg_tint := Color(0.06, 0.045, 0.015, 0.90) if is_sup_row else (Color(0.055, 0.04, 0.012, 0.88) if cat == "trait" else Color(0.012, 0.04, 0.095, 0.88))
+		row_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color(t_col.r, t_col.g, t_col.b, 0.50), 9, 6, bg_tint))
 		box.add_child(row_card)
 
 		var row_h := HBoxContainer.new()
@@ -598,65 +619,98 @@ func _populate_move_cards(box: VBoxContainer, fighter: Fighter, ctrl_hint: Strin
 		GameState.apply_row_dir(row_h)
 		row_card.add_child(row_h)
 
-		var badge_p := PanelContainer.new()
-		badge_p.custom_minimum_size = Vector2(78.0, 26.0)
-		badge_p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		badge_p.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(t_col, 7, 3, Color(t_col.r * 0.22, t_col.g * 0.22, t_col.b * 0.22, 0.95)))
-		row_h.add_child(badge_p)
+		var inp_p := PanelContainer.new()
+		inp_p.custom_minimum_size = Vector2(114.0, 26.0)
+		inp_p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		inp_p.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(t_col, 7, 3, Color(t_col.r * 0.20, t_col.g * 0.20, t_col.b * 0.20, 0.95)))
+		row_h.add_child(inp_p)
 
-		var badge_lbl := Label.new()
-		badge_lbl.text = str(meta["label"])
-		badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		GameState.apply_font(badge_lbl, 11, true)
-		badge_lbl.add_theme_color_override("font_color", t_col.lightened(0.35))
-		badge_p.add_child(badge_lbl)
+		var inp_lbl := Label.new()
+		inp_lbl.text = str(entry.get(k_inp, ""))
+		inp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		inp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		GameState.apply_font(inp_lbl, 11, true)
+		inp_lbl.add_theme_color_override("font_color", t_col.lightened(0.36))
+		inp_p.add_child(inp_lbl)
 
 		var mv_lbl := Label.new()
 		mv_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mv_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		mv_lbl.text = mv_txt
-		GameState.apply_font(mv_lbl, 14, false)
+		mv_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		mv_lbl.text = str(entry.get(k_mv, ""))
+		GameState.apply_font(mv_lbl, 14, is_sup_row or cat == "trait")
 		GameState.apply_body_align(mv_lbl)
-		mv_lbl.add_theme_color_override("font_color", Color("#fef9c3") if is_sup_row else Color("#f0f9ff"))
+		mv_lbl.add_theme_color_override("font_color", Color("#fef08a") if is_sup_row else Color("#f0f9ff"))
 		row_h.add_child(mv_lbl)
 
-	var sup_nm: String = str(fighter.data.get(k_sup, ""))
-	if sup_nm != "":
-		var sup_note := Label.new()
-		sup_note.text = "%s: %s" % [GameState.t("dossier_super"), sup_nm]
-		sup_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		GameState.apply_font(sup_note, 13, true)
-		GameState.apply_body_align(sup_note)
-		sup_note.add_theme_color_override("font_color", Color("#ffd166"))
-		box.add_child(sup_note)
+		var tag_txt: String = str(entry.get(k_tag, ""))
+		if tag_txt != "":
+			var tag_p := PanelContainer.new()
+			tag_p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var tag_sb := GameState.make_ocean_panel_style(Color(t_col.r, t_col.g, t_col.b, 0.55), 6, 3, Color(0.03, 0.08, 0.16, 0.90))
+			tag_sb.content_margin_left = 8.0
+			tag_sb.content_margin_right = 8.0
+			tag_sb.set_border_width_all(1)
+			tag_p.add_theme_stylebox_override("panel", tag_sb)
+			var tag_lbl := Label.new()
+			tag_lbl.text = tag_txt
+			tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			tag_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			GameState.apply_font(tag_lbl, 11, true)
+			tag_lbl.add_theme_color_override("font_color", Color("#e0f2fe"))
+			tag_p.add_child(tag_lbl)
+			row_h.add_child(tag_p)
 
 
 func _refresh_move_lists() -> void:
 	if p1 == null or p2 == null:
 		return
 	var is_he: bool = (GameState.language == "he")
-	var ctrl1: String
-	var ctrl2: String
+	var ctrl1: Array = []
+	var ctrl2: Array = []
 	if GameState.game_mode != GameState.GameMode.VS_PLAYER:
 		if GameState.is_touch_active():
-			ctrl1 = "שליטת מגע: סטיק שמאלי + 4 כפתורי קרב + הגנה + דיו חכם (EX / זינוק / סופר / חילוץ)" if is_he else "Touch: Stick + Light/Heavy/Spec/Grab + Guard + Smart INK (EX/Surge/Super/Burst)"
+			ctrl1 = [
+				{"key": "", "label": "סטיק שמאלי" if is_he else "Left Stick", "col": Color("#94a3b8")},
+				{"key": "LIGHT", "label": "קלה" if is_he else "Light", "col": Color("#38bdf8")},
+				{"key": "HEAVY", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
+				{"key": "SPEC", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
+				{"key": "GRAB", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
+				{"key": "INK", "label": "דיו חכם" if is_he else "Smart Ink", "col": Color("#fbbf24")},
+			]
 		else:
-			ctrl1 = "שליטה: WASD + Space | J=קלה K=חזקה L=מיוחד (חינם!) I=לפיתה H=דיו חכם (EX/זינוק/סופר)" if is_he else "1P: WASD+Space | J=Light K=Heavy L=Spec(Free!) I=Grab H=Smart Ink (EX/Surge/Super/Burst)"
+			ctrl1 = [
+				{"key": "WASD", "label": "תנועה" if is_he else "Move", "col": Color("#94a3b8")},
+				{"key": "J", "label": "קלה" if is_he else "Light", "col": Color("#38bdf8")},
+				{"key": "K", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
+				{"key": "L", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
+				{"key": "I", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
+				{"key": "H", "label": "דיו חכם" if is_he else "Smart Ink", "col": Color("#fbbf24")},
+			]
 		if GameState.game_mode == GameState.GameMode.TRAINING:
 			if GameState.is_touch_active():
-				ctrl2 = "בובת אימון (שליטה בכפתורי בובה / איפוס / אתגר למטה)" if is_he else "Training Dummy (Use Dummy / Reset / Trial buttons below)"
+				ctrl2 = [{"key": "", "label": "בובת אימון" if is_he else "Training Dummy", "col": Color("#c084fc")}]
 			else:
-				ctrl2 = "בובת אימון (F1 החלפת מצב | F2 איפוס)" if is_he else "Training Dummy (F1 Mode | F2 Reset)"
+				ctrl2 = [
+					{"key": "F1", "label": "מצב בובה" if is_he else "Dummy", "col": Color("#c084fc")},
+					{"key": "F2", "label": "איפוס" if is_he else "Reset", "col": Color("#38bdf8")},
+					{"key": "F3", "label": "אתגר" if is_he else "Trial", "col": Color("#4ade80")},
+					{"key": "F4", "label": "אזורים" if is_he else "Boxes", "col": Color("#2dd4bf")},
+				]
 		else:
-			ctrl2 = "יריב: מחשב (AI)" if is_he else "Opponent: CPU"
+			ctrl2 = [{"key": "CPU", "label": "יריב מחשב" if is_he else "Opponent", "col": Color("#f43f5e")}]
 	else:
-		ctrl1 = "שחקן 1: WASD+Space | F=קלה G=חזקה R=מיוחד T=לפיתה Q=דיו חכם (בקר 1: X/Y/B/A + RT)" if is_he else "P1: WASD+Space | F=Light G=Heavy R=Spec T=Grab Q=Smart Ink (Pad 1: X/Y/B/A + RT)"
-		ctrl2 = "שחקן 2: חצים | J/Num1=קלה K/Num2=חזקה U/Num4=מיוחד I/Num5=לפיתה P=דיו חכם (בקר 2)" if is_he else "P2: Arrows | J/Num1=Light K/Num2=Heavy U/Num4=Spec I/Num5=Grab P=Smart Ink (Pad 2)"
+		ctrl1 = [
+			{"key": "WASD", "label": "תנועה" if is_he else "Move", "col": Color("#94a3b8")},
+			{"key": "F G R T Q", "label": "פעולות" if is_he else "Actions", "col": Color("#38bdf8")},
+		]
+		ctrl2 = [
+			{"key": "Arrows", "label": "תנועה" if is_he else "Move", "col": Color("#94a3b8")},
+			{"key": "J K U I P", "label": "פעולות" if is_he else "Actions", "col": Color("#f43f5e")},
+		]
 
 	if _p1_moves_card != null and _p2_moves_card != null:
 		var is_2p: bool = (GameState.game_mode == GameState.GameMode.VS_PLAYER)
-		_p1_moves_card.size_flags_stretch_ratio = 1.0 if is_2p else 1.65
+		_p1_moves_card.size_flags_stretch_ratio = 1.0 if is_2p else 1.28
 		_p2_moves_card.size_flags_stretch_ratio = 1.0
 	_populate_move_cards(_p1_moves_box, p1, ctrl1, Color("#38bdf8"), is_he)
 	_populate_move_cards(_p2_moves_box, p2, ctrl2, Color("#f43f5e"), is_he)
@@ -1128,10 +1182,11 @@ func is_confirm_open() -> bool:
 
 
 ## Updates the full-viewport cinema letterbox bars, speaker subtitle, and skip cue during pre-fight intros.
-func set_intro_cinema(active: bool, letterbox_k: float, speaker: String, line: String, accent: Color, can_skip: bool) -> void:
+func set_intro_cinema(active: bool, letterbox_k: float, speaker: String, line: String, accent: Color, can_skip: bool, speaker_sub: String = "") -> void:
 	_intro_active = active
 	_intro_letterbox_k = clampf(letterbox_k, 0.0, 1.0)
 	_intro_speaker = speaker
+	_intro_speaker_sub = speaker_sub
 	_intro_line = line
 	_intro_accent = accent
 	_intro_can_skip = can_skip
@@ -1226,13 +1281,34 @@ class _CinemaIntroOverlay extends Control:
 		# Speaker tag & matchup banter subtitle centered inside bottom bar safe region (avoids home indicator)
 		if hud._intro_line != "":
 			var spk: String = hud._intro_speaker
-			var sp_sz: int = int(roundf(15.0 * scale_f))
+			var spk_sub: String = hud._intro_speaker_sub
+			var is_rtl_i: bool = GameState.is_rtl()
+			var sp_sz: int = int(roundf(16.0 * scale_f))
+			var sb_sz: int = int(roundf(13.0 * scale_f))
 			var ln_sz: int = int(roundf(22.0 * scale_f))
 			var bar_top: float = vp.y - bot_bar_h
 			var usable_h: float = maxf(48.0 * scale_f, bot_bar_h - bot_inset)
 			var cw: float = maxf(240.0, safe_r.size.x - 48.0 * scale_f)
 			var cx: float = safe_r.position.x + 24.0 * scale_f
-			GameState.draw_ui_text(self, f_bold, Vector2(cx, bar_top + usable_h * 0.34), spk, HORIZONTAL_ALIGNMENT_CENTER, cw, sp_sz, Color(acc.r, acc.g, acc.b, 0.96 * txt_a))
+			var sp_y: float = bar_top + usable_h * 0.34
+			if spk_sub != "":
+				var nm_w: float = ceilf(f_bold.get_string_size(spk, HORIZONTAL_ALIGNMENT_LEFT, -1, sp_sz).x) + 4.0
+				var sub_w: float = ceilf(f_reg.get_string_size(spk_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sb_sz).x) + 4.0
+				var sep_gap: float = 12.0 * scale_f
+				var pair_w: float = nm_w + sep_gap * 2.0 + sub_w
+				var px: float = safe_r.get_center().x - pair_w * 0.5
+				if is_rtl_i:
+					GameState.draw_ui_text(self, f_reg, Vector2(px, sp_y), spk_sub, HORIZONTAL_ALIGNMENT_RIGHT, sub_w, sb_sz, Color(0.80, 0.87, 0.96, 0.86 * txt_a), TextServer.DIRECTION_RTL)
+					var div_x: float = px + sub_w + sep_gap
+					draw_line(Vector2(div_x, sp_y - float(sb_sz) * 0.85), Vector2(div_x, sp_y + 2.0), Color(acc.r, acc.g, acc.b, 0.72 * txt_a), 2.0)
+					GameState.draw_ui_text(self, f_bold, Vector2(div_x + sep_gap, sp_y), spk, HORIZONTAL_ALIGNMENT_RIGHT, nm_w, sp_sz, Color(acc.r, acc.g, acc.b, 0.98 * txt_a), TextServer.DIRECTION_RTL)
+				else:
+					GameState.draw_ui_text(self, f_bold, Vector2(px, sp_y), spk, HORIZONTAL_ALIGNMENT_LEFT, nm_w, sp_sz, Color(acc.r, acc.g, acc.b, 0.98 * txt_a), TextServer.DIRECTION_LTR)
+					var div_x: float = px + nm_w + sep_gap
+					draw_line(Vector2(div_x, sp_y - float(sb_sz) * 0.85), Vector2(div_x, sp_y + 2.0), Color(acc.r, acc.g, acc.b, 0.72 * txt_a), 2.0)
+					GameState.draw_ui_text(self, f_reg, Vector2(div_x + sep_gap, sp_y), spk_sub, HORIZONTAL_ALIGNMENT_LEFT, sub_w, sb_sz, Color(0.80, 0.87, 0.96, 0.86 * txt_a), TextServer.DIRECTION_LTR)
+			else:
+				GameState.draw_ui_text(self, f_bold, Vector2(cx, sp_y), spk, HORIZONTAL_ALIGNMENT_CENTER, cw, sp_sz, Color(acc.r, acc.g, acc.b, 0.96 * txt_a))
 			GameState.draw_ui_text(self, f_reg, Vector2(cx, bar_top + usable_h * 0.74), hud._intro_line, HORIZONTAL_ALIGNMENT_CENTER, cw, ln_sz, Color(0.96, 0.98, 1.0, 0.98 * txt_a))
 
 
@@ -1352,17 +1428,55 @@ class _HudDrawCanvas extends Control:
 		_draw_ink_frame(hud.ink_bar_p1.position, hud.ink_bar_p1.size.x, hud.ink_bar_p1.size.y, hud.p1.ink, true, f_bold, hud.p1.burst_ready, hud.p1.momentum_timer > 0.0, hud.p1.ex_prime_timer > 0.0, cd1)
 		_draw_ink_frame(hud.ink_bar_p2.position, hud.ink_bar_p2.size.x, hud.ink_bar_p2.size.y, hud.p2.ink, false, f_bold, hud.p2.burst_ready, hud.p2.momentum_timer > 0.0, hud.p2.ex_prime_timer > 0.0, cd2)
 
-		# Quick control hint above Pause button (hidden in Touch mode for clean mobile viewport)
+		# Quick control hint strip with keycap pills above Pause button (strictly between the two Ink bars)
 		if not GameState.is_touch_active():
 			var has_pad: bool = hud._cached_has_pad
-			var hint_txt: String
+			var hint_items: Array = []
 			if has_pad:
-				hint_txt = "בקר: X קלה | Y חזקה | B מיוחד | A לפיתה | LT הגנה | RT דיו חכם" if is_he else "Pad: X Light | Y Heavy | B Spec | A Grab | LT Guard | RT Smart Ink"
+				hint_items = [
+					{"key": "X", "label": "קלה" if is_he else "Light", "col": Color("#38bdf8")},
+					{"key": "Y", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
+					{"key": "B", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
+					{"key": "A", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
+					{"key": "LT", "label": "הגנה" if is_he else "Guard", "col": Color("#14b8a6")},
+					{"key": "RT", "label": "דיו" if is_he else "Ink", "col": Color("#fbbf24")},
+				]
 			elif GameState.game_mode != GameState.GameMode.VS_PLAYER:
-				hint_txt = "מקלדת: J קלה | K חזקה | L מיוחד | I לפיתה | H דיו חכם (EX/זינוק/סופר)" if is_he else "J Light | K Heavy | L Spec | I Grab | H Smart Ink (EX/Surge/Super) | Back=Guard"
+				hint_items = [
+					{"key": "J", "label": "קלה" if is_he else "Light", "col": Color("#38bdf8")},
+					{"key": "K", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
+					{"key": "L", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
+					{"key": "I", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
+					{"key": "H", "label": "דיו" if is_he else "Ink", "col": Color("#fbbf24")},
+				]
 			else:
-				hint_txt = "שחקן 1: F G R T Q  |  שחקן 2: J K U I P" if is_he else "P1: F G R T Q  |  P2: J K U I P"
-			GameState.draw_ui_text(self, f_reg, Vector2(370.0, 665.0), hint_txt, HORIZONTAL_ALIGNMENT_CENTER, 540.0, 13, Color(0.86, 0.96, 1.0, 0.90))
+				hint_items = [
+					{"key": "F G R T Q", "label": "שחקן 1" if is_he else "P1", "col": Color("#38bdf8")},
+					{"key": "J K U I P", "label": "שחקן 2" if is_he else "P2", "col": Color("#f43f5e")},
+				]
+			var strip_y: float = 640.0 if GameState.game_mode == GameState.GameMode.TRAINING else 649.0
+			GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, strip_y, hint_items, 12, 514.0)
+			if hud.pause_btn != null and hud.pause_btn.visible and GameState.game_mode != GameState.GameMode.TRAINING:
+				var pb_r := Rect2(hud.pause_btn.position, hud.pause_btn.size)
+				GameState.draw_keycap_pill(self, f_bold, Vector2(pb_r.end.x + 6.0, pb_r.position.y + 6.0), "ESC", Color("#38bdf8"), 10, 20.0)
+			if hud.replay_takeover_btn != null and hud.replay_takeover_btn.visible:
+				var rt_r := Rect2(hud.replay_takeover_btn.position, hud.replay_takeover_btn.size)
+				GameState.draw_keycap_pill(self, f_bold, Vector2(rt_r.end.x + 6.0, rt_r.position.y + 6.0), "F5", Color("#f59e0b"), 10, 20.0)
+			if GameState.game_mode == GameState.GameMode.TRAINING:
+				for tb_pair in [
+					[hud.train_dummy_btn, "F1", Color("#c084fc")],
+					[hud.pause_btn, "ESC", Color("#38bdf8")],
+					[hud.train_reset_btn, "F2", Color("#38bdf8")],
+					[hud.train_trial_btn, "F3", Color("#4ade80")],
+					[hud.train_hitbox_btn, "F4", Color("#2dd4bf")],
+				]:
+					var tb: Button = tb_pair[0]
+					if tb != null and tb.visible:
+						var tb_r := Rect2(tb.position, tb.size)
+						GameState.draw_keycap_pill(self, f_bold, Vector2(tb_r.get_center().x - 14.0, tb_r.position.y - 11.0), str(tb_pair[1]), tb_pair[2], 9, 14.0)
+		elif hud.pause_btn != null and hud.pause_btn.visible:
+			var pb_rt := Rect2(hud.pause_btn.position, hud.pause_btn.size)
+			GameState.draw_vector_icon(self, "pause", Vector2(pb_rt.position.x + 22.0, pb_rt.get_center().y), 7.5, Color("#e0f2fe"), true)
 
 		# --- ANIME COMBO COUNTERS ---
 		var touch_on_hud: bool = GameState.is_touch_active()
@@ -1432,14 +1546,17 @@ class _HudDrawCanvas extends Control:
 
 		var is_he: bool = (GameState.language == "he")
 		var align := HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT
-		var stats_str: String = "%s: %d  |  %s: %d" % [GameState.t("last_hit"), hud.training_last_dmg, GameState.t("max_combo"), hud.training_best_combo]
+		var stat_pairs: Array = [
+			{"label": GameState.t("last_hit"), "value": str(hud.training_last_dmg), "col": Color("#ffd166")},
+			{"label": GameState.t("max_combo"), "value": str(hud.training_best_combo), "col": Color("#4ade80")},
+		]
 
 		if GameState.is_touch_active():
 			# Compact card safely between P2 Ink bar (y<=144) and Touch Burst button (y>=394)
 			var mob_r := Rect2(884.0, 152.0, 378.0, 118.0)
 			GameState.draw_ocean_card(self, mob_r, Color(0.025, 0.075, 0.16, 0.84), Color(0.49, 0.23, 0.93, 0.85), 12, 2, 6)
 			GameState.draw_ui_text(self, f_bold, Vector2(898.0, 174.0), GameState.t(d_key), align, 350.0, 15, Color("#c084fc"))
-			GameState.draw_ui_text(self, f_bold, Vector2(898.0, 196.0), stats_str, align, 350.0, 14, Color("#ffd166"))
+			GameState.draw_stat_row(self, f_bold, f_reg, Rect2(892.0, 180.0, 362.0, 24.0), stat_pairs, 13)
 			if not hud.current_trial.is_empty():
 				var cleared_m: bool = hud.trials_cleared[clampi(hud.trial_idx, 0, hud.trials_cleared.size() - 1)]
 				var tr_hdr_m: String = "%s %d/3" % [GameState.t("trial_title"), hud.trial_idx + 1]
@@ -1463,19 +1580,31 @@ class _HudDrawCanvas extends Control:
 		GameState.draw_ocean_card(self, panel_r, Color(0.025, 0.075, 0.16, 0.84), Color(0.49, 0.23, 0.93, 0.85), 14, 2, 8)
 
 		GameState.draw_ui_text(self, f_bold, Vector2(862.0, 130.0), GameState.t(d_key), align, 386.0, 16, Color("#c084fc"))
-		GameState.draw_ui_text(self, f_bold, Vector2(862.0, 151.0), stats_str, align, 386.0, 14, Color("#ffd166"))
+		GameState.draw_stat_row(self, f_bold, f_reg, Rect2(856.0, 136.0, 398.0, 24.0), stat_pairs, 13)
 		if hud.training_frame_adv_timer > 0.0:
 			var fa: int = hud.training_frame_adv
 			var fa_col: Color = Color("#38bdf8") if fa > 0 else (Color("#fb7185") if fa < 0 else Color("#fde047"))
 			var fa_txt: String = (GameState.t("frame_adv_plus") % fa) if fa > 0 else ((GameState.t("frame_adv_minus") % fa) if fa < 0 else GameState.t("frame_adv_even"))
-			GameState.draw_ocean_card(self, Rect2(1110.0, 114.0, 138.0, 26.0), Color(0.03, 0.08, 0.16, 0.92), fa_col, 8, 2, 4)
-			GameState.draw_ui_text(self, f_bold, Vector2(1114.0, 131.5), fa_txt, HORIZONTAL_ALIGNMENT_CENTER, 130.0, 12, fa_col)
+			var fa_x: float = 860.0 if is_he else 1110.0
+			GameState.draw_ocean_card(self, Rect2(fa_x, 113.0, 138.0, 24.0), Color(0.03, 0.08, 0.16, 0.92), fa_col, 8, 2, 4)
+			GameState.draw_ui_text(self, f_bold, Vector2(fa_x + 4.0, 129.5), fa_txt, HORIZONTAL_ALIGNMENT_CENTER, 130.0, 12, fa_col)
 
-		var k_moves: String = "moves_he" if is_he else "moves_en"
-		var moves: Array = hud.p1.data[k_moves]
-		for m_i in range(mini(moves.size(), 5)):
-			var my: float = 174.0 + float(m_i) * 33.0
-			GameState.draw_ui_multiline(self, f_reg, Vector2(862.0, my), "• " + str(moves[m_i]), align, 386.0, 12, 2, Color("#e0f2fe"))
+		var cmd_list_tr: Array = hud.p1.data.get("command_list", [])
+		var k_inp_tr: String = "input_he" if is_he else "input_en"
+		var k_mv_tr: String = "name_he" if is_he else "name_en"
+		var tr_rows: int = mini(cmd_list_tr.size(), 6)
+		for m_i in range(tr_rows):
+			var ce: Dictionary = cmd_list_tr[m_i]
+			var meta_tr: Dictionary = Localization.classify_move_category(str(ce.get("cat", "combat")), is_he)
+			var c_tr: Color = meta_tr["color"]
+			var ry: float = 166.0 + float(m_i) * 30.0
+			var inp_w: float = 104.0
+			var ix: float = (panel_r.end.x - 14.0 - inp_w) if is_he else (panel_r.position.x + 14.0)
+			GameState.draw_ocean_card(self, Rect2(ix, ry, inp_w, 22.0), Color(c_tr.r * 0.18, c_tr.g * 0.18, c_tr.b * 0.18, 0.92), Color(c_tr.r, c_tr.g, c_tr.b, 0.72), 6, 1, 0)
+			GameState.draw_ui_text(self, f_bold, Vector2(ix + 4.0, ry + 15.0), str(ce.get(k_inp_tr, "")), HORIZONTAL_ALIGNMENT_CENTER, inp_w - 8.0, 10, c_tr.lightened(0.32))
+			var tx_tr: float = (panel_r.position.x + 14.0) if is_he else (ix + inp_w + 10.0)
+			var tw_tr: float = panel_r.size.x - inp_w - 38.0
+			GameState.draw_ui_text(self, f_reg, Vector2(tx_tr, ry + 16.0), str(ce.get(k_mv_tr, "")), align, tw_tr, 13, Color("#e0f2fe"))
 
 		# Combo Trial Card directly below Training move guide
 		if not hud.current_trial.is_empty():
@@ -1664,19 +1793,19 @@ class _HudDrawCanvas extends Control:
 		var combat_arms: int = arms.count_atk + arms.count_grd + arms.count_grp
 		var summary: String
 		if arms.count_entangled > 0:
-			summary = "%s: %d | %s: %d | %s: %d" % [
+			summary = "%s %d  •  %s %d  •  %s %d" % [
 				GameState.t("arms_locked"), arms.count_entangled,
 				GameState.t("arms_atk"), combat_arms,
 				GameState.t("arms_free"), arms.count_free
 			]
 		elif combat_arms > 0:
-			summary = "%s: %d | %s: %d | %s: %d" % [
+			summary = "%s %d  •  %s %d  •  %s %d" % [
 				GameState.t("arms_move"), arms.count_move,
 				GameState.t("arms_atk"), combat_arms,
 				GameState.t("arms_free"), arms.count_free
 			]
 		else:
-			summary = "%s: %d  |  %s: %d" % [
+			summary = "%s %d  •  %s %d" % [
 				GameState.t("arms_move"), arms.count_move,
 				GameState.t("arms_free"), arms.count_free
 			]

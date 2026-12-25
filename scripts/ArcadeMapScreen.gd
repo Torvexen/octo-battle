@@ -1113,13 +1113,30 @@ func _draw_ending_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 
 	var st_box := Rect2(rx, 334.0, rw, 138.0)
 	GameState.draw_ocean_card(self, st_box, Color(0.018, 0.055, 0.13, 0.82), Color(1.0, 0.82, 0.40, 0.45), 16, 1, 0)
-	var lines: Array[String] = [
-		"%s: %d   |   %s: %d" % [GameState.t("score"), GameState.arcade_score, "שיא ארקייד" if is_he else "High Score", GameState.arcade_high_score],
-		"%s: %d   |   %s: %d" % [GameState.t("max_combo"), GameState.arcade_run_max_combo, GameState.t("stat_parries"), GameState.arcade_run_parries],
-		"%s: %d   |   %s: %d / 8" % ["המשכים שנוצלו" if is_he else "Continues Used", GameState.arcade_continues_used, "תמנונים שהשלימו" if is_he else "Roster Cleared", GameState.arcade_cleared_ids.size()],
+	var stat_rows: Array = [
+		[
+			{"label": GameState.t("score"), "value": str(GameState.arcade_score), "col": Color("#ffd166")},
+			{"label": "שיא ארקייד" if is_he else "High Score", "value": str(GameState.arcade_high_score), "col": Color("#38bdf8")},
+		],
+		[
+			{"label": GameState.t("max_combo"), "value": str(GameState.arcade_run_max_combo), "col": Color("#4ade80")},
+			{"label": GameState.t("stat_parries"), "value": str(GameState.arcade_run_parries), "col": Color("#c084fc")},
+		],
+		[
+			{"label": "המשכים שנוצלו" if is_he else "Continues Used", "value": str(GameState.arcade_continues_used), "col": Color("#fb923c")},
+			{"label": "תמנונים שהשלימו" if is_he else "Roster Cleared", "value": "%d / 8" % GameState.arcade_cleared_ids.size(), "col": Color("#4ade80")},
+		],
 	]
-	for li in range(lines.size()):
-		GameState.draw_ui_text(self, f_bold, Vector2(rx + 20.0, st_box.position.y + 36.0 + float(li) * 38.0), lines[li], align, rw - 40.0, 17, Color("#e0f2fe"))
+	for li in range(stat_rows.size()):
+		var row_r := Rect2(rx + 12.0, st_box.position.y + 12.0 + float(li) * 38.0, rw - 24.0, 34.0)
+		GameState.draw_stat_row(self, f_bold, f_reg, row_r, stat_rows[li], 16)
+		if li < stat_rows.size() - 1:
+			draw_line(
+				Vector2(rx + 20.0, row_r.end.y + 2.0),
+				Vector2(rx + rw - 20.0, row_r.end.y + 2.0),
+				Color(0.55, 0.80, 1.0, 0.14),
+				1.0
+			)
 
 	var build_box := Rect2(rx, 484.0, rw, 112.0)
 	GameState.draw_ocean_card(self, build_box, Color(0.018, 0.055, 0.13, 0.82), Color("#38bdf8"), 16, 1, 0)

@@ -135,7 +135,7 @@ static func generate_run_tree(player_id: int) -> Array[Dictionary]:
 			"fighter_id": 99, "stage_id": GameState.StageId.KRAKEN_THRONE,
 			"kind": "boss", "modifier": "", "rare_reward": false,
 			"is_sub_boss": false, "is_boss": true, "bgm": "boss",
-			"title_he": "גמר: כס התהום — אביסוס", "title_en": "FINALE: Kraken's Throne — Abyssos",
+			"title_he": "גמר: כס התהום", "title_en": "FINALE: Kraken's Throne",
 		},
 	]
 
@@ -153,32 +153,32 @@ static func get_modifier_info(mod_id: String) -> Dictionary:
 			return {
 				"name_he": "זרם טעון (+40% דיו)",
 				"name_en": "Charged Current (+40% Ink)",
-				"desc_he": "שני הלוחמים צוברים דיו מהר יותר — קרבות סופר אינטנסיביים!",
-				"desc_en": "Both fighters gain +40% faster Ink regen for explosive Super clashes!",
+				"desc_he": "שני הלוחמים צוברים דיו מהר יותר לקרבות סופר תכופים.",
+				"desc_en": "Both fighters gain +40% faster Ink regen for frequent Super clashes.",
 				"col": Color("#38bdf8"),
 			}
 		"surge_speed":
 			return {
 				"name_he": "מערבולת מהירה (+14% מהירות)",
 				"name_en": "Riptide Surge (+14% Speed)",
-				"desc_he": "תנועה וסילון מואצים לשני הצדדים ובונוס ניקוד גבוה!",
-				"desc_en": "14% faster movement & Jet Dashes for both fighters + bonus score!",
+				"desc_he": "תנועה וסילון מואצים לשני הצדדים ובונוס ניקוד.",
+				"desc_en": "14% faster movement and Jet Dashes for both fighters plus bonus score.",
 				"col": Color("#2dd4bf"),
 			}
 		"high_stakes":
 			return {
 				"name_he": "תהום לוהטת (+15% נזק)",
 				"name_en": "Abyssal Heat (+15% Power)",
-				"desc_he": "כל פגיעה מכאיבה יותר לשני הצדדים — קרב קצר ומסוכן!",
-				"desc_en": "Both fighters deal +15% damage — high-stakes deep-sea duel!",
+				"desc_he": "כל פגיעה מכאיבה יותר לשני הצדדים בקרב קצר ומסוכן.",
+				"desc_en": "Both fighters deal +15% damage in a high-stakes duel.",
 				"col": Color("#fb923c"),
 			}
 		"iron_guard":
 			return {
 				"name_he": "לחץ קרקעית (+15% חיים ליריב)",
 				"name_en": "Deep Pressure (+15% Foe HP)",
-				"desc_he": "יריב מחוזק עם +15% עמידות מעמקים — שברו את ההגנה שלו!",
-				"desc_en": "Fortified opponent with +15% deep-sea endurance — break through their defense!",
+				"desc_he": "יריב מחוזק עם +15% עמידות מעמקים. פרקו את ההגנה שלו.",
+				"desc_en": "Fortified opponent with +15% deep-sea endurance. Break their guard.",
 				"col": Color("#c084fc"),
 			}
 	return {"name_he": "", "name_en": "", "desc_he": "", "desc_en": "", "col": Color("#38bdf8")}
@@ -410,17 +410,17 @@ static func get_prefight_dialogue(player_id: int, node: Dictionary) -> Array[Dic
 				return [
 					{"speaker": "p2", "text_he": "תמנון קטן מסרט הזהב... האם זרועותיך יחזיקו את כובד הכס הקדמון?", "text_en": "Little guardian in gold... can your arms shoulder the weight of the Primordial Throne?"},
 					{"speaker": "p1", "text_he": "שמונה זרועות של כבוד הפסיפיק לעולם לא נסוגות. תתכונן לקרב, אביסוס!", "text_en": "The Pacific's might never yields. Raise your crown and face me, Abyssos!"},
-					{"speaker": "p2", "text_he": "מצוין. נראה אם אבן ואומץ יעמדו בזעם התהום!", "text_en": "Then come — let us test your resolve against the wrath of the abyss!"},
+					{"speaker": "p2", "text_he": "מצוין. נראה אם אבן ואומץ יעמדו בזעם התהום!", "text_en": "Then come. Let us test your resolve against the wrath of the abyss."},
 				]
 			1: # Spark
 				return [
 					{"speaker": "p2", "text_he": "ניצוץ זעיר מעז להאיר את החשיכה שלי? אדרוך על הטבעות שלך!", "text_en": "A tiny glowing spark dares enter my dark sanctum? I will snuff out your rings!"},
-					{"speaker": "p1", "text_he": "אתה ענק, אביסוס — אבל אני יותר מהיר מעפעוף של שלוש העיניים שלך!", "text_en": "You're huge, Abyssos — which means I'll hit you five times before all three eyes even blink!"},
+					{"speaker": "p1", "text_he": "אתה ענק, אביסוס. אבל אני מהיר יותר משלוש העיניים שלך.", "text_en": "You're huge, Abyssos. I'll hit you five times before all three eyes blink."},
 				]
 			2: # Mirage
 				return [
 					{"speaker": "p2", "text_he": "אמן הצללים... אין מחסה מתחת לעין השלישית של התהום!", "text_en": "Master of illusions... there is nowhere to hide beneath the Third Eye of the Abyss!"},
-					{"speaker": "p1", "text_he": "שקרנים חושבים שהם רואים הכל — עד שהלהב שלי פוגע מאחורי הגב.", "text_en": "Tyrants always think they see everything — right up until a shadow strikes from behind."},
+					{"speaker": "p1", "text_he": "שליטים חושבים שהם רואים הכל, עד שהלהב מגיע מאחורי הגב.", "text_en": "Tyrants always think they see everything, until a shadow strikes from behind."},
 				]
 			3: # Cloud
 				return [
@@ -429,7 +429,7 @@ static func get_prefight_dialogue(player_id: int, node: Dictionary) -> Array[Dic
 				]
 			4: # Zephyr
 				return [
-					{"speaker": "p2", "text_he": "כאן בתחתית האוקיינוס אין רוח ואין שמיים — רק אבן ודיו!", "text_en": "Four thousand meters below the waves there is no sky and no wind — only stone and ink!"},
+					{"speaker": "p2", "text_he": "כאן בתחתית האוקיינוס אין רוח ואין שמיים. רק אבן ודיו.", "text_en": "Four thousand meters below the waves there is no sky and no wind. Only stone and ink."},
 					{"speaker": "p1", "text_he": "הרוח שלי נולדת מהזרמים עצמם. אני אסחוף את הכס שלך בסופה!", "text_en": "My gales are born from the ocean currents themselves. Watch me lift your throne skyward!"},
 				]
 			5: # Terra
@@ -452,22 +452,22 @@ static func get_prefight_dialogue(player_id: int, node: Dictionary) -> Array[Dic
 	if kind == "rival":
 		if (player_id == 6 and fid == 7) or (player_id == 7 and fid == 6):
 			return [
-				{"speaker": "p1", "text_he": "אש מול מים — ידעתי שדרכינו יצטלבו בעומק הזה!", "text_en": "Fire against Water — I knew our currents would collide at this depth!"},
+				{"speaker": "p1", "text_he": "אש מול מים. ידעתי שדרכינו יצטלבו בעומק הזה.", "text_en": "Fire against Water. I knew our currents would collide down here."},
 				{"speaker": "p2", "text_he": "רק אחד מאיתנו יירד לשלב הסופי. תראה לי את כל מה שיש לך!", "text_en": "Only one of us gets to descend to the throne. Give me everything you've got!"},
 			]
 		elif (player_id == 0 and fid == 5) or (player_id == 5 and fid == 0):
 			return [
-				{"speaker": "p1", "text_he": "כוח פראי מול שריון סלע עתיק — קרב הענקים מתחיל!", "text_en": "Ocean brawn against living crystal granite — a clash of titans begins!"},
+				{"speaker": "p1", "text_he": "כוח פראי מול שריון סלע עתיק. קרב הענקים מתחיל.", "text_en": "Ocean brawn against living granite. Let's settle this."},
 				{"speaker": "p2", "text_he": "לא אזוז מילימטר. בוא נבדוק מי נשבר ראשון!", "text_en": "I will not yield a single inch. Let us see whose shell cracks first!"},
 			]
 		elif (player_id == 1 and fid == 2) or (player_id == 2 and fid == 1):
 			return [
-				{"speaker": "p1", "text_he": "אשליות או ברק טהור — רק מהירות אמיתית תנצח את הקרב הזה!", "text_en": "Mirage tricks versus pure lightning speed — only true reflexes survive here!"},
-				{"speaker": "p2", "text_he": "נסה לתפוס את הצל שלי... אם תצליח לראות איפה אני בכלל!", "text_en": "Try hitting my shadow first — if you can even tell which one is real!"},
+				{"speaker": "p1", "text_he": "אשליות או ברק טהור. רק מהירות אמיתית מנצחת כאן.", "text_en": "Mirage tricks against pure lightning. Only real reflexes survive."},
+				{"speaker": "p2", "text_he": "נסה לתפוס את הצל שלי... אם תצליח לראות איפה אני בכלל.", "text_en": "Try hitting my shadow first, if you can tell which one is real."},
 			]
 		else:
 			return [
-				{"speaker": "p1", "text_he": "שני אדוני הזרמים האוויריים — הגיע הזמן לקרב תוך כדי ריחוף!", "text_en": "Two masters of the sky and deep currents — time for an aerial showdown!"},
+				{"speaker": "p1", "text_he": "שני אדוני הזרמים האוויריים. הגיע הזמן לקרב באוויר.", "text_en": "Two masters of sky and current. Time for an aerial showdown."},
 				{"speaker": "p2", "text_he": "אין קרקע שיכולה לעצור אותנו. בוא נרקוד בין המערבולות!", "text_en": "No seafloor can anchor us. Let's dance across the whirlpool!"},
 			]
 
@@ -486,13 +486,13 @@ static func get_prefight_dialogue(player_id: int, node: Dictionary) -> Array[Dic
 		var minfo: Dictionary = get_modifier_info(mod_id)
 		lines.append({
 			"speaker": "narrator",
-			"text_he": "תנאי זירה: %s — %s" % [str(minfo["name_he"]), str(minfo["desc_he"])],
-			"text_en": "Arena Condition: %s — %s" % [str(minfo["name_en"]), str(minfo["desc_en"])],
+			"text_he": "תנאי זירה: %s. %s" % [str(minfo["name_he"]), str(minfo["desc_he"])],
+			"text_en": "Arena Condition: %s. %s" % [str(minfo["name_en"]), str(minfo["desc_en"])],
 		})
 	lines.append({
 		"speaker": "p2",
 		"text_he": "הגעת לעומק %s, אבל כאן המים שייכים לי!" % str(node.get("depth_m", "")),
-		"text_en": "You've reached %s, challenger — but these waters are mine!" % str(node.get("depth_m", "")),
+		"text_en": "You've reached %s, challenger. These waters are mine." % str(node.get("depth_m", "")),
 	})
 	lines.append({
 		"speaker": "p1",
@@ -516,21 +516,21 @@ static func get_ending(fighter_id: int) -> Dictionary:
 			return {
 				"title_he": "אלוף הבזק האגדי",
 				"title_en": "Champion of Lightning Speed",
-				"story_he": "בהבזק כחול מסנוור, הוכיח ספארק שאפילו מלך המעמקים לא יכול להדביק מהירות אמיתית.\nשוניות האוקיינוס מוארות כעת באור טבעותיו הזוהרות — והגביע החדש כבר אצלו בזרוע.",
+				"story_he": "בהבזק כחול מסנוור, הוכיח ספארק שאפילו מלך המעמקים לא יכול להדביק מהירות אמיתית.\nשוניות האוקיינוס מוארות כעת באור טבעותיו הזוהרות, והגביע החדש כבר אצלו בזרוע.",
 				"story_en": "In a blinding flash of neon blue, Spark proved that even an ancient colossus cannot match pure velocity.\nAcross every reef, songs celebrate the tiniest champion to conquer the four-thousand-meter abyss.",
 			}
 		2:
 			return {
 				"title_he": "האגדה שבין הצללים",
 				"title_en": "Legend in the Shadows",
-				"story_he": "רגע אחד עמד כס התהום על תילו — וברגע הבא נותרו רק עשן סגול וטביעת זרוע זהובה.\nמיראז' נעלם חזרה אל תוך הזרמים והותיר את המעמקים חופשיים, בלי שאף אחד יגלה את סודו.",
-				"story_en": "One moment the Kraken's Throne stood defiant — the next, only violet mist and a gleaming trophy remained.\nMirage vanished back into the currents, freeing the deep ocean without leaving a single trace behind.",
+				"story_he": "רגע אחד עמד כס התהום על תילו. ברגע הבא נותרו רק עשן סגול וטביעת זרוע זהובה.\nמיראז' נעלם חזרה אל תוך הזרמים והותיר את המעמקים חופשיים, בלי שאף אחד יגלה את סודו.",
+				"story_en": "One moment the Kraken's Throne stood defiant. The next, only violet mist and a gleaming trophy remained.\nMirage vanished back into the currents, freeing the deep ocean without leaving a single trace behind.",
 			}
 		3:
 			return {
 				"title_he": "חולם הבועות והתקווה",
 				"title_en": "Dreamer of the Abyssal Sky",
-				"story_he": "עם חיוך שליו ובועות קסומות, המיס קלאוד את זעמו של אביסוס והביא שלווה לתהום הקרה.\nחבריו מן המים הרדודים מביטים למעלה בגאווה — אפילו הלוחם הכי רך יכול לגעת בכוכבים.",
+				"story_he": "עם חיוך שליו ובועות קסומות, המיס קלאוד את זעמו של אביסוס והביא שלווה לתהום הקרה.\nחבריו מן המים הרדודים מביטים למעלה בגאווה. אפילו הלוחם הכי רך יכול לגעת בכוכבים.",
 				"story_en": "With gentle grace and iridescent bubbles, Cloud calmed the furious abyss and brought harmony back below.\nFrom coral beds to midnight trenches, all creatures learned that kindness and strength swim together.",
 			}
 		4:
@@ -551,7 +551,7 @@ static func get_ending(fighter_id: int) -> Dictionary:
 			return {
 				"title_he": "להבת הדרקון של המעמקים",
 				"title_en": "Abyssal Dragon Sovereign",
-				"story_he": "שאגת אינפרנו הבהירה לתהום כולה ששום מים קפואים לא יכולים לכבות לב בוער.\nבלייז ניצב על הכס הלוהט כאלוף הבלתי מעורער — וחימם את קרקעית הים בקרני ניצחון.",
+				"story_he": "שאגת אינפרנו הבהירה לתהום כולה ששום מים קפואים לא יכולים לכבות לב בוער.\nבלייז ניצב על הכס הלוהט כאלוף הבלתי מעורער וחימם את קרקעית הים בקרני ניצחון.",
 				"story_en": "Blaze's Dragon Inferno lit up the midnight trench, proving freezing abyssal darkness can never quench true passion.\nStanding victorious atop the Throne of Bone, his magma crown shines like an underwater sun.",
 			}
 		_:
@@ -603,46 +603,46 @@ static func get_matchup_tip(fighter_id: int) -> Dictionary:
 	match fighter_id:
 		0: # Titan
 			return {
-				"en": "Armor & long grab reach — poke mid-range and jump over Bull Rush.",
-				"he": "שריון ואחיזה ארוכה — עקוץ מטווח בינוני ודלג מעל הסתערות.",
+				"en": "Respect his armored swings up close. Keep mid-range and jump over Bull Rush.",
+				"he": "כבד את המכות המשוריינות מקרוב. שמור טווח בינוני ודלג מעל ההסתערות.",
 			}
 		1: # Spark
 			return {
-				"en": "Fast 5-hit chains & Venom — guard low and punish recovery.",
-				"he": "רצפים מהירים וארס — שמור הגנה והענש בסיום הקומבו.",
+				"en": "Block low against his 5-hit blitz, then strike back right after the finisher.",
+				"he": "חסימה נמוכה עוצרת את הרצף המהיר שלו. החזר מכה מיד כשהוא מסיים.",
 			}
 		2: # Mirage
 			return {
-				"en": "Stealth whips & Ink Decoy — wait out the clone before rushing in.",
-				"he": "התחמקות וכפיל דיו — אל תסתער לתוך הכפיל.",
+				"en": "Don't rush blindly at the ink decoy. Wait for it to pop before chasing Mirage.",
+				"he": "אל תרוץ ישר לתוך בובת הדיו. חכה שתתפוצץ ואז תלחץ על מיראז'.",
 			}
 		3: # Cloud
 			return {
-				"en": "Aerial hover & bubble traps — anti-air early to ground him.",
-				"he": "ריחוף ובועות לכידה — ירט אותו באוויר לפני שיתרחק.",
+				"en": "Once Cloud floats high, hit him early with anti-airs to stop his bubble volley.",
+				"he": "כשהוא עולה לריחוף, קטע אותו מוקדם במכה כלפי מעלה לפני מטח הבועות.",
 			}
 		4: # Zephyr
 			return {
-				"en": "High air speed & tornadoes — block wind bursts and strike on landing.",
-				"he": "מהירות אוויר וטורנדו — חסום את הסופה והכה בנחיתה.",
+				"en": "Let his wind bursts hit your guard and punish him the moment he lands.",
+				"he": "ספוג את מכות הרוח על המגן והכה מיד ברגע שהוא נוחת.",
 			}
 		5: # Terra
 			return {
-				"en": "Crystal reflect & rock spires — avoid raw shots and break close range.",
-				"he": "מגן קריסטל וזקיפים — הימנע מירי ישר ותקוף מקרוב.",
+				"en": "Avoid tossing raw projectiles into his crystal shield. Pressure him up close.",
+				"he": "הימנע מירי ישר על מגן הקריסטל שלו. עדיף לצמצם טווח ולפרוץ מקרוב.",
 			}
 		6: # Blaze
 			return {
-				"en": "Magma Heat burn & fireballs — watch his meter and close the gap fast.",
-				"he": "להבות שורפות וכדורי אש — עקוב אחרי מד החום וצמצם טווח.",
+				"en": "Keep an eye on his heat gauge. Close the distance before he earns a free EX.",
+				"he": "שים לב למד החום שלו. כדאי ללחוץ מקרוב לפני שיגיע ל-EX חינם.",
 			}
 		7: # Aqua
 			return {
-				"en": "Low shot-evading slide & heal — punish slides with low sweep or grab.",
-				"he": "גלישה נמוכה וריפוי — הענש גלישות במכה נמוכה או אחיזה.",
+				"en": "Catch her low hydro slide with a crouch sweep or a well-timed grab.",
+				"he": "מכה נמוכה או לפיתה בזמן עוצרות היטב את גלישת הגאות הנמוכה שלה.",
 			}
 		_: # Boss Abyssos (99)
 			return {
-				"en": "2-phase Kraken — dodge glowing floor runes and punish Void Orbs.",
-				"he": "בוס דו־שלבי — חמוק מסימני הקרקע והענש כדורי ריק.",
+				"en": "Watch the glowing floor runes before the tentacles erupt, and punish Void Orbs.",
+				"he": "עקוב אחרי סימני הרצפה לפני שהזרועות מזנקות, ותקוף בזמן כדורי האופל.",
 			}

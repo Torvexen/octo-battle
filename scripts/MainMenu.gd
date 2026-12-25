@@ -1069,12 +1069,12 @@ class _GuideCanvas extends Control:
 		if menu._guide_tab == 0:
 			# Tab 0: Visual Controls Grid (icons matched identically with TouchControls)
 			var rows: Array = [
-				["speed", Color("#38bdf8"), "מכה מהירה (+ קדימה / למטה)" if is_he else "Fast Strike (Neutral / Fwd / Low)", GameState.t("t_light") if is_touch else "J / F  |  Xbox X"],
-				["power", Color("#f59e0b"), "חזקה (+ קדימה Overhead / למטה Low)" if is_he else "Heavy (Fwd=Overhead / Down=Low)", GameState.t("t_heavy") if is_touch else "K / G  |  Xbox Y"],
-				["special_orb", Color("#a855f7"), "מיוחד חינם! (רגיל / קדימה / למטה / אוויר)" if is_he else "Free Special (5S / 6S / 2S / Air S)", GameState.t("t_special") if is_touch else "L / R  |  Xbox B"],
-				["shield", Color("#14b8a6"), "הגנה (עמידה או כריעה) + הדיפה" if is_he else "Guard (Stand / Crouch) & Parry", GameState.t("t_block") if is_touch else "Back / U  |  Xbox LT"],
-				["grab_claw", Color("#f43f5e"), "לפיתה כיוונית והטלה אווירית" if is_he else "Directional Grab & Air Throw", GameState.t("t_grab") if is_touch else "I / T  |  Xbox A / LB"],
-				["star8", Color("#fbbf24"), "דיו חכם (25 EX | 50 זינוק | 100 סופר | חילוץ)" if is_he else "Smart Ink (EX 25 | Surge 50 | Super 100 | Burst)", "INK" if is_touch else "H / O / Q  |  Xbox RT"],
+				["speed", Color("#38bdf8"), "מכה מהירה (רגילה, קדימה, למטה)" if is_he else "Fast Strike (Neutral, Forward, Low)", GameState.t("t_light") if is_touch else "J / F", "Xbox X"],
+				["power", Color("#f59e0b"), "חזקה (עילית ונמוכה)" if is_he else "Heavy Strike (Overhead & Low)", GameState.t("t_heavy") if is_touch else "K / G", "Xbox Y"],
+				["special_orb", Color("#a855f7"), "מיוחד חופשי (קרקע ואוויר)" if is_he else "Free Specials (Ground & Air)", GameState.t("t_special") if is_touch else "L / R", "Xbox B"],
+				["shield", Color("#14b8a6"), "הגנה והדיפה מושלמת" if is_he else "Guard & Perfect Parry", GameState.t("t_block") if is_touch else "Back / U", "Xbox LT"],
+				["grab_claw", Color("#f43f5e"), "לפיתה והטלה אווירית" if is_he else "Directional Grab & Air Throw", GameState.t("t_grab") if is_touch else "I / T", "Xbox A"],
+				["star8", Color("#fbbf24"), "דיו חכם: EX, זינוק, סופר וחילוץ" if is_he else "Smart Ink: EX, Surge, Super, Burst", "INK" if is_touch else "H / O / Q", "Xbox RT"],
 			]
 			for i in range(rows.size()):
 				var it: Array = rows[i]
@@ -1092,27 +1092,54 @@ class _GuideCanvas extends Control:
 
 				var tx_x: float = (cr.position.x + 14.0) if is_he else (cr.position.x + 92.0)
 				var tx_w: float = cr.size.x - 106.0
-				GameState.draw_ui_text(self, f_bold, Vector2(tx_x, cr.position.y + 36.0), str(it[2]), align, tx_w, 17, Color.WHITE)
-				var key_dir: int = TextServer.DIRECTION_LTR if not is_touch else -1
-				GameState.draw_ui_text(self, f_bold, Vector2(tx_x, cr.position.y + 66.0), str(it[3]), align, tx_w, 15, col, key_dir)
+				GameState.draw_ui_text(self, f_bold, Vector2(tx_x, cr.position.y + 34.0), str(it[2]), align, tx_w, 16, Color.WHITE)
+				var k_main: String = str(it[3])
+				var k_pad: String = str(it[4])
+				if is_touch:
+					var kb_w: float = maxf(24.0, ceilf(f_bold.get_string_size(k_main, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 12.0)
+					var kx_t: float = (tx_x + tx_w - kb_w) if is_he else tx_x
+					GameState.draw_keycap_pill(self, f_bold, Vector2(kx_t, cr.position.y + 48.0), k_main, col, 12, 22.0)
+				else:
+					var kb1_w: float = maxf(24.0, ceilf(f_bold.get_string_size(k_main, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 12.0)
+					var kb2_w: float = maxf(24.0, ceilf(f_bold.get_string_size(k_pad, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 12.0)
+					if is_he:
+						var kx1: float = tx_x + tx_w - kb1_w
+						GameState.draw_keycap_pill(self, f_bold, Vector2(kx1, cr.position.y + 48.0), k_main, col, 12, 22.0)
+						GameState.draw_keycap_pill(self, f_bold, Vector2(kx1 - 8.0 - kb2_w, cr.position.y + 48.0), k_pad, Color("#94a3b8"), 12, 22.0)
+					else:
+						var w_drawn: float = GameState.draw_keycap_pill(self, f_bold, Vector2(tx_x, cr.position.y + 48.0), k_main, col, 12, 22.0)
+						GameState.draw_keycap_pill(self, f_bold, Vector2(tx_x + w_drawn + 8.0, cr.position.y + 48.0), k_pad, Color("#94a3b8"), 12, 22.0)
 
 			var foot_r := Rect2(8.0, 306.0, 856.0, 82.0)
 			GameState.draw_ocean_card(self, foot_r, Color(0.015, 0.05, 0.12, 0.82), Color("#38bdf8"), 14, 1, 0)
 			if is_touch:
-				var foot_touch: String = "למעלה+מיוחד: מסך דיו  |  קיר+תנועה: הצמדות  |  קומבו מסתעף: קלה-קלה-(קדימה/למטה) חזקה" if is_he else "Up+Spec: Ink Veil  |  Air+Wall: Wall Cling  |  Branch: L-L-(Fwd/Down) H"
-				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 46.0), foot_touch, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 15, Color("#e0f2fe"))
+				var foot_items: Array = [
+					{"key": "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
+					{"key": "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
+					{"key": "L-L-H", "label": "קומבו מסתעף" if is_he else "Branch Combo", "col": Color("#f59e0b")},
+				]
+				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 30.0, foot_items, 13, foot_r.size.x - 28.0)
 			else:
-				var line1: String = "1P: WASD + Space  |  למעלה+מיוחד: מסך דיו  |  קיר באוויר: הצמדות  |  סילון: Shift" if is_he else "1P: WASD + Space  |  Up+Spec: Ink Veil  |  Air+Wall: Cling  |  Dash: Shift"
-				var line2: String = "2P: שחקן 1 F G R T Q  |  שחקן 2 J K U I P  |  התגרות: V (+6 דיו)" if is_he else "2P: P1 F G R T Q  |  P2 J K U I P  |  Taunt: V (+6 Ink)"
-				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 34.0), line1, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 15, Color("#e0f2fe"))
-				GameState.draw_ui_text(self, f_bold, Vector2(foot_r.position.x + 14.0, foot_r.position.y + 62.0), line2, HORIZONTAL_ALIGNMENT_CENTER, foot_r.size.x - 28.0, 14, Color("#bae6fd"))
+				var f_row1: Array = [
+					{"key": "WASD + Space", "label": "תנועה" if is_he else "Move", "col": Color("#94a3b8")},
+					{"key": "Shift", "label": "סילון" if is_he else "Dash", "col": Color("#38bdf8")},
+					{"key": "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
+					{"key": "V", "label": "התגרות (+6 דיו)" if is_he else "Taunt (+6 Ink)", "col": Color("#fbbf24")},
+				]
+				var f_row2: Array = [
+					{"key": "F G R T Q", "label": "2P שחקן 1" if is_he else "2P P1", "col": Color("#38bdf8")},
+					{"key": "J K U I P", "label": "2P שחקן 2" if is_he else "2P P2", "col": Color("#f43f5e")},
+					{"key": "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
+				]
+				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 15.0, f_row1, 13, foot_r.size.x - 28.0)
+				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 47.0, f_row2, 13, foot_r.size.x - 28.0)
 
 		elif menu._guide_tab == 1:
 			# Tab 1: Illustrated Smart Ink Meter + 8-Arm Economy Diagrams
 			var ink_card := Rect2(8.0, 8.0, 856.0, 182.0)
 			GameState.draw_ocean_card(self, ink_card, Color(0.018, 0.06, 0.14, 0.88), Color("#fbbf24"), 16, 2, 8)
 			GameState.draw_vector_icon(self, "ink", Vector2(822.0 if is_he else 42.0, 36.0), 14.0, Color("#38bdf8"), aa)
-			var hdr_ink: String = "סרגל הדיו החכם (0-100) — מיוחד תמיד בחינם!" if is_he else "SMART INK METER (0-100) — BASE SPECIALS ARE ALWAYS FREE!"
+			var hdr_ink: String = "סרגל הדיו החכם • מיוחדים תמיד בחינם" if is_he else "SMART INK METER • BASE SPECIALS ARE FREE"
 			GameState.draw_ui_text(self, f_bold, Vector2(18.0 if is_he else 70.0, 42.0), hdr_ink, align, 760.0, 18, Color("#fbbf24"))
 
 			# Segmented Visual Ink Gauge (25 EX / 50 Surge / 100 Super) + Burst pill
@@ -1137,9 +1164,9 @@ class _GuideCanvas extends Control:
 			var burst_r := Rect2(692.0, 58.0, 154.0, 44.0)
 			GameState.draw_ocean_card(self, burst_r, Color("#701a75"), Color("#e879f9"), 10, 2, 6)
 			GameState.draw_vector_icon(self, "burst_ring", Vector2(burst_r.position.x + 24.0, burst_r.get_center().y), 11.0, Color("#f0abfc"), aa)
-			GameState.draw_ui_text(self, f_bold, Vector2(burst_r.position.x + 42.0, burst_r.position.y + 28.0), "BURST (1/Rnd)" if not is_he else "חילוץ (1/סיבוב)", HORIZONTAL_ALIGNMENT_LEFT, 106.0, 13, Color.WHITE)
+			GameState.draw_ui_text(self, f_bold, Vector2(burst_r.position.x + 42.0, burst_r.position.y + 28.0), "BURST (1/Rnd)" if not is_he else "חילוץ (פעם בסיבוב)", HORIZONTAL_ALIGNMENT_LEFT, 106.0, 12, Color.WHITE)
 
-			var ink_sub: String = "לחץ INK ל-EX לפני מיוחד (25), לחץ בזמן פגיעה לביטול Surge (50), וב-100 לסופר. במצוקה לחץ לחילוץ!" if is_he else "Tap INK before a Special for EX (25), on hit to cancel with Surge (50), or at 100 for Super. Press while hitstunned to Burst!"
+			var ink_sub: String = "לחץ INK לפני מיוחד ל-EX (25), בזמן פגיעה לביטול Surge (50), וב-100 לסופר. בזמן ספיגה לחץ לחילוץ." if is_he else "Tap INK before a Special for EX (25), on hit to cancel with Surge (50), or at 100 for Super. Press during hitstun to Burst."
 			GameState.draw_ui_text(self, f_reg, Vector2(24.0, 168.0), ink_sub, HORIZONTAL_ALIGNMENT_CENTER, 824.0, 14, Color("#e0f2fe"))
 
 			# Bottom Card: 8-Arm Real-Time Economy + Diegetic Guard Gauge
@@ -1151,8 +1178,8 @@ class _GuideCanvas extends Control:
 
 			var pillars: Array = [
 				[Color("#4ade80"), "4 זרועות הליכה" if is_he else "4 MOVEMENT LEGS", "תנועה, קפיצה והצמדות לקיר" if is_he else "Walk, leap & wall cling", 4],
-				[Color("#facc15"), "2 זרועות מגן" if is_he else "2 GUARD TENTACLES", "ירוק -> כתום -> אדום (שבירה)" if is_he else "Cyan -> Amber -> Red (Crush!)", 2],
-				[Color("#f97316"), "2 זרועות מכה" if is_he else "2 STRIKE ARMS", "זינוק קיר/סילון: +10% טווח" if is_he else "Wall/Dash Flow: +10% Reach", 2],
+				[Color("#facc15"), "2 זרועות מגן" if is_he else "2 GUARD TENTACLES", "חסימות שוחקות את המגן עד שבירה" if is_he else "Blocks wear down to Guard Crush", 3],
+				[Color("#f97316"), "2 זרועות מכה" if is_he else "2 STRIKE ARMS", "זינוק קיר או סילון: +10% טווח" if is_he else "Wall or Dash Flow: +10% Reach", 2],
 			]
 			for p_i in range(pillars.size()):
 				var p_col: Color = pillars[p_i][0]
@@ -1165,7 +1192,7 @@ class _GuideCanvas extends Control:
 				var start_px: float = px + (pr.size.x - (float(pips_n) * pip_w + float(pips_n - 1) * 8.0)) * 0.5
 				for pk in range(pips_n):
 					var p_r := Rect2(start_px + float(pk) * (pip_w + 8.0), pr.position.y + 42.0, pip_w, 14.0)
-					var draw_c: Color = p_col if p_i != 1 else (Color("#38bdf8") if pk == 0 else Color("#ef4444"))
+					var draw_c: Color = p_col if p_i != 1 else (Color("#22d3ee") if pk == 0 else (Color("#f59e0b") if pk == 1 else Color("#ef4444")))
 					draw_rect(p_r, draw_c)
 					draw_rect(p_r, Color.WHITE, false, 1.5)
 				GameState.draw_ui_text(self, f_reg, Vector2(px + 10.0, pr.position.y + 88.0), str(pillars[p_i][2]), HORIZONTAL_ALIGNMENT_CENTER, pr.size.x - 20.0, 14, Color("#e0f2fe"))
@@ -1179,9 +1206,9 @@ class _GuideCanvas extends Control:
 			GameState.draw_ui_text(self, f_bold, Vector2(18.0 if is_he else 70.0, 42.0), hdr_def, align, 760.0, 18, Color("#f472b6"))
 
 			var mixes: Array = [
-				[Color("#fbbf24"), "עילית (קדימה+חזקה)" if is_he else "OVERHEAD (Fwd+Heavy)", "הבזק זהב — חובה לחסום בעמידה!" if is_he else "Gold Flash — Must block STANDING!", "arrow_down"],
-				[Color("#22d3ee"), "נמוכה (למטה+קלה/חזקה)" if is_he else "LOW SWEEP (Down+L/H)", "הבזק תכלת — חובה לחסום בכריעה!" if is_he else "Cyan Flash — Must block CROUCHING!", "arrow_up"],
-				[Color("#ffd166"), "הדיפה מושלמת (Parry)" if is_he else "PERFECT PARRY", "לחץ הגנה ברגע הפגיעה: +16 דיו!" if is_he else "Tap Guard on impact: +16 Ink & open!", "star8"],
+				[Color("#fbbf24"), "עילית (קדימה + חזקה)" if is_he else "OVERHEAD (Fwd + Heavy)", "הבזק זהב. חסימה בעמידה." if is_he else "Gold flash. Block standing.", "arrow_down"],
+				[Color("#22d3ee"), "נמוכה (למטה + מכה)" if is_he else "LOW SWEEP (Down + Hit)", "הבזק תכלת. חסימה בכריעה." if is_he else "Cyan flash. Block crouching.", "arrow_up"],
+				[Color("#ffd166"), "הדיפה מושלמת" if is_he else "PERFECT PARRY", "הגנה ברגע הפגיעה ל-+16 דיו." if is_he else "Tap Guard on hit for +16 Ink.", "star8"],
 			]
 			for m_i in range(mixes.size()):
 				var mc: Color = mixes[m_i][0]
@@ -1211,8 +1238,8 @@ class _GuideCanvas extends Control:
 
 			var wb_steps: Array = [
 				[Color("#f59e0b"), "1. סדק בקיר" if is_he else "1. WALL CRACK"],
-				[Color("#ef4444"), "2. שבירת קיר!" if is_he else "2. WALL BREAK!"],
-				[Color("#38bdf8"), "3. מעבר זירה + מומנטום" if is_he else "3. NEW ARENA + MOMENTUM"],
+				[Color("#ef4444"), "2. שבירת קיר" if is_he else "2. WALL BREAK"],
+				[Color("#38bdf8"), "3. מעבר זירה ומומנטום" if is_he else "3. NEW ARENA & MOMENTUM"],
 			]
 			for wi in range(wb_steps.size()):
 				var wcol: Color = wb_steps[wi][0]

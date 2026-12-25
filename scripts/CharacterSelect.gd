@@ -779,8 +779,15 @@ func _draw() -> void:
 			GameState.draw_ocean_card(self, Rect2(target_ctrl.position, target_ctrl.size).grow(5.0), Color(0, 0, 0, 0), focus_col, 15, 3, 0)
 
 	if not GameState.is_touch_active():
-		var nav_hint: String = "ניווט: חצים / WASD / סטיק  |  מידע דמות: Y / I  |  צבע: X  |  זירה: LB / RB  |  חזרה: B / ESC  |  קרב: Start" if is_he else "Nav: Stick / Arrows  |  Info: Y / I  |  Color: X  |  Stage: LB / RB  |  Back: B / ESC  |  Start Fight!"
-		GameState.draw_ui_text(self, f_reg, Vector2(0.0, 708.0), nav_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 13, Color(0.85, 0.95, 1.0, 0.88))
+		var nav_items: Array = [
+			{"key": "Arrows", "label": "ניווט" if is_he else "Move", "col": Color("#94a3b8")},
+			{"key": "Y", "label": "מידע" if is_he else "Info", "col": Color("#38bdf8")},
+			{"key": "X", "label": "צבע" if is_he else "Color", "col": Color("#c084fc")},
+			{"key": "LB/RB", "label": "זירה" if is_he else "Stage", "col": Color("#2dd4bf")},
+			{"key": "ESC", "label": "חזרה" if is_he else "Back", "col": Color("#f43f5e")},
+			{"key": "Enter", "label": "קרב" if is_he else "Fight", "col": Color("#4ade80")},
+		]
+		GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, 691.0, nav_items, 12, 1180.0)
 
 
 ## Draws a fighter preview showcase panel with live pedestal aura, stat bars, and slot accent frame.
@@ -858,11 +865,10 @@ func _draw_arcade_ladder_panel(r: Rect2, f_bold: Font, _f_reg: Font, is_he: bool
 		var scol: Color = Color("#f43f5e") if idx == 4 else (Color("#c084fc") if idx == 3 else (Color("#fb923c") if idx == 2 else Color("#38bdf8")))
 		GameState.draw_ocean_card(self, sr, Color(0.05, 0.12, 0.24, 0.88), scol, 10, 2, 4)
 		GameState.draw_ui_text(self, f_bold, Vector2(sr.position.x + 8.0, sr.position.y + 25.0), steps[idx], HORIZONTAL_ALIGNMENT_CENTER, sr.size.x - 16.0, 13, scol if idx >= 2 else Color.WHITE)
-	var clr_txt: String = "%s: %d/8  |  %s: %d" % [
-		"הושלמו" if is_he else "Cleared", GameState.arcade_cleared_ids.size(),
-		GameState.t("trophies"), GameState.arcade_wins
-	]
-	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 12.0, r.position.y + 344.0), clr_txt, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 24.0, 15, Color("#4ade80"))
+	GameState.draw_stat_row(self, f_bold, _f_reg, Rect2(r.position.x + 12.0, r.position.y + 324.0, r.size.x - 24.0, 30.0), [
+		{"label": "הושלמו" if is_he else "Cleared", "value": "%d/8" % GameState.arcade_cleared_ids.size(), "col": Color("#4ade80")},
+		{"label": GameState.t("trophies"), "value": str(GameState.arcade_wins), "col": Color("#ffd166")},
+	], 13)
 
 
 func _build_dossier_overlay() -> void:
@@ -1144,34 +1150,55 @@ class _DossierDrawCanvas extends Control:
 			var k_bio: String = "bio_he" if is_he else "bio_en"
 			GameState.draw_ui_multiline(self, f_reg, Vector2(right_x + 16.0, bio_box.position.y + 56.0), str(fdata.get(k_bio, "")), align, right_w - 32.0, 16, 6, Color("#f0f9ff"))
 		else:
-			# TAB 1: Visual Move List Cards with Color-Coded Input Badges
+			# TAB 1: Structured Command List Cards (Input Pill + Move Name + Property Tag)
 			var mv_box := Rect2(right_x, 192.0, right_w, 400.0)
 			GameState.draw_ocean_card(self, mv_box, Color(0.02, 0.055, 0.13, 0.78), Color(acc.r, acc.g, acc.b, 0.48), 14, 1, 0)
 			GameState.draw_ui_text(self, f_bold, Vector2(right_x + 16.0, mv_box.position.y + 28.0), GameState.t("dossier_moves"), align, right_w - 32.0, 16, Color("#ffd166"))
-			var k_moves: String = "moves_he" if is_he else "moves_en"
-			var moves: Array = fdata.get(k_moves, [])
-			var mv_cnt: int = mini(moves.size(), 5)
-			var row_gap: float = 10.0
-			var row_h: float = floorf((342.0 - float(maxi(mv_cnt - 1, 0)) * row_gap) / float(maxi(mv_cnt, 1)))
+			var cmd_list: Array = fdata.get("command_list", [])
+			var k_inp: String = "input_he" if is_he else "input_en"
+			var k_mv: String = "name_he" if is_he else "name_en"
+			var k_tag: String = "tag_he" if is_he else "tag_en"
+			var mv_cnt: int = mini(cmd_list.size(), 7)
+			var row_gap: float = 7.0
+			var row_h: float = floorf((340.0 - float(maxi(mv_cnt - 1, 0)) * row_gap) / float(maxi(mv_cnt, 1)))
 			for m_i in range(mv_cnt):
-				var mv_txt: String = str(moves[m_i])
-				var meta: Dictionary = GameState.classify_move_card(mv_txt, m_i, is_he)
+				var entry: Dictionary = cmd_list[m_i]
+				var cat: String = str(entry.get("cat", "combat"))
+				var meta: Dictionary = Localization.classify_move_category(cat, is_he)
 				var tcol: Color = meta["color"]
 				var is_sup_row: bool = bool(meta["is_super"])
 				var mr := Rect2(right_x + 14.0, mv_box.position.y + 44.0 + float(m_i) * (row_h + row_gap), right_w - 28.0, row_h)
-				GameState.draw_ocean_card(self, mr, Color(0.014, 0.042, 0.10, 0.90), Color(tcol.r, tcol.g, tcol.b, 0.50), 11, 1, 0)
-				var bx: float = (mr.end.x - 94.0) if is_he else (mr.position.x + 10.0)
-				var br := Rect2(bx, mr.position.y + (row_h - 34.0) * 0.5, 84.0, 34.0)
-				GameState.draw_ocean_card(self, br, Color(tcol.r * 0.22, tcol.g * 0.22, tcol.b * 0.22, 0.95), tcol, 8, 1, 0)
-				GameState.draw_ui_text(self, f_bold, Vector2(br.position.x + 4.0, br.position.y + 23.0), str(meta["label"]), HORIZONTAL_ALIGNMENT_CENTER, br.size.x - 8.0, 12, tcol.lightened(0.3))
-				var tx: float = (mr.position.x + 14.0) if is_he else (br.end.x + 14.0)
-				var tw: float = mr.size.x - 120.0
-				GameState.draw_ui_multiline(self, f_reg, Vector2(tx, mr.position.y + 28.0), mv_txt, align, tw, 15, 3, Color("#fef9c3") if is_sup_row else Color("#f0f9ff"))
+				var row_bg := Color(0.055, 0.042, 0.014, 0.92) if is_sup_row else (Color(0.048, 0.036, 0.012, 0.90) if cat == "trait" else Color(0.014, 0.042, 0.10, 0.90))
+				GameState.draw_ocean_card(self, mr, row_bg, Color(tcol.r, tcol.g, tcol.b, 0.55), 10, 1, 0)
+				var inp_w: float = 126.0
+				var bx: float = (mr.end.x - inp_w - 10.0) if is_he else (mr.position.x + 10.0)
+				var br := Rect2(bx, mr.position.y + (row_h - 28.0) * 0.5, inp_w, 28.0)
+				GameState.draw_ocean_card(self, br, Color(tcol.r * 0.22, tcol.g * 0.22, tcol.b * 0.22, 0.95), tcol, 7, 1, 0)
+				GameState.draw_ui_text(self, f_bold, Vector2(br.position.x + 4.0, br.position.y + 19.0), str(entry.get(k_inp, "")), HORIZONTAL_ALIGNMENT_CENTER, br.size.x - 8.0, 12, tcol.lightened(0.32))
+				var tag_txt: String = str(entry.get(k_tag, ""))
+				var tag_space: float = 0.0
+				if tag_txt != "":
+					var tag_w: float = 82.0
+					tag_space = tag_w + 12.0
+					var tgx: float = (mr.position.x + 10.0) if is_he else (mr.end.x - tag_w - 10.0)
+					var tgr := Rect2(tgx, mr.position.y + (row_h - 24.0) * 0.5, tag_w, 24.0)
+					GameState.draw_ocean_card(self, tgr, Color(0.03, 0.08, 0.16, 0.90), Color(tcol.r, tcol.g, tcol.b, 0.58), 6, 1, 0)
+					var tag_dir: int = TextServer.DIRECTION_LTR if tag_txt.begins_with("+") else -1
+					GameState.draw_ui_text(self, f_bold, Vector2(tgr.position.x + 4.0, tgr.position.y + 17.0), tag_txt, HORIZONTAL_ALIGNMENT_CENTER, tgr.size.x - 8.0, 11, Color("#e0f2fe"), tag_dir)
+				var tx: float = (mr.position.x + 14.0 + tag_space) if is_he else (br.end.x + 14.0)
+				var tw: float = mr.size.x - inp_w - 38.0 - tag_space
+				var mv_y: float = mr.position.y + (row_h + f_bold.get_ascent(16) - f_bold.get_descent(16)) * 0.5
+				GameState.draw_ui_text(self, f_bold, Vector2(tx, mv_y), str(entry.get(k_mv, "")), align, tw, 16, Color("#fef08a") if is_sup_row else Color("#f0f9ff"))
 
 		# Bottom Palette & Navigation hint below card (hidden on touch devices)
 		if not GameState.is_touch_active():
-			var pal_hint: String = "X ערכת צבע לכרטיס  |  ▲/▼ החלפת לשונית  |  ◄ / ► החלפת תמנון  |  B / ESC סגירה" if is_he else "X: Color  |  Up/Down: Tab  |  Left/Right: Fighter  |  B / ESC: Close"
-			GameState.draw_ui_text(self, f_reg, Vector2(0.0, 694.0), pal_hint, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 14, Color(0.86, 0.96, 1.0, 0.90))
+			var d_items: Array = [
+				{"key": "X", "label": "צבע" if is_he else "Color", "col": Color("#c084fc")},
+				{"key": "Up/Down", "label": "לשונית" if is_he else "Tab", "col": Color("#38bdf8")},
+				{"key": "Left/Right", "label": "לוחם" if is_he else "Fighter", "col": Color("#fbbf24")},
+				{"key": "ESC", "label": "סגירה" if is_he else "Close", "col": Color("#f43f5e")},
+			]
+			GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, 676.0, d_items, 13, 980.0)
 
 
 	func _theme_bg_color(style: String, body_c: Color) -> Color:

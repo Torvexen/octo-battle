@@ -220,6 +220,9 @@ static func draw_vector_icon(canvas: CanvasItem, kind: String, c: Vector2, r: fl
 				c + Vector2(r * 0.72, -r * 0.52),
 			])
 			canvas.draw_polyline(ck_pts, col, maxf(2.2, r * 0.24), aa)
+		"pause":
+			canvas.draw_rect(Rect2(c.x - r * 0.46, c.y - r * 0.66, r * 0.30, r * 1.32), col)
+			canvas.draw_rect(Rect2(c.x + r * 0.16, c.y - r * 0.66, r * 0.30, r * 1.32), col)
 		"diamond":
 			var dm := PackedVector2Array([
 				c + Vector2(0.0, -r * 0.88),
@@ -529,6 +532,192 @@ static func draw_ocean_atmosphere(
 		var mr: float = 1.4 + float(m_i % 3) * 0.7
 		canvas.draw_circle(Vector2(mx, my), mr * 2.4, Color(mote_tint.r, mote_tint.g, mote_tint.b, ma * 0.28))
 		canvas.draw_circle(Vector2(mx, my), mr, Color(0.88, 0.99, 1.0, ma))
+
+
+## Draws a compact rounded keycap badge in LTR order and returns its rendered width.
+static func draw_keycap_pill(
+	canvas: CanvasItem,
+	font: Font,
+	pos: Vector2,
+	key_txt: String,
+	col: Color,
+	font_size: int = 12,
+	h: float = 20.0
+) -> float:
+	if font == null or key_txt == "":
+		return 0.0
+	var txt_w: float = font.get_string_size(key_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var w: float = maxf(h, ceilf(txt_w) + 12.0)
+	var rect := Rect2(pos.x, pos.y, w, h)
+	draw_ocean_card(
+		canvas,
+		rect,
+		Color(col.r * 0.18, col.g * 0.18, col.b * 0.18, 0.94),
+		Color(col.r, col.g, col.b, 0.85),
+		5,
+		1,
+		0
+	)
+	canvas.draw_line(
+		Vector2(rect.position.x + 4.0, rect.position.y + 1.5),
+		Vector2(rect.end.x - 4.0, rect.position.y + 1.5),
+		Color(1.0, 1.0, 1.0, 0.18),
+		1.0
+	)
+	var baseline_y: float = pos.y + (h + font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
+	canvas.draw_string(
+		font,
+		Vector2(pos.x, baseline_y),
+		key_txt,
+		HORIZONTAL_ALIGNMENT_CENTER,
+		w,
+		font_size,
+		col.lightened(0.38)
+	)
+	return w
+
+
+## Draws a centered horizontal hint strip of keycap pills and labels separated by subtle hairlines.
+## Each item dictionary expects {"key": String, "label": String, "col": Color}.
+static func draw_hint_strip(
+	canvas: CanvasItem,
+	gs: Node,
+	f_bold: Font,
+	f_reg: Font,
+	center_x: float,
+	y_top: float,
+	items: Array,
+	font_size: int = 12,
+	is_rtl: bool = false,
+	max_w: float = 1200.0
+) -> void:
+	if items.is_empty() or f_bold == null or f_reg == null:
+		return
+	var pill_h: float = maxf(18.0, float(font_size) + 7.0)
+	var key_fsz: int = maxi(10, font_size - 1)
+	var key_lbl_gap: float = 5.0
+	var measured: Array[Dictionary] = []
+	var sum_item_w: float = 0.0
+	for raw in items:
+		var it: Dictionary = raw
+		var k_txt: String = str(it.get("key", ""))
+		var lbl_txt: String = str(it.get("label", ""))
+		var col: Color = it.get("col", Color("#38bdf8"))
+		var kw: float = 0.0
+		if k_txt != "":
+			kw = maxf(pill_h, ceilf(f_bold.get_string_size(k_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, key_fsz).x) + 12.0)
+		var lw: float = 0.0
+		if lbl_txt != "":
+			lw = ceilf(f_reg.get_string_size(lbl_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x) + 2.0
+		var item_w: float = kw + lw + (key_lbl_gap if (kw > 0.0 and lw > 0.0) else 0.0)
+		measured.append({"key": k_txt, "label": lbl_txt, "col": col, "kw": kw, "lw": lw, "w": item_w})
+		sum_item_w += item_w
+
+	var n: int = measured.size()
+	var gap: float = 16.0
+	if n > 1:
+		var total_est: float = sum_item_w + float(n - 1) * gap
+		if total_est > max_w:
+			gap = clampf((max_w - sum_item_w) / float(n - 1), 6.0, 16.0)
+	var total_w: float = sum_item_w + float(maxi(n - 1, 0)) * gap
+	var cur_x: float = center_x - total_w * 0.5
+	var baseline_y: float = y_top + (pill_h + f_reg.get_ascent(font_size) - f_reg.get_descent(font_size)) * 0.5
+
+	for idx in range(n):
+		var src_i: int = (n - 1 - idx) if is_rtl else idx
+		var m: Dictionary = measured[src_i]
+		var col: Color = m["col"]
+		var kw: float = float(m["kw"])
+		var lw: float = float(m["lw"])
+		var k_txt: String = str(m["key"])
+		var lbl_txt: String = str(m["label"])
+		if is_rtl:
+			if lw > 0.0:
+				gs.draw_ui_text(canvas, f_reg, Vector2(cur_x, baseline_y), lbl_txt, HORIZONTAL_ALIGNMENT_RIGHT, lw, font_size, Color(0.88, 0.95, 1.0, 0.92), TextServer.DIRECTION_RTL)
+				cur_x += lw + (key_lbl_gap if kw > 0.0 else 0.0)
+			if kw > 0.0:
+				draw_keycap_pill(canvas, f_bold, Vector2(cur_x, y_top), k_txt, col, key_fsz, pill_h)
+				cur_x += kw
+		else:
+			if kw > 0.0:
+				draw_keycap_pill(canvas, f_bold, Vector2(cur_x, y_top), k_txt, col, key_fsz, pill_h)
+				cur_x += kw + (key_lbl_gap if lw > 0.0 else 0.0)
+			if lw > 0.0:
+				gs.draw_ui_text(canvas, f_reg, Vector2(cur_x, baseline_y), lbl_txt, HORIZONTAL_ALIGNMENT_LEFT, lw, font_size, Color(0.88, 0.95, 1.0, 0.92), TextServer.DIRECTION_LTR)
+				cur_x += lw
+		if idx < n - 1:
+			var div_x: float = cur_x + gap * 0.5
+			canvas.draw_line(
+				Vector2(div_x, y_top + 4.0),
+				Vector2(div_x, y_top + pill_h - 4.0),
+				Color(0.65, 0.84, 1.0, 0.22),
+				1.0
+			)
+			cur_x += gap
+
+
+## Draws a clean multi-column stat row separated by subtle vertical hairlines instead of pipe characters.
+## Each pair dictionary expects {"label": String, "value": String, "col": Color}.
+static func draw_stat_row(
+	canvas: CanvasItem,
+	gs: Node,
+	f_bold: Font,
+	f_reg: Font,
+	rect: Rect2,
+	pairs: Array,
+	is_rtl: bool = false,
+	font_size: int = 15
+) -> void:
+	if pairs.is_empty() or f_bold == null or f_reg == null:
+		return
+	var n: int = pairs.size()
+	var col_w: float = rect.size.x / float(n)
+	var pad_x: float = minf(14.0, col_w * 0.08)
+	var baseline_y: float = rect.position.y + (rect.size.y + f_bold.get_ascent(font_size) - f_bold.get_descent(font_size)) * 0.5
+	for i in range(n):
+		var src_i: int = (n - 1 - i) if is_rtl else i
+		var p: Dictionary = pairs[src_i]
+		var cx: float = rect.position.x + float(i) * col_w
+		var lbl: String = str(p.get("label", ""))
+		var val: String = str(p.get("value", ""))
+		var vcol: Color = p.get("col", Color("#f0f9ff"))
+		var inner_w: float = maxf(24.0, col_w - pad_x * 2.0)
+		if is_rtl:
+			gs.draw_ui_text(canvas, f_reg, Vector2(cx + pad_x, baseline_y), lbl, HORIZONTAL_ALIGNMENT_RIGHT, inner_w, maxi(11, font_size - 1), Color(0.68, 0.80, 0.94, 0.92), TextServer.DIRECTION_RTL)
+			gs.draw_ui_text(canvas, f_bold, Vector2(cx + pad_x, baseline_y), val, HORIZONTAL_ALIGNMENT_LEFT, inner_w, font_size, vcol, TextServer.DIRECTION_LTR)
+		else:
+			gs.draw_ui_text(canvas, f_reg, Vector2(cx + pad_x, baseline_y), lbl, HORIZONTAL_ALIGNMENT_LEFT, inner_w, maxi(11, font_size - 1), Color(0.68, 0.80, 0.94, 0.92), TextServer.DIRECTION_LTR)
+			gs.draw_ui_text(canvas, f_bold, Vector2(cx + pad_x, baseline_y), val, HORIZONTAL_ALIGNMENT_RIGHT, inner_w, font_size, vcol, TextServer.DIRECTION_LTR)
+		if i < n - 1:
+			var dx: float = cx + col_w
+			canvas.draw_line(
+				Vector2(dx, rect.position.y + 4.0),
+				Vector2(dx, rect.end.y - 4.0),
+				Color(0.55, 0.80, 1.0, 0.22),
+				1.0
+			)
+
+
+## Builds a compact styled PanelContainer keycap badge for Control-based containers such as the Pause Menu.
+static func make_keycap_badge(gs: Node, key_txt: String, col: Color, font_size: int = 11) -> PanelContainer:
+	var pc := PanelContainer.new()
+	pc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sb := make_ocean_panel_style(Color(col.r, col.g, col.b, 0.88), 5, 3, Color(col.r * 0.18, col.g * 0.18, col.b * 0.18, 0.95))
+	sb.content_margin_left = 7.0
+	sb.content_margin_right = 7.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	sb.set_border_width_all(1)
+	pc.add_theme_stylebox_override("panel", sb)
+	var lbl := Label.new()
+	lbl.text = key_txt
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.text_direction = Control.TEXT_DIRECTION_LTR
+	gs.apply_font(lbl, font_size, true)
+	lbl.add_theme_color_override("font_color", col.lightened(0.38))
+	pc.add_child(lbl)
+	return pc
 
 
 ## Loads and caches a Texture2D from res_path with raw Image fallback for unimported paths.

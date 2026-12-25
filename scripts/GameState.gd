@@ -595,6 +595,22 @@ func draw_vector_icon(canvas: CanvasItem, kind: String, c: Vector2, r: float, co
 	UITheme.draw_vector_icon(canvas, kind, c, r, col, aa)
 
 
+func draw_keycap_pill(canvas: CanvasItem, font: Font, pos: Vector2, key_txt: String, col: Color, font_size: int = 12, h: float = 20.0) -> float:
+	return UITheme.draw_keycap_pill(canvas, font, pos, key_txt, col, font_size, h)
+
+
+func draw_hint_strip(canvas: CanvasItem, f_bold: Font, f_reg: Font, center_x: float, y_top: float, items: Array, font_size: int = 12, max_w: float = 1200.0) -> void:
+	UITheme.draw_hint_strip(canvas, self, f_bold, f_reg, center_x, y_top, items, font_size, is_rtl(), max_w)
+
+
+func draw_stat_row(canvas: CanvasItem, f_bold: Font, f_reg: Font, rect: Rect2, pairs: Array, font_size: int = 15) -> void:
+	UITheme.draw_stat_row(canvas, self, f_bold, f_reg, rect, pairs, is_rtl(), font_size)
+
+
+func make_keycap_badge(key_txt: String, col: Color, font_size: int = 11) -> PanelContainer:
+	return UITheme.make_keycap_badge(self, key_txt, col, font_size)
+
+
 func get_short_fighter_name(codename: String, is_he: bool) -> String:
 	return Localization.get_short_fighter_name(codename, is_he)
 

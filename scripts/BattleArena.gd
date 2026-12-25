@@ -850,7 +850,7 @@ func _present_match_over() -> void:
 	if is_replay_mode:
 		var rp1_lbl: String = GameState.t("p1_label")
 		var rp2_lbl: String = GameState.t("boss_name") if is_boss_fight else (GameState.t("cpu_short") if p2.is_ai else GameState.t("p2_label"))
-		var r_txt: String = "%s: %d %s | %s %d | %s %d\n%s: %d %s | %s %d | %s %d" % [
+		var r_txt: String = "%s   %d %s  •  %s %d  •  %s %d\n%s   %d %s  •  %s %d  •  %s %d" % [
 			rp1_lbl, p1.stat_total_dmg, GameState.t("dmg"),
 			GameState.t("max_combo"), p1.stat_max_combo,
 			GameState.t("stat_parries"), p1.stat_parries,
@@ -900,7 +900,7 @@ func _present_match_over() -> void:
 				allow_menu = false
 				next_lbl = GameState.t("to_ending")
 				SfxPlayer.play("trophy", 0.02, -3.0)
-				extra = "%s  |  %s: %s  |  %s: %d" % [GameState.t("arcade_champion"), GameState.t("ending_rank"), rank, GameState.t("score"), GameState.arcade_score]
+				extra = "%s  •  %s %s  •  %s %d" % [GameState.t("arcade_champion"), GameState.t("ending_rank"), rank, GameState.t("score"), GameState.arcade_score]
 			else:
 				GameState.record_fighter_win(GameState.p1_fighter_id)
 				GameState.record_win(false)
@@ -909,7 +909,7 @@ func _present_match_over() -> void:
 				show_next = true
 				confirm_exit = true
 				next_lbl = GameState.t("to_relics") if grants_blessing else GameState.t("next_stage")
-				extra = "%s %d/%d  |  %s: %d" % [GameState.t("arcade_banner"), GameState.arcade_stage + 1, ArcadeData.TOTAL_STAGES, GameState.t("score"), GameState.arcade_score]
+				extra = "%s %d/%d  •  %s %d" % [GameState.t("arcade_banner"), GameState.arcade_stage + 1, ArcadeData.TOTAL_STAGES, GameState.t("score"), GameState.arcade_score]
 		elif GameState.game_mode == GameState.GameMode.VS_AI:
 			GameState.record_fighter_win(GameState.p1_fighter_id)
 			GameState.record_win(false)
@@ -934,7 +934,7 @@ func _present_match_over() -> void:
 
 	var p1_lbl: String = GameState.t("p1_label")
 	var p2_lbl: String = GameState.t("boss_name") if is_boss_fight else (GameState.t("cpu_short") if p2.is_ai else GameState.t("p2_label"))
-	var st_txt: String = "%s: %d %s | %s %d | %s %d\n%s: %d %s | %s %d | %s %d" % [
+	var st_txt: String = "%s   %d %s  •  %s %d  •  %s %d\n%s   %d %s  •  %s %d  •  %s %d" % [
 		p1_lbl, p1.stat_total_dmg, GameState.t("dmg"),
 		GameState.t("max_combo"), p1.stat_max_combo,
 		GameState.t("stat_parries"), p1.stat_parries,

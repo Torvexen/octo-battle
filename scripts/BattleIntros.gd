@@ -13,27 +13,27 @@ const TOTAL_DUR: float = 3.50
 const SKIP_GRACE: float = 0.28
 
 const TITLES_EN: Dictionary = {
-	"titan": "TITAN // ABYSSAL BRAWLER",
-	"spark": "SPARK // VOLT STRIKER",
-	"mirage": "MIRAGE // INK PHANTOM",
-	"cloud": "CLOUD // DRIFT MYSTIC",
-	"zephyr": "ZEPHYR // GALE RONIN",
-	"terra": "TERRA // STONE WARDEN",
-	"blaze": "BLAZE // MAGMA FURY",
-	"aqua": "AQUA // TIDE DUELIST",
-	"kraken": "ABYSSOS // PRIMORDIAL KRAKEN",
+	"titan": {"name": "TITAN", "sub": "ABYSSAL BRAWLER"},
+	"spark": {"name": "SPARK", "sub": "VOLT STRIKER"},
+	"mirage": {"name": "MIRAGE", "sub": "INK PHANTOM"},
+	"cloud": {"name": "CLOUD", "sub": "DRIFT MYSTIC"},
+	"zephyr": {"name": "ZEPHYR", "sub": "GALE RONIN"},
+	"terra": {"name": "TERRA", "sub": "STONE WARDEN"},
+	"blaze": {"name": "BLAZE", "sub": "MAGMA FURY"},
+	"aqua": {"name": "AQUA", "sub": "TIDE DUELIST"},
+	"kraken": {"name": "ABYSSOS", "sub": "PRIMORDIAL KRAKEN"},
 }
 
 const TITLES_HE: Dictionary = {
-	"titan": "טיטאן // מתאבק המעמקים",
-	"spark": "ספארק // מכת ברק",
-	"mirage": "מיראז' // צל הדיו",
-	"cloud": "קלאוד // מרחף הערפל",
-	"zephyr": "זפיר // סייף הרוחות",
-	"terra": "טרה // שומר הסלע",
-	"blaze": "בלייז // זעם הלבה",
-	"aqua": "אקווה // לוחמת הגאות",
-	"kraken": "אביסוס // הקראקן הקדמון",
+	"titan": {"name": "טיטאן", "sub": "מתאבק המעמקים"},
+	"spark": {"name": "ספארק", "sub": "מכת ברק"},
+	"mirage": {"name": "מיראז'", "sub": "צל הדיו"},
+	"cloud": {"name": "קלאוד", "sub": "מרחף הערפל"},
+	"zephyr": {"name": "זפיר", "sub": "סייף הרוחות"},
+	"terra": {"name": "טרה", "sub": "שומר הסלע"},
+	"blaze": {"name": "בלייז", "sub": "זעם הלבה"},
+	"aqua": {"name": "אקווה", "sub": "לוחמת הגאות"},
+	"kraken": {"name": "אביסוס", "sub": "הקראקן הקדמון"},
 }
 
 const OPENERS_EN: Dictionary = {
@@ -132,7 +132,12 @@ const BOSS_OPENERS_HE: Dictionary = {
 ## Returns every English and Hebrew intro string for automated font glyph verification.
 static func get_all_banter_strings() -> Array[String]:
 	var out: Array[String] = []
-	for d in [TITLES_EN, TITLES_HE, OPENERS_EN, OPENERS_HE, REPLIES_EN, REPLIES_HE, BOSS_OPENERS_EN, BOSS_OPENERS_HE]:
+	for td in [TITLES_EN, TITLES_HE]:
+		for tv in td.values():
+			var entry: Dictionary = tv
+			out.append(str(entry.get("name", "")))
+			out.append(str(entry.get("sub", "")))
+	for d in [OPENERS_EN, OPENERS_HE, REPLIES_EN, REPLIES_HE, BOSS_OPENERS_EN, BOSS_OPENERS_HE]:
 		for v in d.values():
 			out.append(str(v))
 	for d2 in [RIVAL_EXCHANGES_EN, RIVAL_EXCHANGES_HE]:
@@ -194,6 +199,8 @@ static func begin_match_intro(a: BattleArena) -> void:
 	a.intro_cine_active = true
 	a.phase = BattleArena.Phase.ROUND_INTRO
 	a.phase_timer = TOTAL_DUR
+	var t1: Dictionary = titles.get(c1, {"name": c1.to_upper(), "sub": ""})
+	var t2: Dictionary = titles.get(c2, {"name": c2.to_upper(), "sub": ""})
 	a.intro_state = {
 		"active": true,
 		"t": 0.0,
@@ -202,8 +209,10 @@ static func begin_match_intro(a: BattleArena) -> void:
 		"p2_code": c2,
 		"p1_line": str(banter["p1"]),
 		"p2_line": str(banter["p2"]),
-		"p1_title": str(titles.get(c1, c1.to_upper())),
-		"p2_title": str(titles.get(c2, c2.to_upper())),
+		"p1_name": str(t1.get("name", c1.to_upper())),
+		"p1_sub": str(t1.get("sub", "")),
+		"p2_name": str(t2.get("name", c2.to_upper())),
+		"p2_sub": str(t2.get("sub", "")),
 		"p1_accent": acc1,
 		"p2_accent": acc2,
 		"p1_beat1_done": false,
@@ -225,7 +234,7 @@ static func begin_match_intro(a: BattleArena) -> void:
 	if a.cinematic_bg_layer != null:
 		a.cinematic_bg_layer.visible = true
 		a.cinematic_bg_layer.queue_redraw()
-	a.hud.set_intro_cinema(true, 0.0, str(a.intro_state["p1_title"]), str(a.intro_state["p1_line"]), acc1, false)
+	a.hud.set_intro_cinema(true, 0.0, str(a.intro_state["p1_name"]), str(a.intro_state["p1_line"]), acc1, false, str(a.intro_state["p1_sub"]))
 	SfxPlayer.play("round_bell", 0.02, -5.5)
 	SfxPlayer.duck_music(0.55)
 	_trigger_act_start(a, true)
@@ -290,6 +299,7 @@ static func step(a: BattleArena, dt: float) -> void:
 	var c2: String = str(st["p2_code"])
 	var letterbox_k: float = clampf(t / 0.22, 0.0, 1.0)
 	var speaker: String = ""
+	var speaker_sub: String = ""
 	var line: String = ""
 	var accent: Color = st["p1_accent"]
 
@@ -297,7 +307,8 @@ static func step(a: BattleArena, dt: float) -> void:
 		st["act"] = 0
 		_step_fighter_entrance(a, a.p1, c1, t, dt, true)
 		_tick_idle_arms(a.p1, dt)
-		speaker = str(st["p1_title"])
+		speaker = str(st["p1_name"])
+		speaker_sub = str(st["p1_sub"])
 		line = str(st["p1_line"])
 		accent = st["p1_accent"]
 	elif t < ACT2_END:
@@ -313,7 +324,8 @@ static func step(a: BattleArena, dt: float) -> void:
 		_step_fighter_entrance(a, a.p2, c2, local_t2, dt, false)
 		_tick_idle_arms(a.p1, dt)
 		_tick_idle_arms(a.p2, dt)
-		speaker = str(st["p2_title"])
+		speaker = str(st["p2_name"])
+		speaker_sub = str(st["p2_sub"])
 		line = str(st["p2_line"])
 		accent = st["p2_accent"]
 	else:
@@ -336,7 +348,7 @@ static func step(a: BattleArena, dt: float) -> void:
 		_tick_idle_arms(a.p1, dt)
 		_tick_idle_arms(a.p2, dt)
 
-	a.hud.set_intro_cinema(true, letterbox_k, speaker, line, accent, t >= SKIP_GRACE and t < ACT2_END + 0.15)
+	a.hud.set_intro_cinema(true, letterbox_k, speaker, line, accent, t >= SKIP_GRACE and t < ACT2_END + 0.15, speaker_sub)
 	if a.cinematic_bg_layer != null:
 		a.cinematic_bg_layer.visible = true
 		a.cinematic_bg_layer.queue_redraw()
@@ -433,7 +445,8 @@ static func _step_fighter_entrance(a: BattleArena, f: Fighter, cname: String, lt
 	var acc: Color = f.data["colors"]["accent"]
 	var b1_key: String = "p1_beat1_done" if is_p1 else "p2_beat1_done"
 	var b2_key: String = "p1_beat2_done" if is_p1 else "p2_beat2_done"
-	var title_txt: String = str(a.intro_state["p1_title"] if is_p1 else a.intro_state["p2_title"])
+	var main_t: String = str(a.intro_state["p1_name"] if is_p1 else a.intro_state["p2_name"])
+	var sub_t: String = str(a.intro_state["p1_sub"] if is_p1 else a.intro_state["p2_sub"])
 
 	f.anim_time += dt
 	f.flash_timer = maxf(0.0, f.flash_timer - dt)
@@ -509,9 +522,6 @@ static func _step_fighter_entrance(a: BattleArena, f: Fighter, cname: String, lt
 			a.intro_state[b2_key] = true
 			f.state = Fighter.State.TAUNT
 			f.squash = Vector2(1.30, 0.74) if cname in ["titan", "terra", "kraken"] else Vector2(1.20, 0.82)
-			var parts: PackedStringArray = title_txt.split(" // ")
-			var main_t: String = parts[0] if parts.size() > 0 else title_txt
-			var sub_t: String = parts[1] if parts.size() > 1 else ""
 			BattleCinematics.trigger_kinetic_call(a, main_t, acc, tx, sub_t, 0.72, 1.0 if is_p1 else -1.0)
 			a.cine_state["kinetic_pos"] = Vector2(clampf(tx, 380.0, 900.0), 368.0 if GameState.is_touch_active() else 356.0)
 			SfxPlayer.play_vocal(cname, "victory", tx)
