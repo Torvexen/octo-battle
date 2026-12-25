@@ -56,6 +56,7 @@ static func supports_stage(p_stage_id: int) -> bool:
 		or p_stage_id == GameState.StageId.SUNKEN_TEMPLE
 		or p_stage_id == GameState.StageId.ABYSSAL_TRENCH
 		or p_stage_id == GameState.StageId.KRAKEN_THRONE
+		or p_stage_id == GameState.StageId.SUNKEN_GALLEON
 	)
 
 
@@ -97,6 +98,24 @@ static func _get_stage_config(p_stage_id: int) -> Dictionary:
 				"kelp_mod": Color(0.44, 0.60, 0.94, 0.68),
 				"fg_alpha": 0.58,
 				"wildlife": "trench",
+			}
+		GameState.StageId.SUNKEN_GALLEON:
+			return {
+				"bg_file": "res://assets/bg_sunken_galleon.jpg",
+				"fg_file": "res://assets/stages/sunken_galleon/fg_frame.png",
+				"floor_v0": 0.765,
+				"horizon_y": 544.0,
+				"bg_top_y": -36.0,
+				"floor_span_h": 190.0,
+				"sky_top": Color("#071822"),
+				"sky_bot": Color("#1a140d"),
+				"ray_col": Color(0.68, 0.96, 0.84, 1.0),
+				"ray_int": 0.16,
+				"caustic_col": Color(0.92, 0.82, 0.48, 1.0),
+				"caustic_str": 0.16,
+				"kelp_mod": Color(0.36, 0.56, 0.52, 0.62),
+				"fg_alpha": 0.56,
+				"wildlife": "galleon",
 			}
 		GameState.StageId.KRAKEN_THRONE:
 			return {
@@ -338,6 +357,25 @@ func _init_wildlife() -> void:
 				"phase": GameState.vrandf_range(0.0, TAU),
 				"members": members,
 			})
+	elif kind == "galleon":
+		var g_cnt: int = 3 if is_web else 5
+		var g_members: Array = []
+		for _gi in range(g_cnt):
+			g_members.append({
+				"ox": GameState.vrandf_range(-56.0, 56.0),
+				"oy": GameState.vrandf_range(-28.0, 28.0),
+				"sz": GameState.vrandf_range(0.18, 0.28),
+				"ph": GameState.vrandf_range(0.0, TAU),
+				"panic": Vector2.ZERO,
+			})
+		_fish_schools.append({
+			"cx": 640.0,
+			"cy": 286.0,
+			"vx": 36.0,
+			"tint": Color(0.76, 0.92, 0.82, 0.52),
+			"phase": GameState.vrandf_range(0.0, TAU),
+			"members": g_members,
+		})
 	elif kind == "trench" or kind == "throne":
 		var j_cnt: int = (2 if is_web else 3) if kind == "trench" else (2 if is_web else 3)
 		var palette: Array = (

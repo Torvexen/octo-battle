@@ -284,6 +284,7 @@ func _get_stage_crumb_color() -> Color:
 		GameState.StageId.CORAL_REEF: return Color("#e2be8a")
 		GameState.StageId.SUNKEN_TEMPLE: return Color("#bae6fd")
 		GameState.StageId.KRAKEN_THRONE: return Color("#6d28d9")
+		GameState.StageId.SUNKEN_GALLEON: return Color("#6b4a2b")
 		_: return Color("#3b4f73")
 
 
@@ -292,6 +293,7 @@ func _get_stage_wall_accent() -> Color:
 		GameState.StageId.CORAL_REEF: return Color("#38bdf8")
 		GameState.StageId.SUNKEN_TEMPLE: return Color("#22d3ee")
 		GameState.StageId.KRAKEN_THRONE: return Color("#c084fc")
+		GameState.StageId.SUNKEN_GALLEON: return Color("#f5c252")
 		_: return Color("#00e5ff")
 
 
@@ -300,6 +302,7 @@ func _get_stage_silt_color() -> Color:
 		GameState.StageId.CORAL_REEF: return Color("#d6c29f")
 		GameState.StageId.SUNKEN_TEMPLE: return Color("#94c5cc")
 		GameState.StageId.KRAKEN_THRONE: return Color("#6b4c8a")
+		GameState.StageId.SUNKEN_GALLEON: return Color("#9b764d")
 		_: return Color("#3b5578")
 
 
@@ -371,6 +374,7 @@ func setup(p_stage_id: int) -> void:
 		"res://assets/bg_sunken_temple.jpg",
 		"res://assets/bg_abyssal_trench.jpg",
 		"res://assets/bg_kraken_throne.jpg",
+		"res://assets/bg_sunken_galleon.jpg",
 	]
 	bg_tex = GameState.load_texture(bg_paths[clampi(stage_id, 0, bg_paths.size() - 1)])
 	var wall_paths: Array[String] = [
@@ -378,6 +382,7 @@ func setup(p_stage_id: int) -> void:
 		"res://assets/props/wall_sunken_temple.png",
 		"res://assets/props/wall_abyssal_trench.png",
 		"res://assets/props/wall_kraken_throne.png",
+		"res://assets/props/wall_sunken_galleon.png",
 	]
 	wall_tex = GameState.load_texture(wall_paths[clampi(stage_id, 0, wall_paths.size() - 1)])
 	var wall_cracked_paths: Array[String] = [
@@ -385,6 +390,7 @@ func setup(p_stage_id: int) -> void:
 		"res://assets/props/wall_sunken_temple_cracked.png",
 		"res://assets/props/wall_abyssal_trench_cracked.png",
 		"res://assets/props/wall_kraken_throne_cracked.png",
+		"res://assets/props/wall_sunken_galleon.png",
 	]
 	wall_cracked_tex = GameState.load_texture(wall_cracked_paths[clampi(stage_id, 0, wall_cracked_paths.size() - 1)])
 	prop_vent_tex = GameState.load_texture("res://assets/props/prop_coral_vent.png")
@@ -435,6 +441,7 @@ func setup(p_stage_id: int) -> void:
 		GameState.StageId.SUNKEN_TEMPLE: mote_col = Color("#5eead4")
 		GameState.StageId.ABYSSAL_TRENCH: mote_col = Color("#818cf8")
 		GameState.StageId.KRAKEN_THRONE: mote_col = Color("#c084fc")
+		GameState.StageId.SUNKEN_GALLEON: mote_col = Color("#fde047")
 	for m_i in range(mote_cnt):
 		_fg_motes.append({
 			"x": GameState.vrandf_range(-260.0, 1540.0),
@@ -1423,23 +1430,32 @@ func _draw_transition_visual(aa: bool) -> void:
 		if GameState.tex_mist_puff != null:
 			draw_texture_rect(GameState.tex_mist_puff, Rect2(rx_head - 90.0, cy_r - 36.0, 180.0, 72.0), false, Color(0.82, 0.96, 1.0, 0.22 * tun_a))
 
-	# Parallax Layer B: 10 tumbling dark rock/coral debris shards flying past
-	var deb_col := Color(0.08, 0.14, 0.22, 0.78 * tun_a)
+	# Parallax Layer B: 10 tumbling dark-oak ship planks / debris shards flying past
+	var deb_col := Color(0.24, 0.15, 0.08, 0.88 * tun_a)
 	for d_i in range(10):
-		var dy: float = 90.0 + fmod(float(d_i) * 67.0, 520.0)
-		var d_spd: float = 1480.0 + float(d_i % 4) * 310.0
-		var dx: float = fmod(time * d_spd * (-dir_x) + float(d_i) * 250.0 + 4800.0, 2000.0) - 360.0
-		var dr: float = 9.0 + float(d_i % 3) * 5.0
+		var dy: float = fmod(time * (980.0 + float(d_i % 4) * 260.0) + float(d_i) * 140.0, 960.0) - 120.0
+		var dx: float = 80.0 + fmod(float(d_i) * 137.0 + time * 140.0 * dir_x, 1120.0)
+		var dr: float = 11.0 + float(d_i % 3) * 6.0
 		var rot_d: float = time * (5.0 + float(d_i % 3) * 2.5) * (-dir_x)
 		var cs_d: float = cos(rot_d)
 		var sn_d: float = sin(rot_d)
 		var d_poly := PackedVector2Array([
-			Vector2(dx, dy) + Vector2(-dr * cs_d, -dr * sn_d),
-			Vector2(dx, dy) + Vector2(dr * 0.6 * cs_d - dr * 0.8 * sn_d, dr * 0.6 * sn_d + dr * 0.8 * cs_d),
-			Vector2(dx, dy) + Vector2(dr * cs_d + dr * 0.5 * sn_d, dr * sn_d - dr * 0.5 * cs_d),
-			Vector2(dx, dy) + Vector2(-dr * 0.4 * cs_d + dr * 0.9 * sn_d, -dr * 0.4 * sn_d - dr * 0.9 * cs_d),
+			Vector2(dx, dy) + Vector2(-dr * 1.45 * cs_d, -dr * 1.45 * sn_d),
+			Vector2(dx, dy) + Vector2(dr * 1.45 * cs_d - dr * 0.42 * sn_d, dr * 1.45 * sn_d + dr * 0.42 * cs_d),
+			Vector2(dx, dy) + Vector2(dr * 1.45 * cs_d + dr * 0.42 * sn_d, dr * 1.45 * sn_d - dr * 0.42 * cs_d),
+			Vector2(dx, dy) + Vector2(-dr * 1.45 * cs_d + dr * 0.42 * sn_d, -dr * 1.45 * sn_d - dr * 0.42 * cs_d),
 		])
 		draw_colored_polygon(d_poly, deb_col)
+
+	# Parallax Layer B2: Vertical abyssal plunge streaks & golden coin glints
+	for p_i in range(10):
+		var px_v: float = 70.0 + float(p_i) * 118.0 + sin(time * 2.0 + float(p_i)) * 18.0
+		var py_v: float = fmod(time * (1520.0 + float(p_i % 3) * 320.0) + float(p_i) * 190.0, 1080.0) - 180.0
+		var p_col := Color(0.96, 0.84, 0.42, 0.48 * tun_a) if p_i % 3 == 0 else Color(0.68, 0.98, 0.94, 0.42 * tun_a)
+		if GameState.tex_slash_arc != null:
+			draw_set_transform(Vector2(px_v, py_v), PI * 0.5, Vector2(0.85, 0.45))
+			draw_texture_rect(GameState.tex_slash_arc, Rect2(-140.0, -14.0, 280.0, 28.0), false, p_col)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Parallax Layer C: 14 feathered specular hydro-foam streaks + trailing bubbles
 	for i in range(14):
@@ -1581,6 +1597,35 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 				if GameState.tex_bubble != null:
 					var br_c: float = 5.0 if is_act else 3.8
 					draw_texture_rect(GameState.tex_bubble, Rect2(sx - br_c, sy - br_c, br_c * 2.0, br_c * 2.0), false, Color(0.9, 1.0, 1.0, a_c * 0.92))
+	elif st_type == "hull_surge":
+		var hst: String = str(interactive_state.get("state", "idle"))
+		var is_act: bool = (hst == "active")
+		var is_tel: bool = (hst == "telegraph")
+		var sway_amp: float = 0.24 if is_act else (0.14 if is_tel else 0.05)
+		var sway_ang: float = sin(time * (4.2 if is_act else 1.8)) * sway_amp
+		# Gently swaying overhead ghost lantern suspended from the shattered upper deck
+		var pivot := Vector2(640.0, -40.0)
+		var chain_len: float = 178.0
+		var l_pos: Vector2 = pivot + Vector2(sin(sway_ang) * chain_len, cos(sway_ang) * chain_len)
+		draw_line(pivot, l_pos, Color(0.14, 0.12, 0.10, 0.88), 4.0, aa)
+		if GameState.tex_glow != null:
+			var g_col: Color = Color(1.0, 0.80, 0.30, 0.42 if is_act else 0.28)
+			draw_texture_rect(GameState.tex_glow, Rect2(l_pos.x - 56.0, l_pos.y - 56.0, 112.0, 112.0), false, g_col)
+		draw_circle(l_pos, 10.0, Color(0.98, 0.88, 0.48, 0.94))
+		draw_circle(l_pos, 5.5, Color(1.0, 0.98, 0.86, 0.96))
+		# Inward golden-turquoise hull-surge deck streams pulling fighters symmetrically toward center
+		if is_tel or is_act:
+			var a_h: float = 0.46 if is_act else (0.20 + 0.14 * sin(time * 9.0))
+			var spd_h: float = 340.0 if is_act else 120.0
+			for side_h in [-1.0, 1.0]:
+				for row_i in range(3):
+					var base_y: float = Fighter.FLOOR_Y - 22.0 - float(row_i) * 48.0
+					var p_run: float = fmod(time * spd_h + float(row_i) * 180.0, 480.0)
+					var sx: float = 640.0 + side_h * (520.0 - p_run)
+					if GameState.tex_slash_arc != null:
+						draw_set_transform(Vector2(sx, base_y), 0.0, Vector2(-side_h, 0.72))
+						draw_texture_rect(GameState.tex_slash_arc, Rect2(-110.0, -16.0, 220.0, 32.0), false, Color(0.96, 0.80, 0.36, a_h * 0.68))
+						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	elif st_type == "crystals":
 		for cry in interactive_state.get("items", []):
 			var cx: float = float(cry.get("x", 0.0))

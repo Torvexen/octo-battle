@@ -203,7 +203,7 @@ func _run() -> void:
 	arena.active_stage_id = gs.StageId.CORAL_REEF
 	arena.is_boss_fight = false
 	arena._reset_stage_mechanics()
-	arena.stage_transition_used_round = false
+	arena.wall_break_used_match = false
 	arena.phase = arena_cls.Phase.FIGHTING
 	arena.p1.reset_for_round(140.0, -1, true)
 	arena.p1.ink = 20.0
@@ -212,32 +212,26 @@ func _run() -> void:
 	_chk(arena.wall_integrity[0] == 1 and arena.active_stage_id == gs.StageId.CORAL_REEF, "1st wall impact cracks wall cleanly")
 	arena.wall_hit_cd[0] = 0.0
 	arena._apply_wall_impact(arena.p2, arena.p1, 0)
-	_chk(arena.phase == arena_cls.Phase.STAGE_TRANSITION, "2nd wall impact enters 3-beat Phase.STAGE_TRANSITION")
-	for _tf in range(120):
+	_chk(arena.phase == arena_cls.Phase.STAGE_TRANSITION, "2nd wall impact enters 4-beat Phase.STAGE_TRANSITION")
+	for _tf in range(200):
 		if arena.phase != arena_cls.Phase.STAGE_TRANSITION:
 			break
 		arena._process(1.0 / 60.0)
-	_chk(arena.phase == arena_cls.Phase.FIGHTING, "3-beat Wall-Break transition completes back to Phase.FIGHTING")
-	_chk(arena.active_stage_id == gs.StageId.SUNKEN_TEMPLE, "Wall-Break transitions CORAL_REEF -> SUNKEN_TEMPLE")
+	_chk(arena.phase == arena_cls.Phase.FIGHTING, "4-beat Wall-Break transition completes back to Phase.FIGHTING")
+	_chk(arena.active_stage_id == gs.StageId.SUNKEN_GALLEON, "Wall-Break transitions CORAL_REEF -> SUNKEN_GALLEON")
 	_chk(arena.p1.momentum_timer >= 6.0 and arena.p1.ink >= 50.0, "Wall-Break grants Momentum buff and +30 Ink")
 	_chk(arena.wall_integrity[0] == 2 and arena.wall_integrity[1] == 2, "Stage transition resets wall_integrity to [2, 2]")
 	_chk(arena.p1.position.x > 400.0 and arena.p1.position.x < 900.0, "Fighters recenter after Wall-Break")
 
-	# Boss fight Wall-Break keeps KRAKEN_THRONE
+	# Boss fight KRAKEN_THRONE forbids wall cracking & stage transition
 	arena.active_stage_id = gs.StageId.KRAKEN_THRONE
 	arena.is_boss_fight = true
 	arena._reset_stage_mechanics()
-	arena.stage_transition_used_round = false
-	arena.wall_integrity[1] = 1
+	arena.wall_break_used_match = false
 	arena.wall_hit_cd[1] = 0.0
 	arena.p2.reset_for_round(fighter_cls.RIGHT_WALL - 4.0, -1, true)
 	arena._apply_wall_impact(arena.p2, arena.p1, 1)
-	_chk(arena.phase == arena_cls.Phase.STAGE_TRANSITION, "Boss Wall-Break enters Phase.STAGE_TRANSITION")
-	for _bf in range(120):
-		if arena.phase != arena_cls.Phase.STAGE_TRANSITION:
-			break
-		arena._process(1.0 / 60.0)
-	_chk(arena.phase == arena_cls.Phase.FIGHTING and arena.active_stage_id == gs.StageId.KRAKEN_THRONE, "Boss fight completes transition and stays on KRAKEN_THRONE")
+	_chk(arena.wall_integrity[1] == 2 and arena.phase == arena_cls.Phase.FIGHTING and arena.active_stage_id == gs.StageId.KRAKEN_THRONE, "Boss fight KRAKEN_THRONE forbids wall cracking & breach")
 
 	# 9. Simulated AI-vs-AI Pacing Benchmark (Medium vs Medium, Standard pace)
 	arena.queue_free()

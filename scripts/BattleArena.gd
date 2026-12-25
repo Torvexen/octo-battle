@@ -48,7 +48,7 @@ var paused: bool = false
 var active_stage_id: int = GameState.StageId.CORAL_REEF
 var wall_integrity: Array[int] = [2, 2]
 var wall_hit_cd: Array[float] = [0.0, 0.0]
-var stage_transition_used_round: bool = false
+var wall_break_used_match: bool = false
 var stage_props: Dictionary = {}
 var ink_veils: Array[Dictionary] = []
 var ink_hazards: Array[Dictionary] = []
@@ -58,7 +58,7 @@ var rounds_to_win: int = 2
 var intro_cine_active: bool = false
 var intro_state: Dictionary = {}
 var trans_timer: float = 0.0
-var trans_duration: float = 1.25
+var trans_duration: float = 2.45
 var trans_wall_idx: int = 0
 var trans_break_dir: float = 1.0
 var trans_attacker: Fighter = null
@@ -310,6 +310,7 @@ func _start_new_match() -> void:
 		GameState.start_arcade_run(GameState.p1_fighter_id)
 		arc_node = GameState.arcade_current_node
 	is_boss_fight = is_arcade and (bool(arc_node.get("is_boss", false)) or GameState.arcade_stage >= ArcadeData.TOTAL_STAGES - 1)
+	wall_break_used_match = false
 
 	var active_stage: int = GameState.stage_id
 	var stage_mod: String = ""
@@ -449,7 +450,6 @@ func _start_round(is_first: bool) -> void:
 	_clear_pending_inputs()
 	_clear_projectiles()
 	_reset_stage_mechanics()
-	stage_transition_used_round = false
 	BattleCinematics.reset(self)
 	if stage != null:
 		stage.set_transition_visual({})
@@ -1310,6 +1310,9 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			stage.scatter_wildlife(hit_pt, 0.75)
 			if is_super:
 				_trigger_shockwave(hit_pt, 0.022, 0.48, 0.28)
+		if is_heavy and active_stage_id == GameState.StageId.SUNKEN_GALLEON:
+			for _ci in range(5):
+				vfx.spawn("coin", hit_pt + Vector2(GameState.vrandf_range(-16.0, 16.0), GameState.vrandf_range(-12.0, 12.0)), Color("#ffd166"))
 		# Passive Ink Pool splash on heavy/special hits (4.5s cooldown per fighter, max 3 pools)
 		if outcome == "hit" and (is_heavy or bool(move_data.get("is_special", false))) and not is_super and attacker.ink_drop_cd <= 0.0:
 			attacker.ink_drop_cd = 4.5

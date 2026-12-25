@@ -7,7 +7,7 @@ signal safe_area_changed
 enum GameMode { VS_AI, VS_PLAYER, TRAINING, ARCADE }
 enum DummyMode { STAND, GUARD, JUMP }
 enum AIDifficulty { EASY, MEDIUM, HARD }
-enum StageId { CORAL_REEF, SUNKEN_TEMPLE, ABYSSAL_TRENCH, KRAKEN_THRONE }
+enum StageId { CORAL_REEF, SUNKEN_TEMPLE, ABYSSAL_TRENCH, KRAKEN_THRONE, SUNKEN_GALLEON }
 enum TouchMode { AUTO, ON, OFF }
 enum MatchLength { QUICK, STANDARD, LONG }
 

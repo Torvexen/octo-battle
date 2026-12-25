@@ -32,6 +32,12 @@ static func reset_stage_mechanics(a: BattleArena) -> void:
 				"timer": 4.8,
 				"dir": 1,
 			}
+		GameState.StageId.SUNKEN_GALLEON:
+			a.stage_props = {
+				"type": "hull_surge",
+				"state": "idle",
+				"timer": 5.5,
+			}
 		GameState.StageId.KRAKEN_THRONE:
 			a.stage_props = {
 				"type": "crystals",
@@ -178,6 +184,28 @@ static func step_stage_mechanics(a: BattleArena, dt: float) -> void:
 			for pr in a.projectiles:
 				if is_instance_valid(pr) and pr.alive and absf(pr.velocity.x) > 10.0:
 					pr.velocity.x = clampf(pr.velocity.x + cdir * 140.0 * dt, -920.0, 920.0)
+	elif st_type == "hull_surge":
+		a.stage_props["timer"] = float(a.stage_props["timer"]) - dt
+		var hst: String = str(a.stage_props["state"])
+		if float(a.stage_props["timer"]) <= 0.0:
+			if hst == "idle":
+				a.stage_props["state"] = "telegraph"
+				a.stage_props["timer"] = 1.6
+			elif hst == "telegraph":
+				a.stage_props["state"] = "active"
+				a.stage_props["timer"] = 2.6
+				SfxPlayer.play("jet_dash", 0.08, -7.0, 0.72)
+				a.vfx.spawn("callout", Vector2(640.0, 235.0), Color("#f5c252"), GameState.t("hull_surge_call"))
+			else:
+				a.stage_props["state"] = "idle"
+				a.stage_props["timer"] = 6.0
+		if str(a.stage_props["state"]) == "active":
+			for f in [a.p1, a.p2]:
+				if f.state != Fighter.State.KO and not (f.state in [Fighter.State.WALL_CLING, Fighter.State.GRAPPLED, Fighter.State.GRAPPLE_HOLD]):
+					var anchor_resist: float = 0.35 if f.state == Fighter.State.CROUCH_ANCHOR else 1.0
+					var to_mid: float = 640.0 - f.position.x
+					if absf(to_mid) > 18.0:
+						f.position.x = clampf(f.position.x + signf(to_mid) * 82.0 * anchor_resist * dt, Fighter.LEFT_WALL, Fighter.RIGHT_WALL)
 	elif st_type == "crystals":
 		var citems: Array = a.stage_props.get("items", [])
 		for c_i in range(citems.size()):
@@ -281,13 +309,23 @@ static func detonate_throne_crystal(a: BattleArena, idx: int, attacker: Fighter,
 		victim.receive_hit(60.0, kb_d, Vector2(280.0, -260.0), 0.40, 0.20, true, false, false, false, true, false, attacker)
 
 
-## Damages a boundary wall on wall-bounce/impact: first hit cracks the wall; second hit triggers a cinematic Wall Break transition.
+## Returns true if the active arena and match state allow a once-per-match Wall Break into Sunken Galleon Hold.
+static func can_wall_break(a: BattleArena) -> bool:
+	return (
+		not a.is_boss_fight
+		and not a.wall_break_used_match
+		and a.active_stage_id != GameState.StageId.KRAKEN_THRONE
+		and a.active_stage_id != GameState.StageId.SUNKEN_GALLEON
+	)
+
+
+## Damages a boundary wall on wall-bounce/impact: cracks then triggers a once-per-match 4-beat plunge into Sunken Galleon Hold.
 static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter, wall_idx: int) -> void:
 	if victim == null or a.phase != BattleArena.Phase.FIGHTING:
 		return
-	if a.wall_hit_cd[wall_idx] > 0.0:
+	if not can_wall_break(a):
 		return
-	if a.wall_integrity[wall_idx] == 1 and a.stage_transition_used_round:
+	if a.wall_hit_cd[wall_idx] > 0.0:
 		return
 	a.wall_hit_cd[wall_idx] = 0.50
 	a.wall_integrity[wall_idx] = maxi(0, a.wall_integrity[wall_idx] - 1)
@@ -304,7 +342,7 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 		a.vfx.spawn("callout", Vector2(wall_x + (135.0 if wall_idx == 0 else -135.0), 275.0), Color("#ffd166"), GameState.t("wall_crack_call"))
 		return
 
-	# WALL BREAK! Enter 3-Beat Cinematic Stage Transition (Shatter -> Underwater Tunnel -> New Arena Crash)
+	# WALL BREAK! Enter extended 4-beat cinematic plunge into Sunken Galleon Hold (once per match!)
 	if attacker != null:
 		attacker.grant_wall_break_momentum(8.0)
 	var break_dir: float = -1.0 if wall_idx == 0 else 1.0
@@ -313,7 +351,7 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 	a.stage.trigger_wall_hit_fx(wall_idx, true, impact_y)
 	a.stage.scatter_wildlife(Vector2(wall_x, impact_y), 1.5)
 	a._trigger_shockwave(Vector2(wall_x, impact_y), 0.032, 0.72, 0.36)
-	a._trigger_impact_frame(0.065, Color("#38bdf8"), true, 0.014)
+	a._trigger_impact_frame(0.065, Color("#f5c252"), true, 0.014)
 	a.hitstop_timer = 0.16
 	a.slowmo_timer = 0.0
 	a.shake_mag = 22.0
@@ -322,15 +360,15 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 	SfxPlayer.play("clash", 0.03, -2.0, 0.82, wall_x)
 	SfxPlayer.play_stinger("wall_break")
 	SfxPlayer.play_announcer("wall_break")
-	SfxPlayer.rumble(0, 0.8, 1.0, 0.30)
-	SfxPlayer.rumble(1, 0.8, 1.0, 0.30)
+	SfxPlayer.rumble(0, 0.8, 1.0, 0.32)
+	SfxPlayer.rumble(1, 0.8, 1.0, 0.32)
 	a.vfx.spawn("super_ring", Vector2(wall_x, victim.position.y - 58.0), Color("#ffd166"))
 	a.vfx.spawn("hit_earth", Vector2(wall_x, victim.position.y - 58.0), Color("#38bdf8"))
-	a.hud.show_banner(GameState.t("wall_break_call"), GameState.t("momentum_tag") + "!", Color("#ffd166"), 1.35, false)
 	BattleCinematics.trigger_kinetic_call(a, GameState.t("cine_wall_break"), Color("#ffd166"), wall_x, GameState.t("momentum_tag"), 0.85, break_dir)
-	BattleCinematics.pulse_camera(a, Vector2(wall_x, impact_y), 0.22, break_dir * 0.055, 0.52)
+	BattleCinematics.pulse_camera(a, Vector2(wall_x, impact_y), 0.22, 0.0, 0.55)
 
-	a.stage_transition_used_round = true
+	a.wall_break_used_match = true
+	a.trans_duration = 2.45
 	a.phase = BattleArena.Phase.STAGE_TRANSITION
 	a.trans_timer = 0.0
 	a.trans_wall_idx = wall_idx
@@ -339,77 +377,96 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 	a.trans_victim = victim
 	a.trans_stage_swapped = false
 	a.trans_landed = false
-	a.trans_target_stage = a.active_stage_id if a.is_boss_fight else (0 if a.active_stage_id >= GameState.StageId.KRAKEN_THRONE else ((a.active_stage_id + 1) % 3))
+	a.trans_target_stage = GameState.StageId.SUNKEN_GALLEON
 
 
-## Drives the 3-beat Wall Break cutscene (wall launch -> underwater tunnel travel & stage swap -> landing impact).
+## Drives the extended 4-beat Wall Break plunge (shatter -> abyssal fall -> deck crash -> Galleon Hold reveal).
 static func step_stage_transition(a: BattleArena, dt: float) -> void:
 	a.trans_timer += dt
 	if a.p1 != null:
 		a.p1.step_cutscene_visual(dt)
 	if a.p2 != null:
 		a.p2.step_cutscene_visual(dt)
-	var prog: float = clampf(a.trans_timer / a.trans_duration, 0.0, 1.0)
-	var t_col: Color = Color("#a855f7") if a.is_boss_fight else Color("#38bdf8")
-	var tun_info: Dictionary = {"active": true, "prog": prog, "dir": a.trans_break_dir, "col": t_col}
+	var prog: float = clampf(a.trans_timer / maxf(0.5, a.trans_duration), 0.0, 1.0)
+	var tun_info: Dictionary = {"active": true, "prog": prog, "dir": a.trans_break_dir, "col": Color("#f5c252")}
 	a.stage.set_transition_visual(tun_info)
 	a.vfx.set_transition_tunnel(tun_info)
 
-	if prog < 0.24:
-		a.dramatic_zoom = lerpf(0.24, 0.16, prog / 0.24)
+	# Smooth cinema letterbox bars framing the extended 4-beat plunge
+	var lb_k: float = 1.0
+	if prog < 0.14:
+		lb_k = prog / 0.14
+	elif prog > 0.84:
+		lb_k = 1.0 - (prog - 0.84) / 0.16
+	var show_title: bool = (prog >= 0.72 and prog <= 0.96)
+	a.hud.set_intro_cinema(
+		true,
+		clampf(lb_k, 0.0, 1.0),
+		GameState.t("stage_galleon_sub") if show_title else "",
+		GameState.t("stage_galleon") if show_title else "",
+		Color("#f5c252"),
+		false
+	)
+
+	if prog < 0.20:
+		# Beat 1: Shatter launch through broken wall
+		a.dramatic_zoom = lerpf(0.24, 0.16, prog / 0.20)
 		if a.trans_victim != null:
 			a.trans_victim.position.x += a.trans_break_dir * 620.0 * dt
 			a.trans_victim.position.y = lerpf(a.trans_victim.position.y, Fighter.FLOOR_Y - 125.0, clampf(dt * 8.0, 0.0, 1.0))
-	elif prog < 0.50:
+	elif prog < 0.54:
+		# Beat 2: Deep underwater abyssal plunge with tumbling planks & coins
+		a.dramatic_zoom = lerpf(0.16, 0.04, (prog - 0.20) / 0.34)
 		if a.trans_victim != null:
-			a.trans_victim.position.x += a.trans_break_dir * 1350.0 * dt
+			a.trans_victim.position.x += a.trans_break_dir * 640.0 * dt
+			a.trans_victim.position.y += 420.0 * dt
 		if a.trans_attacker != null:
-			a.trans_attacker.position.x += a.trans_break_dir * 950.0 * dt
+			a.trans_attacker.position.x += a.trans_break_dir * 520.0 * dt
+			a.trans_attacker.position.y += 340.0 * dt
 	else:
+		# Beat 3 & 4: Swap to Sunken Galleon Hold, crash down through shattered deck ceiling, reveal!
 		if not a.trans_stage_swapped:
 			a.trans_stage_swapped = true
-			if not a.is_boss_fight:
-				a.active_stage_id = a.trans_target_stage
-				a.stage.setup(a.active_stage_id)
-				a.p1.active_stage_id = a.active_stage_id
-				a.p2.active_stage_id = a.active_stage_id
-				a.p1._update_body_shader_uniforms()
-				a.p2._update_body_shader_uniforms()
-				SfxPlayer.play_bgm("stage_%d" % a.active_stage_id)
-				SfxPlayer.play_stage_ambience(a.active_stage_id)
-			else:
-				a.stage.trigger_super_flash(Color("#a855f7"))
+			a.active_stage_id = GameState.StageId.SUNKEN_GALLEON
+			a.stage.setup(a.active_stage_id)
+			a.p1.active_stage_id = a.active_stage_id
+			a.p2.active_stage_id = a.active_stage_id
+			a.p1._update_body_shader_uniforms()
+			a.p2._update_body_shader_uniforms()
+			SfxPlayer.set_combat_intensity(0.95)
+			SfxPlayer.play_stage_ambience(1)
 			a._clear_projectiles()
 			reset_stage_mechanics(a)
 			a.stage.set_transition_visual(tun_info)
 			a.vfx.set_transition_tunnel(tun_info)
 			if a.trans_attacker != null:
-				a.trans_attacker.position = Vector2(640.0 - a.trans_break_dir * 480.0, Fighter.FLOOR_Y - 60.0)
+				a.trans_attacker.position = Vector2(640.0 - a.trans_break_dir * 260.0, -90.0)
 				a.trans_attacker.grounded = false
 				a.trans_attacker.facing = int(a.trans_break_dir)
 			if a.trans_victim != null:
-				a.trans_victim.position = Vector2(640.0 - a.trans_break_dir * 220.0, Fighter.FLOOR_Y - 140.0)
+				a.trans_victim.position = Vector2(640.0 + a.trans_break_dir * 120.0, -135.0)
 				a.trans_victim.grounded = false
 				a.trans_victim.facing = int(-a.trans_break_dir)
 				a.trans_victim.wall_bounce_used = false
-		var p_in: float = clampf((prog - 0.50) / 0.50, 0.0, 1.0)
-		var ease_out: float = 1.0 - pow(1.0 - p_in, 2.5)
+		var p_in: float = clampf((prog - 0.54) / 0.46, 0.0, 1.0)
+		var fall_k: float = clampf(p_in / 0.46, 0.0, 1.0)
+		var ease_fall: float = fall_k * fall_k
+		var a_end_x: float = 640.0 - a.trans_break_dir * 155.0
+		var v_end_x: float = 640.0 + a.trans_break_dir * 185.0
 		if a.trans_attacker != null and a.trans_attacker.state != Fighter.State.KO:
-			var a_start_x: float = 640.0 - a.trans_break_dir * 480.0
-			var a_end_x: float = 640.0 - a.trans_break_dir * 155.0
-			a.trans_attacker.position.x = lerpf(a_start_x, a_end_x, ease_out)
-			a.trans_attacker.position.y = lerpf(Fighter.FLOOR_Y - 60.0, Fighter.FLOOR_Y, minf(1.0, p_in * 1.4))
-			if p_in >= 0.72:
+			a.trans_attacker.position.x = lerpf(640.0 - a.trans_break_dir * 260.0, a_end_x, clampf(fall_k * 1.15, 0.0, 1.0))
+			if fall_k < 1.0:
+				a.trans_attacker.position.y = lerpf(-90.0, Fighter.FLOOR_Y, ease_fall)
+			else:
+				a.trans_attacker.position.y = Fighter.FLOOR_Y
 				a.trans_attacker.grounded = true
 				a.trans_attacker.velocity = Vector2.ZERO
 				a.trans_attacker.current_move = {}
 				a.trans_attacker.state = Fighter.State.IDLE
 		if a.trans_victim != null:
-			var v_start_x: float = 640.0 - a.trans_break_dir * 220.0
-			var v_end_x: float = 640.0 + a.trans_break_dir * 185.0
-			a.trans_victim.position.x = lerpf(v_start_x, v_end_x, ease_out)
-			if p_in < 0.72:
-				a.trans_victim.position.y = lerpf(Fighter.FLOOR_Y - 140.0, Fighter.FLOOR_Y, p_in / 0.72)
+			a.trans_victim.position.x = lerpf(640.0 + a.trans_break_dir * 120.0, v_end_x, clampf(fall_k * 1.15, 0.0, 1.0))
+			if fall_k < 1.0:
+				a.trans_victim.position.y = lerpf(-135.0, Fighter.FLOOR_Y, ease_fall)
 			else:
 				a.trans_victim.position.y = Fighter.FLOOR_Y
 				if a.trans_victim.state != Fighter.State.KO:
@@ -419,12 +476,17 @@ static func step_stage_transition(a: BattleArena, dt: float) -> void:
 					a.trans_victim.velocity = Vector2.ZERO
 				if not a.trans_landed:
 					a.trans_landed = true
-					a.shake_mag = 12.0
-					SfxPlayer.play("land", 0.05, -3.0, 0.90, v_end_x)
-					a.stage.add_floor_decal(v_end_x, "crack", Color("#38bdf8"))
-					a.vfx.spawn("land_puff", Vector2(v_end_x, Fighter.FLOOR_Y), Color("#bae6fd"))
+					a.shake_mag = 16.0
+					SfxPlayer.play("land", 0.05, -2.5, 0.84, v_end_x)
+					SfxPlayer.play("heavy_hit", 0.03, -4.5, -1.0, v_end_x)
+					a.stage.add_floor_decal(v_end_x, "crack", Color("#f5c252"))
+					a.vfx.spawn("land_puff", Vector2(v_end_x, Fighter.FLOOR_Y), Color("#fde047"))
+					for _ci in range(8):
+						a.vfx.spawn("coin", Vector2(v_end_x + GameState.vrandf_range(-48.0, 48.0), Fighter.FLOOR_Y - GameState.vrandf_range(12.0, 52.0)), Color("#ffd166"))
+					BattleCinematics.trigger_kinetic_call(a, GameState.t("stage_galleon"), Color("#f5c252"), 640.0, GameState.t("stage_galleon_sub"), 1.05, 1.0)
 
 	if a.trans_timer >= a.trans_duration:
+		a.hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
 		a.stage.set_transition_visual({})
 		a.vfx.set_transition_tunnel({})
 		a.dramatic_zoom = 0.0

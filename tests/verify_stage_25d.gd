@@ -31,6 +31,7 @@ func _run() -> void:
 		"res://assets/bg_sunken_temple.jpg",
 		"res://assets/bg_abyssal_trench.jpg",
 		"res://assets/bg_kraken_throne.jpg",
+		"res://assets/bg_sunken_galleon.jpg",
 		"res://assets/stages/coral_reef/fg_coral.png",
 		"res://assets/stages/coral_reef/manta.png",
 		"res://assets/stages/coral_reef/fish.png",
@@ -39,6 +40,7 @@ func _run() -> void:
 		"res://assets/stages/abyssal_trench/fg_frame.png",
 		"res://assets/stages/abyssal_trench/jelly.png",
 		"res://assets/stages/kraken_throne/fg_frame.png",
+		"res://assets/stages/sunken_galleon/fg_frame.png",
 	]
 	for p in stage_assets:
 		var t: Texture2D = gs.load_texture(p)
@@ -59,6 +61,7 @@ func _run() -> void:
 		gs.StageId.SUNKEN_TEMPLE,
 		gs.StageId.ABYSSAL_TRENCH,
 		gs.StageId.KRAKEN_THRONE,
+		gs.StageId.SUNKEN_GALLEON,
 	]
 	var cam_a: float = 540.0
 	var cam_b: float = 740.0

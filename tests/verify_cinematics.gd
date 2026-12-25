@@ -100,14 +100,15 @@ func _run() -> void:
 	_chk(ar.stage.battle_scars.size() == 0, "battle_scars must clear on stage swap/setup")
 	print("CINE_BATTLE_SCARS_OK")
 
-	# 5. Verify camera stays level (rotation == 0.0) and Wall Break enforces max 1 transition per round
+	# 5. Verify camera stays level (rotation == 0.0), once-per-match plunge into SUNKEN_GALLEON, and KRAKEN_THRONE no-breach
 	ar.p1.velocity.x = 600.0
 	ar._update_camera(0.1)
 	_chk(ar.cam.ignore_rotation and is_equal_approx(ar.cam.rotation, 0.0), "Camera must stay strictly level with ignore_rotation=true")
+	ar.is_boss_fight = false
+	ar.wall_break_used_match = false
 	ar.active_stage_id = gs.StageId.CORAL_REEF
 	ar.stage.setup(gs.StageId.CORAL_REEF)
 	ar._reset_stage_mechanics()
-	ar.stage_transition_used_round = false
 	ar.phase = arena_cls.Phase.FIGHTING
 	ar.p2.position = Vector2(fighter_cls.RIGHT_WALL - 4.0, fighter_cls.FLOOR_Y)
 	stage_mech_cls.apply_wall_impact(ar, ar.p2, ar.p1, 1)
@@ -115,18 +116,32 @@ func _run() -> void:
 	ar.wall_hit_cd[1] = 0.0
 	stage_mech_cls.apply_wall_impact(ar, ar.p2, ar.p1, 1)
 	_chk(ar.phase == arena_cls.Phase.STAGE_TRANSITION, "2nd wall impact must trigger STAGE_TRANSITION")
-	_chk(ar.stage_transition_used_round, "Wall Break must mark stage_transition_used_round=true")
+	_chk(ar.wall_break_used_match, "Wall Break must mark wall_break_used_match=true")
+	_chk(ar.trans_target_stage == gs.StageId.SUNKEN_GALLEON, "Wall Break must target SUNKEN_GALLEON")
 	var t_steps: int = 0
-	while ar.phase == arena_cls.Phase.STAGE_TRANSITION and t_steps < 140:
+	while ar.phase == arena_cls.Phase.STAGE_TRANSITION and t_steps < 200:
 		ar._step_stage_transition(1.0 / 60.0)
 		t_steps += 1
 	_chk(ar.phase == arena_cls.Phase.FIGHTING, "Wall Break must return cleanly to FIGHTING")
-	_chk(ar.active_stage_id == gs.StageId.SUNKEN_TEMPLE, "Wall Break from Coral Reef must transition to Sunken Temple")
-	# Attempt another wall break in same round after transition already used
-	ar.wall_integrity[0] = 1
+	_chk(ar.active_stage_id == gs.StageId.SUNKEN_GALLEON, "Wall Break from Coral Reef must plunge into SUNKEN_GALLEON")
+	_chk(is_equal_approx(ar.hud.hud_root.modulate.a, 1.0), "HUD must restore cleanly after breach cutscene")
+	# Subsequent round keeps SUNKEN_GALLEON; reinforced walls cannot crack or transition again
+	ar._start_round(false)
+	_chk(ar.active_stage_id == gs.StageId.SUNKEN_GALLEON, "Subsequent round must stay in SUNKEN_GALLEON")
+	ar.phase = arena_cls.Phase.FIGHTING
 	ar.wall_hit_cd[0] = 0.0
 	stage_mech_cls.apply_wall_impact(ar, ar.p2, ar.p1, 0)
-	_chk(ar.phase == arena_cls.Phase.FIGHTING, "Must enforce max 1 stage transition per round")
+	_chk(ar.wall_integrity[0] == 2 and ar.phase == arena_cls.Phase.FIGHTING, "SUNKEN_GALLEON walls must remain unbreakable")
+	# Boss arena KRAKEN_THRONE must never crack or transition
+	ar.wall_break_used_match = false
+	ar.active_stage_id = gs.StageId.KRAKEN_THRONE
+	ar.stage.setup(gs.StageId.KRAKEN_THRONE)
+	ar._reset_stage_mechanics()
+	ar.wall_hit_cd[1] = 0.0
+	stage_mech_cls.apply_wall_impact(ar, ar.p2, ar.p1, 1)
+	_chk(ar.wall_integrity[1] == 2 and ar.phase == arena_cls.Phase.FIGHTING, "KRAKEN_THRONE must forbid wall cracking & breach")
+	ar.active_stage_id = gs.StageId.CORAL_REEF
+	ar.stage.setup(gs.StageId.CORAL_REEF)
 	print("CINE_WALL_BREAK_AND_LEVEL_CAM_OK")
 
 	# 6. Verify 3-Act Pre-Fight Cinematic Entrances for all 9 fighters + skip recovery + rival banter

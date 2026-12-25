@@ -207,6 +207,8 @@ static func get_stage_rim_color(stage_id: int) -> Color:
 			return Color(0.45, 0.74, 1.0, 1.0)
 		GameState.StageId.KRAKEN_THRONE:
 			return Color(0.76, 0.48, 1.0, 1.0)
+		GameState.StageId.SUNKEN_GALLEON:
+			return Color(0.92, 0.80, 0.44, 1.0)
 	return Color(0.55, 0.96, 1.0, 1.0)
 
 
