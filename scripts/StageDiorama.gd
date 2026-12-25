@@ -47,6 +47,8 @@ var _kelp_nodes: Array[Dictionary] = []
 var _manta: Dictionary = {}
 var _fish_schools: Array[Dictionary] = []
 var _jellies: Array[Dictionary] = []
+var _galleon_eyes: Array[Dictionary] = []
+var _galleon_mist: Array[Dictionary] = []
 
 
 ## Returns true if the given stage_id has the 2.5D horizon-split diorama enabled.
@@ -103,18 +105,18 @@ static func _get_stage_config(p_stage_id: int) -> Dictionary:
 			return {
 				"bg_file": "res://assets/bg_sunken_galleon.jpg",
 				"fg_file": "res://assets/stages/sunken_galleon/fg_frame.png",
-				"floor_v0": 0.765,
-				"horizon_y": 544.0,
-				"bg_top_y": -36.0,
-				"floor_span_h": 190.0,
-				"sky_top": Color("#071822"),
-				"sky_bot": Color("#1a140d"),
-				"ray_col": Color(0.68, 0.96, 0.84, 1.0),
-				"ray_int": 0.16,
-				"caustic_col": Color(0.92, 0.82, 0.48, 1.0),
-				"caustic_str": 0.16,
-				"kelp_mod": Color(0.36, 0.56, 0.52, 0.62),
-				"fg_alpha": 0.56,
+				"floor_v0": 0.768,
+				"horizon_y": 546.0,
+				"bg_top_y": -48.0,
+				"floor_span_h": 186.0,
+				"sky_top": Color("#08161e"),
+				"sky_bot": Color("#07151a"),
+				"ray_col": Color(0.32, 0.96, 0.78, 1.0),
+				"ray_int": 0.15,
+				"caustic_col": Color(0.30, 0.95, 0.76, 1.0),
+				"caustic_str": 0.18,
+				"kelp_mod": Color(0.24, 0.56, 0.48, 0.64),
+				"fg_alpha": 0.62,
 				"wildlife": "galleon",
 			}
 		GameState.StageId.KRAKEN_THRONE:
@@ -164,6 +166,8 @@ func cleanup() -> void:
 	_kelp_nodes.clear()
 	_jellies.clear()
 	_fish_schools.clear()
+	_galleon_eyes.clear()
+	_galleon_mist.clear()
 	_manta = {}
 	_layer_back = null
 	_layer_mid = null
@@ -319,6 +323,8 @@ func _init_wildlife() -> void:
 	_manta = {}
 	_fish_schools.clear()
 	_jellies.clear()
+	_galleon_eyes.clear()
+	_galleon_mist.clear()
 	var kind: String = str(_cfg.get("wildlife", "reef"))
 	var is_web: bool = OS.has_feature("web")
 
@@ -358,6 +364,7 @@ func _init_wildlife() -> void:
 				"members": members,
 			})
 	elif kind == "galleon":
+		# Translucent spectral fish drifting gently through the stern cavern
 		var g_cnt: int = 3 if is_web else 5
 		var g_members: Array = []
 		for _gi in range(g_cnt):
@@ -371,11 +378,54 @@ func _init_wildlife() -> void:
 		_fish_schools.append({
 			"cx": 640.0,
 			"cy": 286.0,
-			"vx": 36.0,
-			"tint": Color(0.76, 0.92, 0.82, 0.52),
+			"vx": 32.0,
+			"tint": Color(0.45, 1.0, 0.85, 0.42),
 			"phase": GameState.vrandf_range(0.0, TAU),
 			"members": g_members,
 		})
+		# Slow ghostly jellyfish / spirit wisps floating across the shattered gothic windows
+		var g_j_tints: Array = [Color(0.32, 1.0, 0.78, 0.34), Color(0.95, 0.86, 0.45, 0.28)]
+		for gji in range(2):
+			_jellies.append({
+				"x": 420.0 + float(gji) * 440.0 + GameState.vrandf_range(-40.0, 40.0),
+				"y": GameState.vrandf_range(175.0, 290.0),
+				"vx": (14.0 if gji == 0 else -12.0),
+				"sc": GameState.vrandf_range(0.30, 0.40),
+				"ph": GameState.vrandf_range(0.0, TAU),
+				"tint": g_j_tints[gji],
+				"panic": Vector2.ZERO,
+			})
+		# Kid-friendly blinking glowing eyes anchored in UV space inside the dark gunport shadows (0.42x back plane)
+		var eye_uvs: Array = [
+			{"u": 0.070, "v": 0.500, "col": Color(0.34, 1.0, 0.78, 1.0), "sep": 6.2, "r": 2.8},
+			{"u": 0.701, "v": 0.540, "col": Color(1.0, 0.88, 0.42, 1.0), "sep": 5.2, "r": 2.6},
+			{"u": 0.919, "v": 0.505, "col": Color(0.38, 0.98, 0.84, 1.0), "sep": 6.2, "r": 2.8},
+		]
+		for ei in range(eye_uvs.size()):
+			var es: Dictionary = eye_uvs[ei]
+			_galleon_eyes.append({
+				"u": float(es["u"]),
+				"v": float(es["v"]),
+				"col": es["col"],
+				"sep": float(es["sep"]),
+				"r": float(es["r"]),
+				"blink_cd": GameState.vrandf_range(1.6, 4.8),
+				"blink_t": 0.0,
+				"scare_t": 0.0,
+				"phase": GameState.vrandf_range(0.0, TAU),
+			})
+		# Subtle low creeping spectral floor mist wisps along the back deck ledge
+		var m_cnt: int = 3 if is_web else 4
+		for mi in range(m_cnt):
+			_galleon_mist.append({
+				"x": lerpf(160.0, 1120.0, float(mi) / maxf(1.0, float(m_cnt - 1))),
+				"oy": GameState.vrandf_range(-10.0, 6.0),
+				"vx": GameState.vrandf_range(14.0, 26.0) * (1.0 if mi % 2 == 0 else -1.0),
+				"w": GameState.vrandf_range(240.0, 340.0),
+				"h": GameState.vrandf_range(54.0, 74.0),
+				"a": GameState.vrandf_range(0.16, 0.22),
+				"ph": GameState.vrandf_range(0.0, TAU),
+			})
 	elif kind == "trench" or kind == "throne":
 		var j_cnt: int = (2 if is_web else 3) if kind == "trench" else (2 if is_web else 3)
 		var palette: Array = (
@@ -492,6 +542,10 @@ func scatter_wildlife(world_pos: Vector2, strength: float = 1.0) -> void:
 			var push_dir: float = 1.0 if kx >= world_pos.x else -1.0
 			var k_falloff: float = 1.0 - (dist / 440.0)
 			kn["push"] = clampf(float(kn["push"]) + push_dir * 1.45 * st * k_falloff, -2.4, 2.4)
+	# Startle peeking ghost-ship gunport eyes shut on heavy impacts
+	if st >= 0.85:
+		for ge in _galleon_eyes:
+			ge["scare_t"] = maxf(float(ge["scare_t"]), 2.2)
 
 
 ## Updates normalized combat climax intensity (0..1) for subtle caustic and ray amplification.
@@ -539,6 +593,26 @@ func step(dt: float) -> void:
 		var mat: ShaderMaterial = kn["mat"]
 		if mat != null:
 			mat.set_shader_parameter("blast_push", float(kn["push"]))
+
+	for ge in _galleon_eyes:
+		ge["scare_t"] = maxf(0.0, float(ge["scare_t"]) - dt)
+		var bt: float = float(ge["blink_t"])
+		if bt > 0.0:
+			ge["blink_t"] = maxf(0.0, bt - dt)
+		else:
+			var bcd: float = float(ge["blink_cd"]) - dt
+			if bcd <= 0.0:
+				ge["blink_t"] = 0.24
+				ge["blink_cd"] = GameState.vrandf_range(2.6, 5.8)
+			else:
+				ge["blink_cd"] = bcd
+
+	for gm in _galleon_mist:
+		gm["x"] = float(gm["x"]) + float(gm["vx"]) * dt
+		if float(gm["vx"]) > 0.0 and float(gm["x"]) > 1520.0:
+			gm["x"] = -240.0
+		elif float(gm["vx"]) < 0.0 and float(gm["x"]) < -240.0:
+			gm["x"] = 1520.0
 
 	_sync_node_positions()
 	_sync_uniforms()
@@ -672,6 +746,37 @@ func _draw_layer(canvas: CanvasItem, kind: String) -> void:
 				r_flip = not r_flip
 				r_iters += 1
 
+			# Subtle glowing eyes peering from dark gunport recesses (locked strictly to the 0.42x backdrop plane)
+			if not _galleon_eyes.is_empty():
+				var v_span: float = clampf(v0 + 0.015, 0.5, 0.98)
+				for ge in _galleon_eyes:
+					var scare_k: float = float(ge["scare_t"])
+					if scare_k > 0.35:
+						continue
+					var open_k: float = 1.0
+					if float(ge["blink_t"]) > 0.0:
+						var bf: float = float(ge["blink_t"]) / 0.24
+						open_k = absf(bf * 2.0 - 1.0)
+					if scare_k > 0.0:
+						open_k *= clampf(1.0 - scare_k / 0.35, 0.0, 1.0)
+					if open_k <= 0.06:
+						continue
+					var ex_c: float = bx + float(ge["u"]) * BG_W
+					var ey_c: float = top_y + (float(ge["v"]) / v_span) * draw_h
+					var sep: float = float(ge["sep"])
+					var er: float = float(ge["r"])
+					var pulse: float = 0.78 + 0.22 * sin(time * 2.4 + float(ge["phase"]))
+					var ec: Color = ge["col"]
+					for side_e in [-1.0, 1.0]:
+						var ep := Vector2(ex_c + side_e * sep, ey_c)
+						if GameState.tex_glow != null:
+							var gr: float = er * 3.8
+							canvas.draw_texture_rect(GameState.tex_glow, Rect2(ep.x - gr, ep.y - gr * 0.78, gr * 2.0, gr * 1.56), false, Color(ec.r, ec.g, ec.b, 0.46 * pulse * open_k))
+						canvas.draw_set_transform(ep, 0.0, Vector2(1.15, maxf(0.15, open_k)))
+						canvas.draw_circle(Vector2.ZERO, er, Color(ec.r, ec.g, ec.b, 0.90 * pulse))
+						canvas.draw_circle(Vector2(0.0, -er * 0.12), er * 0.48, Color(0.95, 1.0, 0.96, 0.94 * pulse))
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 		"mid":
 			var off_x: float = get_layer_world_offset("mid").x
 			# Graceful distant manta gliding gently through open mid-water (0.54x feel)
@@ -725,6 +830,17 @@ func _draw_layer(canvas: CanvasItem, kind: String) -> void:
 					canvas.draw_set_transform(Vector2(jx, jy), tilt, Vector2(pulse, 1.0 / pulse))
 					canvas.draw_texture_rect(tex_jelly, Rect2(-jw * sc_j * 0.5, -jh * sc_j * 0.42, jw * sc_j, jh * sc_j), false, col)
 				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+			# Low creeping spectral floor mist wisps drifting along the back deck ledge (0.68x)
+			if not _galleon_mist.is_empty() and GameState.tex_mist_puff != null:
+				var hy_m: float = float(_cfg.get("horizon_y", 546.0))
+				for gm in _galleon_mist:
+					var gmx: float = float(gm["x"]) + off_x
+					var gmy: float = hy_m + float(gm["oy"]) + sin(time * 1.1 + float(gm["ph"])) * 4.0
+					var gmw: float = float(gm["w"])
+					var gmh: float = float(gm["h"])
+					var gma: float = float(gm["a"]) * (0.82 + 0.18 * sin(time * 0.9 + float(gm["ph"])))
+					canvas.draw_texture_rect(GameState.tex_mist_puff, Rect2(gmx - gmw * 0.5, gmy - gmh * 0.65, gmw, gmh), false, Color(0.28, 0.88, 0.74, gma))
 
 
 ## Draws out-of-focus backlit foreground framing at 1.28x parallax along outer screen corners (z = 12).

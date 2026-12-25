@@ -195,7 +195,7 @@ static func step_stage_mechanics(a: BattleArena, dt: float) -> void:
 				a.stage_props["state"] = "active"
 				a.stage_props["timer"] = 2.6
 				SfxPlayer.play("jet_dash", 0.08, -7.0, 0.72)
-				a.vfx.spawn("callout", Vector2(640.0, 235.0), Color("#f5c252"), GameState.t("hull_surge_call"))
+				a.vfx.spawn("callout", Vector2(640.0, 235.0), Color("#34d399"), GameState.t("hull_surge_call"))
 			else:
 				a.stage_props["state"] = "idle"
 				a.stage_props["timer"] = 6.0
@@ -404,7 +404,7 @@ static func step_stage_transition(a: BattleArena, dt: float) -> void:
 		clampf(lb_k, 0.0, 1.0),
 		GameState.t("stage_galleon_sub") if show_title else "",
 		GameState.t("stage_galleon") if show_title else "",
-		Color("#f5c252"),
+		Color("#34d399"),
 		false
 	)
 
@@ -483,7 +483,7 @@ static func step_stage_transition(a: BattleArena, dt: float) -> void:
 					a.vfx.spawn("land_puff", Vector2(v_end_x, Fighter.FLOOR_Y), Color("#fde047"))
 					for _ci in range(8):
 						a.vfx.spawn("coin", Vector2(v_end_x + GameState.vrandf_range(-48.0, 48.0), Fighter.FLOOR_Y - GameState.vrandf_range(12.0, 52.0)), Color("#ffd166"))
-					BattleCinematics.trigger_kinetic_call(a, GameState.t("stage_galleon"), Color("#f5c252"), 640.0, GameState.t("stage_galleon_sub"), 1.05, 1.0)
+					BattleCinematics.trigger_kinetic_call(a, GameState.t("stage_galleon"), Color("#34d399"), 640.0, GameState.t("stage_galleon_sub"), 1.05, 1.0)
 
 	if a.trans_timer >= a.trans_duration:
 		a.hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
