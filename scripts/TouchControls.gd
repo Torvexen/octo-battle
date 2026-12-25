@@ -168,17 +168,34 @@ func _is_button_visible(_act: String) -> bool:
 	return true
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED:
+		if not is_visible_in_tree():
+			reset_touches()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		reset_touches()
+
+
 func _input(event: InputEvent) -> void:
+	# Always process finger release/cancel even while hidden or paused so touch holds never latch stuck.
+	if event is InputEventScreenTouch:
+		var ev_rel: InputEventScreenTouch = event
+		if not ev_rel.pressed or ev_rel.canceled:
+			_handle_finger_up(ev_rel.index)
+			return
+	elif GameState.touch_mode == GameState.TouchMode.ON and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var ev_mb_rel: InputEventMouseButton = event
+		if not ev_mb_rel.pressed:
+			_handle_finger_up(99)
+			return
+
 	if not visible or not battle_active:
 		return
 
 	if event is InputEventScreenTouch:
 		var ev_t: InputEventScreenTouch = event
 		var lp: Vector2 = (make_input_local(ev_t) as InputEventScreenTouch).position
-		if ev_t.pressed:
-			_handle_finger_down(ev_t.index, lp)
-		else:
-			_handle_finger_up(ev_t.index)
+		_handle_finger_down(ev_t.index, lp)
 	elif event is InputEventScreenDrag:
 		var ev_d: InputEventScreenDrag = event
 		var lp: Vector2 = (make_input_local(ev_d) as InputEventScreenDrag).position
@@ -188,10 +205,7 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			var ev_mb: InputEventMouseButton = event
 			var lp: Vector2 = (make_input_local(ev_mb) as InputEventMouseButton).position
-			if ev_mb.pressed:
-				_handle_finger_down(99, lp)
-			else:
-				_handle_finger_up(99)
+			_handle_finger_down(99, lp)
 		elif event is InputEventMouseMotion and (_stick_finger == 99 or _btn_fingers.has(99)):
 			var ev_mm: InputEventMouseMotion = event
 			var lp: Vector2 = (make_input_local(ev_mm) as InputEventMouseMotion).position
@@ -226,7 +240,8 @@ func _handle_finger_down(idx: int, pos: Vector2) -> void:
 	var side_pad: float = clampf(vp.x * 0.036, 36.0, 74.0)
 	var left_pad: float = maxf(side_pad, insets.x + 8.0)
 	var max_stick_x: float = minf(vp.x * 0.34, left_pad + 266.0 * _btn_scale)
-	if _stick_finger == -1 and pos.x < max_stick_x and pos.y > vp.y * 0.42:
+	# Allow a new touch in the stick zone to reclaim ownership cleanly if a prior touchend was dropped.
+	if pos.x < max_stick_x and pos.y > vp.y * 0.42:
 		_stick_finger = idx
 		_stick_center = Vector2(clampf(pos.x, left_pad + 64.0 * _btn_scale, left_pad + 190.0 * _btn_scale), clampf(pos.y, vp.y - insets.w - 240.0 * _btn_scale, vp.y - insets.w - 88.0 * _btn_scale))
 		_update_stick_pos(pos)

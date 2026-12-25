@@ -122,6 +122,88 @@ func _run() -> void:
 		_fail("Expected grapple_just to fire strictly ONCE, fired %d times" % fired_count)
 	print("LATCH_NO_DOUBLE_FIRE_OK: Edge input fires strictly once across multi-substep frame")
 
+	# 5. Touch joystick reset across Wall-Break cinema, dropped release reclamation, and TouchMode.OFF guard
+	gs.touch_mode = gs.TouchMode.ON
+	arena.hud._layout_for_touch(true)
+	var tc = arena.hud.touch_controls
+	var s_orig: Vector2 = tc._stick_origin
+
+	var ev_down0 := InputEventScreenTouch.new()
+	ev_down0.index = 0
+	ev_down0.pressed = true
+	ev_down0.position = s_orig
+	tc._input(ev_down0)
+	var ev_drag0 := InputEventScreenDrag.new()
+	ev_drag0.index = 0
+	ev_drag0.position = s_orig + Vector2(65.0, 0.0)
+	tc._input(ev_drag0)
+	if tc._stick_finger != 0 or not bool(gs.touch_pressed.get("right", false)):
+		_fail("Touch stick failed to latch right=true on index 0")
+
+	arena.hud.set_intro_cinema(true, 1.0, "TEST", "LINE", Color("#34d399"), false)
+	if tc._stick_finger != -1 or bool(gs.touch_pressed.get("right", false)):
+		_fail("Entering cinema MUST reset _stick_finger and clear right hold!")
+
+	# Release finger 0 while hidden and exit cinema
+	var ev_up0 := InputEventScreenTouch.new()
+	ev_up0.index = 0
+	ev_up0.pressed = false
+	ev_up0.position = s_orig
+	tc._input(ev_up0)
+	arena.hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
+	if tc._stick_finger != -1 or bool(gs.touch_pressed.get("right", false)) or not tc.visible:
+		_fail("Exiting cinema in TouchMode.ON left stick dirty or hidden")
+
+	# Reclaim control with incremented finger index 3 (LEFT)
+	var ev_down3 := InputEventScreenTouch.new()
+	ev_down3.index = 3
+	ev_down3.pressed = true
+	ev_down3.position = s_orig
+	tc._input(ev_down3)
+	var ev_drag3 := InputEventScreenDrag.new()
+	ev_drag3.index = 3
+	ev_drag3.position = s_orig + Vector2(-65.0, 0.0)
+	tc._input(ev_drag3)
+	if tc._stick_finger != 3 or not bool(gs.touch_pressed.get("left", false)):
+		_fail("New finger index 3 failed to regain stick control after cinema!")
+	var ev_up3 := InputEventScreenTouch.new()
+	ev_up3.index = 3
+	ev_up3.pressed = false
+	tc._input(ev_up3)
+	if tc._stick_finger != -1 or bool(gs.touch_pressed.get("left", false)):
+		_fail("Releasing finger 3 did not reset stick cleanly")
+
+	# Self-healing ownership reclaim if a previous touchend was dropped (index 5 held -> index 6 takes over)
+	var ev_down5 := InputEventScreenTouch.new()
+	ev_down5.index = 5
+	ev_down5.pressed = true
+	ev_down5.position = s_orig
+	tc._input(ev_down5)
+	var ev_drag5 := InputEventScreenDrag.new()
+	ev_drag5.index = 5
+	ev_drag5.position = s_orig + Vector2(65.0, 0.0)
+	tc._input(ev_drag5)
+	var ev_down6 := InputEventScreenTouch.new()
+	ev_down6.index = 6
+	ev_down6.pressed = true
+	ev_down6.position = s_orig
+	tc._input(ev_down6)
+	var ev_drag6 := InputEventScreenDrag.new()
+	ev_drag6.index = 6
+	ev_drag6.position = s_orig + Vector2(-65.0, 0.0)
+	tc._input(ev_drag6)
+	if tc._stick_finger != 6 or not bool(gs.touch_pressed.get("left", false)) or bool(gs.touch_pressed.get("right", false)):
+		_fail("Finger 6 failed to reclaim stick ownership from stale finger 5")
+	tc.reset_touches()
+
+	# TouchMode.OFF guard on cinema exit
+	gs.touch_mode = gs.TouchMode.OFF
+	arena.hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
+	if tc.visible:
+		_fail("set_intro_cinema(false) MUST keep touch_controls hidden in TouchMode.OFF!")
+	gs.touch_mode = gs.TouchMode.AUTO
+	print("TOUCH_CINEMA_RESET_OK: Cinema reset, release-while-hidden, finger reclaim, and OFF guard verified")
+
 	arena.queue_free()
 	print("ALL INPUT LATCH CHECKS PASSED!")
 	quit(0)

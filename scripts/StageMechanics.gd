@@ -370,6 +370,10 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 	a.wall_break_used_match = true
 	a.trans_duration = 2.45
 	a.phase = BattleArena.Phase.STAGE_TRANSITION
+	if a.hud != null and a.hud.touch_controls != null:
+		a.hud.touch_controls.reset_touches()
+	else:
+		GameState.clear_touch_actions()
 	a.trans_timer = 0.0
 	a.trans_wall_idx = wall_idx
 	a.trans_break_dir = break_dir

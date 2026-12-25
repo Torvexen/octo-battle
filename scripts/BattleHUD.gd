@@ -261,9 +261,11 @@ func _layout_for_touch(touch_on: bool) -> void:
 			pause_btn.size = Vector2(160.0, 32.0)
 
 	if touch_controls != null:
-		touch_controls.visible = touch_on
+		var hide_for_cinema: bool = _intro_active and _intro_letterbox_k > 0.05
+		var show_touch: bool = touch_on and not hide_for_cinema
+		touch_controls.visible = show_touch
 		var modal_open: bool = (pause_overlay != null and pause_overlay.visible) or (match_over_overlay != null and match_over_overlay.visible)
-		touch_controls.set_battle_active(touch_on and not modal_open)
+		touch_controls.set_battle_active(show_touch and not modal_open)
 
 
 func _make_toolbar_btn(txt: String, pos: Vector2, col: Color, w: float = 160.0) -> Button:
@@ -1088,7 +1090,12 @@ func set_intro_cinema(active: bool, letterbox_k: float, speaker: String, line: S
 	if hud_root != null:
 		hud_root.modulate.a = clampf(1.0 - _intro_letterbox_k * 1.15, 0.0, 1.0) if active else 1.0
 	if touch_controls != null:
-		touch_controls.visible = not (active and _intro_letterbox_k > 0.05)
+		var touch_on: bool = GameState.is_touch_active()
+		var hide_for_cinema: bool = active and _intro_letterbox_k > 0.05
+		var modal_open: bool = (pause_overlay != null and pause_overlay.visible) or (match_over_overlay != null and match_over_overlay.visible)
+		var should_show: bool = touch_on and not hide_for_cinema
+		touch_controls.visible = should_show
+		touch_controls.set_battle_active(should_show and not modal_open)
 	if _cinema_overlay != null:
 		_cinema_overlay.visible = active and _intro_letterbox_k > 0.005
 		if _cinema_overlay.visible:
