@@ -14,6 +14,8 @@ signal reset_pos_requested
 signal next_stage_requested
 signal cycle_trial_requested
 signal watch_replay_requested
+signal toggle_hitboxes_requested
+signal replay_takeover_requested
 
 var p1: Fighter
 var p2: Fighter
@@ -26,6 +28,11 @@ var round_num: int = 1
 var round_timer: float = 99.0
 var training_best_combo: int = 0
 var training_last_dmg: int = 0
+var training_frame_adv: int = 0
+var training_frame_adv_timer: float = 0.0
+var survival_wave: int = 1
+var train_hitbox_btn: Button
+var replay_takeover_btn: Button
 var input_history: Array[Dictionary] = []
 var current_trial: Dictionary = {}
 var trial_idx: int = 0
@@ -147,17 +154,26 @@ func _ready() -> void:
 	hud_root.add_child(pause_btn)
 
 	if GameState.game_mode == GameState.GameMode.TRAINING:
-		train_dummy_btn = _make_toolbar_btn(GameState.t("cycle_dummy"), Vector2(387.0, 678.0), Color("#7c3aed"), 122.0)
+		train_dummy_btn = _make_toolbar_btn(GameState.t("cycle_dummy"), Vector2(382.0, 678.0), Color("#7c3aed"), 98.0)
 		train_dummy_btn.pressed.connect(func(): cycle_dummy_requested.emit())
 		hud_root.add_child(train_dummy_btn)
 
-		train_reset_btn = _make_toolbar_btn(GameState.t("reset_pos"), Vector2(643.0, 678.0), Color("#0284c7"), 122.0)
+		train_reset_btn = _make_toolbar_btn(GameState.t("reset_pos"), Vector2(594.0, 678.0), Color("#0284c7"), 98.0)
 		train_reset_btn.pressed.connect(func(): reset_pos_requested.emit())
 		hud_root.add_child(train_reset_btn)
 
-		train_trial_btn = _make_toolbar_btn(GameState.t("next_trial"), Vector2(771.0, 678.0), Color("#059669"), 122.0)
+		train_trial_btn = _make_toolbar_btn(GameState.t("next_trial"), Vector2(698.0, 678.0), Color("#059669"), 98.0)
 		train_trial_btn.pressed.connect(func(): cycle_trial_requested.emit())
 		hud_root.add_child(train_trial_btn)
+
+		train_hitbox_btn = _make_toolbar_btn(GameState.t("toggle_hitboxes"), Vector2(802.0, 678.0), Color("#0f766e"), 98.0)
+		train_hitbox_btn.pressed.connect(func(): toggle_hitboxes_requested.emit())
+		hud_root.add_child(train_hitbox_btn)
+
+	replay_takeover_btn = _make_toolbar_btn(GameState.t("replay_takeover"), Vector2(572.0, 110.0), Color("#f59e0b"), 136.0)
+	replay_takeover_btn.visible = false
+	replay_takeover_btn.pressed.connect(func(): replay_takeover_requested.emit())
+	hud_root.add_child(replay_takeover_btn)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
@@ -218,19 +234,24 @@ func _layout_for_touch(touch_on: bool) -> void:
 		pause_btn.size = Vector2(132.0, 38.0)
 		if train_dummy_btn != null:
 			train_dummy_btn.text = GameState.t("cycle_dummy_touch")
-			GameState.apply_font(train_dummy_btn, 15, true)
-			train_dummy_btn.position = Vector2(434.0, 676.0)
-			train_dummy_btn.size = Vector2(132.0, 36.0)
+			GameState.apply_font(train_dummy_btn, 14, true)
+			train_dummy_btn.position = Vector2(394.0, 676.0)
+			train_dummy_btn.size = Vector2(118.0, 36.0)
 		if train_reset_btn != null:
 			train_reset_btn.text = GameState.t("reset_pos_touch")
-			GameState.apply_font(train_reset_btn, 15, true)
-			train_reset_btn.position = Vector2(574.0, 676.0)
-			train_reset_btn.size = Vector2(132.0, 36.0)
+			GameState.apply_font(train_reset_btn, 14, true)
+			train_reset_btn.position = Vector2(518.0, 676.0)
+			train_reset_btn.size = Vector2(118.0, 36.0)
 		if train_trial_btn != null:
 			train_trial_btn.text = GameState.t("next_trial_touch")
-			GameState.apply_font(train_trial_btn, 15, true)
-			train_trial_btn.position = Vector2(714.0, 676.0)
-			train_trial_btn.size = Vector2(132.0, 36.0)
+			GameState.apply_font(train_trial_btn, 14, true)
+			train_trial_btn.position = Vector2(642.0, 676.0)
+			train_trial_btn.size = Vector2(118.0, 36.0)
+		if train_hitbox_btn != null:
+			train_hitbox_btn.text = GameState.t("toggle_hitboxes_touch")
+			GameState.apply_font(train_hitbox_btn, 14, true)
+			train_hitbox_btn.position = Vector2(766.0, 676.0)
+			train_hitbox_btn.size = Vector2(118.0, 36.0)
 	else:
 		ink_bar_p1.position = Vector2(44.0, 668.0)
 		ink_bar_p1.size = Vector2(330.0, 24.0)
@@ -239,23 +260,28 @@ func _layout_for_touch(touch_on: bool) -> void:
 		pause_btn.text = GameState.t("moves_btn")
 		GameState.apply_font(pause_btn, 12 if GameState.game_mode == GameState.GameMode.TRAINING else 13, true)
 		if GameState.game_mode == GameState.GameMode.TRAINING:
-			pause_btn.position = Vector2(515.0, 678.0)
-			pause_btn.size = Vector2(122.0, 32.0)
+			pause_btn.position = Vector2(486.0, 678.0)
+			pause_btn.size = Vector2(98.0, 32.0)
 			if train_dummy_btn != null:
 				train_dummy_btn.text = GameState.t("cycle_dummy")
-				GameState.apply_font(train_dummy_btn, 12, true)
-				train_dummy_btn.position = Vector2(387.0, 678.0)
-				train_dummy_btn.size = Vector2(122.0, 32.0)
+				GameState.apply_font(train_dummy_btn, 11, true)
+				train_dummy_btn.position = Vector2(382.0, 678.0)
+				train_dummy_btn.size = Vector2(98.0, 32.0)
 			if train_reset_btn != null:
 				train_reset_btn.text = GameState.t("reset_pos")
-				GameState.apply_font(train_reset_btn, 12, true)
-				train_reset_btn.position = Vector2(643.0, 678.0)
-				train_reset_btn.size = Vector2(122.0, 32.0)
+				GameState.apply_font(train_reset_btn, 11, true)
+				train_reset_btn.position = Vector2(590.0, 678.0)
+				train_reset_btn.size = Vector2(98.0, 32.0)
 			if train_trial_btn != null:
 				train_trial_btn.text = GameState.t("next_trial")
-				GameState.apply_font(train_trial_btn, 12, true)
-				train_trial_btn.position = Vector2(771.0, 678.0)
-				train_trial_btn.size = Vector2(122.0, 32.0)
+				GameState.apply_font(train_trial_btn, 11, true)
+				train_trial_btn.position = Vector2(694.0, 678.0)
+				train_trial_btn.size = Vector2(98.0, 32.0)
+			if train_hitbox_btn != null:
+				train_hitbox_btn.text = GameState.t("toggle_hitboxes")
+				GameState.apply_font(train_hitbox_btn, 11, true)
+				train_hitbox_btn.position = Vector2(798.0, 678.0)
+				train_hitbox_btn.size = Vector2(98.0, 32.0)
 		else:
 			pause_btn.position = Vector2(560.0, 678.0)
 			pause_btn.size = Vector2(160.0, 32.0)
@@ -477,6 +503,11 @@ func _process(dt: float) -> void:
 			banner_timer = maxf(0.0, banner_timer - dt)
 			if banner_timer <= 0.0:
 				show_vs_splash = false
+		if training_frame_adv_timer > 0.0:
+			training_frame_adv_timer = maxf(0.0, training_frame_adv_timer - dt)
+		if replay_takeover_btn != null:
+			replay_takeover_btn.visible = is_replay_mode
+			replay_takeover_btn.text = GameState.t("replay_takeover_touch" if GameState.is_touch_active() else "replay_takeover")
 		if cutin_timer > 0.0:
 			cutin_timer = maxf(0.0, cutin_timer - dt)
 		if p1 != null:
@@ -1263,6 +1294,9 @@ class _HudDrawCanvas extends Control:
 		elif GameState.game_mode == GameState.GameMode.ARCADE:
 			var arc_txt: String = GameState.t("boss_intro") if GameState.arcade_stage >= ArcadeData.TOTAL_STAGES - 1 else ("%s %d/%d" % [GameState.t("arcade_banner"), GameState.arcade_stage + 1, ArcadeData.TOTAL_STAGES])
 			GameState.draw_ui_text(self, f_bold, Vector2(540.0, 96.0), arc_txt, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 13, Color("#ffd166"))
+		elif GameState.game_mode == GameState.GameMode.SURVIVAL:
+			var wav_txt: String = GameState.t("survival_wave") % hud.survival_wave
+			GameState.draw_ui_text(self, f_bold, Vector2(540.0, 96.0), wav_txt, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 14, Color("#2dd4bf"))
 
 		# Fighter Names & Golden Round Win Stars
 		var p1_name: String = str(hud.p1.data[k_name])
@@ -1370,6 +1404,8 @@ class _HudDrawCanvas extends Control:
 		var d_key: String = "dummy_stand"
 		if GameState.training_dummy_mode == GameState.DummyMode.GUARD:
 			d_key = "dummy_guard"
+		elif GameState.training_dummy_mode == GameState.DummyMode.AUTO_GUARD:
+			d_key = "dummy_auto_guard"
 		elif GameState.training_dummy_mode == GameState.DummyMode.JUMP:
 			d_key = "dummy_jump"
 
@@ -1407,6 +1443,12 @@ class _HudDrawCanvas extends Control:
 
 		GameState.draw_ui_text(self, f_bold, Vector2(862.0, 130.0), GameState.t(d_key), align, 386.0, 16, Color("#c084fc"))
 		GameState.draw_ui_text(self, f_bold, Vector2(862.0, 151.0), stats_str, align, 386.0, 14, Color("#ffd166"))
+		if hud.training_frame_adv_timer > 0.0:
+			var fa: int = hud.training_frame_adv
+			var fa_col: Color = Color("#38bdf8") if fa > 0 else (Color("#fb7185") if fa < 0 else Color("#fde047"))
+			var fa_txt: String = (GameState.t("frame_adv_plus") % fa) if fa > 0 else ((GameState.t("frame_adv_minus") % fa) if fa < 0 else GameState.t("frame_adv_even"))
+			GameState.draw_ocean_card(self, Rect2(1110.0, 114.0, 138.0, 26.0), Color(0.03, 0.08, 0.16, 0.92), fa_col, 8, 2, 4)
+			GameState.draw_ui_text(self, f_bold, Vector2(1114.0, 131.5), fa_txt, HORIZONTAL_ALIGNMENT_CENTER, 130.0, 12, fa_col)
 
 		var k_moves: String = "moves_he" if is_he else "moves_en"
 		var moves: Array = hud.p1.data[k_moves]

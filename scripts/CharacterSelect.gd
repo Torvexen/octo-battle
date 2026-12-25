@@ -229,7 +229,7 @@ func _build_ui() -> void:
 	add_child(p2_btn)
 
 	# Visual Arena Thumbnail Cards (4 painted stages, ordered LTR or RTL cleanly)
-	if GameState.game_mode != GameState.GameMode.ARCADE:
+	if (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL):
 		var is_he: bool = GameState.is_rtl()
 		var st_w: float = 188.0
 		var st_h: float = 68.0
@@ -240,7 +240,7 @@ func _build_ui() -> void:
 			stage_rects.append(Rect2(st_start_x + float(slot_i) * (st_w + st_gap), 534.0, st_w, st_h))
 
 	# Bottom Back + Start Fight buttons (raised cleanly in Arcade where no stage row is shown)
-	var is_arc_mode: bool = (GameState.game_mode == GameState.GameMode.ARCADE)
+	var is_arc_mode: bool = ((GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL))
 	var go_y: float = 562.0 if is_arc_mode else 616.0
 	var back_y: float = 570.0 if is_arc_mode else 624.0
 	btn_back = _make_pill_btn(GameState.t("back"), Color("#475569"), false, 18)
@@ -280,7 +280,7 @@ func _pick_random_for_active_slot() -> void:
 	var r_cnt: int = maxi(roster.size(), 1)
 	if r_cnt <= 1:
 		return
-	var target_is_p2: bool = (picking_slot == 1 and GameState.game_mode != GameState.GameMode.ARCADE)
+	var target_is_p2: bool = (picking_slot == 1 and (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL))
 	var cur_val: int = p2_id if target_is_p2 else p1_id
 	var next_id: int = (cur_val + 1 + randi() % maxi(r_cnt - 1, 1)) % r_cnt
 	if target_is_p2:
@@ -292,7 +292,7 @@ func _pick_random_for_active_slot() -> void:
 
 
 func _sync_live_previews(pose_on_change: bool = false) -> void:
-	var is_arc: bool = (GameState.game_mode == GameState.GameMode.ARCADE)
+	var is_arc: bool = ((GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL))
 	if _p1_preview != null:
 		if _last_p1_id != p1_id:
 			_last_p1_id = p1_id
@@ -321,7 +321,7 @@ func _sync_live_previews(pose_on_change: bool = false) -> void:
 
 func _refresh_labels(pose_on_change: bool = false) -> void:
 	var is_he: bool = (GameState.language == "he")
-	var is_arc: bool = (GameState.game_mode == GameState.GameMode.ARCADE)
+	var is_arc: bool = ((GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL))
 	p2_btn.visible = not is_arc
 	p2_pal_btn.visible = not is_arc
 	p2_info_btn.visible = not is_arc
@@ -368,7 +368,7 @@ func _confirm_start() -> void:
 	GameState.p1_palette = p1_pal
 	GameState.p2_palette = p2_pal
 	GameState.stage_id = stage_id
-	if GameState.game_mode == GameState.GameMode.ARCADE:
+	if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
 		GameState.start_arcade_run(p1_id)
 	SfxPlayer.play("round_bell", 0.02, -5.0)
 	start_battle.emit()
@@ -398,12 +398,12 @@ func _gui_input(event: InputEvent) -> void:
 				break
 		if Rect2(24.0, 82.0, 306.0, 330.0).has_point(mp):
 			_hovered_showcase = 0
-		elif GameState.game_mode != GameState.GameMode.ARCADE and Rect2(950.0, 82.0, 306.0, 330.0).has_point(mp):
+		elif (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL) and Rect2(950.0, 82.0, 306.0, 330.0).has_point(mp):
 			_hovered_showcase = 1
 		else:
 			_hovered_showcase = -1
 		_hovered_stage = -1
-		if GameState.game_mode != GameState.GameMode.ARCADE:
+		if (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL):
 			for s_i in range(stage_rects.size()):
 				if stage_rects[s_i].has_point(mp):
 					_hovered_stage = s_i
@@ -411,7 +411,7 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var mp: Vector2 = event.position
-		if GameState.game_mode != GameState.GameMode.ARCADE:
+		if (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL):
 			for s_i in range(stage_rects.size()):
 				if stage_rects[s_i].has_point(mp):
 					_set_stage(s_i)
@@ -421,12 +421,12 @@ func _gui_input(event: InputEvent) -> void:
 		if Rect2(24.0, 82.0, 306.0, 330.0).has_point(mp):
 			_open_dossier(p1_id, p1_pal)
 			return
-		if GameState.game_mode != GameState.GameMode.ARCADE and Rect2(950.0, 82.0, 306.0, 330.0).has_point(mp):
+		if (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL) and Rect2(950.0, 82.0, 306.0, 330.0).has_point(mp):
 			_open_dossier(p2_id, p2_pal)
 			return
 		for i in range(card_rects.size()):
 			if card_rects[i].has_point(mp):
-				if GameState.game_mode == GameState.GameMode.ARCADE:
+				if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
 					p1_id = i
 					picking_slot = 0
 				elif picking_slot == 0:
@@ -487,7 +487,7 @@ func _process(dt: float) -> void:
 
 	# Open Character Info Dossier via Xbox Y (p1_heavy) or Keyboard I (solo_grapple)!
 	if Input.is_action_just_pressed("p1_heavy") or Input.is_action_just_pressed("solo_grapple"):
-		if picking_slot == 1 and GameState.game_mode != GameState.GameMode.ARCADE:
+		if picking_slot == 1 and (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL):
 			_open_dossier(p2_id, p2_pal)
 		else:
 			_open_dossier(p1_id, p1_pal)
@@ -506,14 +506,14 @@ func _process(dt: float) -> void:
 
 	# LB / RB (or Q / E) cycles Stage from anywhere (or P1 Color in Arcade)!
 	if Input.is_action_just_pressed("menu_lb"):
-		if GameState.game_mode == GameState.GameMode.ARCADE:
+		if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
 			p1_pal = _next_palette(p1_pal)
 		else:
 			_set_stage((stage_id + 3) % 4)
 		SfxPlayer.play("ui_move", 0.05, -7.0)
 		_refresh_labels()
 	elif Input.is_action_just_pressed("menu_rb"):
-		if GameState.game_mode == GameState.GameMode.ARCADE:
+		if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
 			p1_pal = _next_palette(p1_pal)
 		else:
 			_set_stage((stage_id + 1) % 4)
@@ -522,7 +522,7 @@ func _process(dt: float) -> void:
 
 	# Cycle active slot's color palette via Xbox X (or Keyboard J / F / J+Num1)
 	if Input.is_action_just_pressed("p1_light") or (GameState.game_mode != GameState.GameMode.VS_PLAYER and Input.is_action_just_pressed("solo_light")):
-		if picking_slot == 1 and GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.VS_PLAYER:
+		if picking_slot == 1 and (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL) and GameState.game_mode != GameState.GameMode.VS_PLAYER:
 			p2_pal = _next_palette(p2_pal)
 		else:
 			p1_pal = _next_palette(p1_pal)
@@ -562,7 +562,7 @@ func _process(dt: float) -> void:
 
 		if move_v != 0:
 			nav_row = (nav_row + move_v + 4) % 4
-			if GameState.game_mode == GameState.GameMode.ARCADE and (nav_row == 1 or nav_row == 2):
+			if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL) and (nav_row == 1 or nav_row == 2):
 				nav_row = 3 if move_v > 0 else 0
 			elif GameState.game_mode == GameState.GameMode.VS_PLAYER and nav_row == 1:
 				nav_row = 2 if move_v > 0 else 0
@@ -600,7 +600,7 @@ func _process(dt: float) -> void:
 	# Confirm / Advance with Xbox A (or Enter/Space)
 	if Input.is_action_just_pressed("ui_accept"):
 		if nav_row == 0:
-			nav_row = 3 if GameState.game_mode == GameState.GameMode.ARCADE else (1 if GameState.game_mode != GameState.GameMode.VS_PLAYER else 2)
+			nav_row = 3 if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL) else (1 if GameState.game_mode != GameState.GameMode.VS_PLAYER else 2)
 			picking_slot = 1 if nav_row == 1 else 0
 			SfxPlayer.play("ui_confirm", 0.04, -6.0)
 			_refresh_labels()
@@ -667,7 +667,7 @@ func _draw() -> void:
 
 	# Left & Right Live Fighter Showcase Panels (with full stats & elemental descriptions!)
 	_draw_showcase_panel(Rect2(24.0, 82.0, 306.0, 382.0), p1_id, p1_pal, true, f_bold, f_reg, is_he, _hovered_showcase == 0)
-	if GameState.game_mode == GameState.GameMode.ARCADE:
+	if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
 		_draw_arcade_ladder_panel(Rect2(950.0, 82.0, 306.0, 382.0), f_bold, f_reg, is_he)
 	else:
 		_draw_showcase_panel(Rect2(950.0, 82.0, 306.0, 382.0), p2_id, p2_pal, false, f_bold, f_reg, is_he, _hovered_showcase == 1)
@@ -681,7 +681,7 @@ func _draw() -> void:
 			r.position.y -= 3.0
 		var cols: Dictionary = fdata["colors"]
 		var is_p1: bool = (p1_id == i)
-		var is_p2: bool = (p2_id == i) and (GameState.game_mode != GameState.GameMode.ARCADE)
+		var is_p2: bool = (p2_id == i) and ((GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL))
 
 		var bg := Color(0.03, 0.095, 0.195, 0.88)
 		if is_p1 or is_p2:
@@ -747,7 +747,7 @@ func _draw() -> void:
 			GameState.draw_star_poly(self, cr_badge.get_center(), 6.5, 2.8, 5, -PI * 0.5, Color.WHITE)
 
 	# Visual Arena Thumbnail Cards
-	if GameState.game_mode != GameState.GameMode.ARCADE:
+	if (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL):
 		for s_idx in range(stage_rects.size()):
 			var sr: Rect2 = stage_rects[s_idx]
 			var is_sel: bool = (s_idx == stage_id)

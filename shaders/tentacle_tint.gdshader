@@ -16,6 +16,8 @@ uniform float rage_amount = 0.0;
 uniform float body_alpha = 1.0;
 uniform float root_fade = 0.0; // UV.x fade width at torso joint (keep 0 inside CanvasGroup to avoid grey fringe)
 uniform float ao_min = 0.64;    // Minimum brightness multiplier at torso joint (u = 0)
+uniform vec4 rim_color : source_color = vec4(0.75, 0.94, 1.0, 1.0);
+uniform float rim_strength = 0.0;
 
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -68,6 +70,10 @@ void fragment() {
 		float root_a = smoothstep(0.0, max(root_fade, 0.001), UV.x);
 		float ao = mix(ao_min, 1.0, smoothstep(0.0, 0.24, UV.x));
 		rgb *= ao;
+		if (rim_strength > 0.01) {
+			float tent_edge = smoothstep(0.32, 0.50, abs(UV.y - 0.5));
+			rgb += rim_color.rgb * tent_edge * rim_strength * 0.85;
+		}
 		out_alpha *= root_a;
 	}
 

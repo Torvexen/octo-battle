@@ -730,15 +730,16 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 		f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -135.0), Color("#ffd700"), GameState.t("armor"))
 		return {"result": "armor", "damage": armor_dmg}
 
-	# Counter-hit bonus, Combo Scaling (0.25 floor), Wall-Break Momentum & Guts low-HP survival!
+	# Counter-hit / Punish Counter bonus, Combo Scaling (0.25 floor), Wall-Break Momentum & Guts low-HP survival!
 	f.wall_cling_timer = 0.0
 	var is_counter: bool = (f.state == Fighter.State.ATTACK_STARTUP)
+	var is_punish: bool = (not is_counter) and (f.state == Fighter.State.ATTACK_RECOVERY)
 	var combo_scale: float = 1.0
 	var s_proration: float = 1.0
 	var surge_proration: float = 1.0
 	if attacker != null:
 		if attacker.combo_hits == 0:
-			attacker.combo_starter_scale = 1.08 if is_counter else starter_scale
+			attacker.combo_starter_scale = 1.10 if is_punish else (1.08 if is_counter else starter_scale)
 		s_proration = attacker.combo_starter_scale
 		surge_proration = attacker.post_surge_scale
 		if f.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN]:
@@ -748,7 +749,10 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 	var guts_mult: float = 0.75 if hp_pct <= 0.20 else (0.85 if hp_pct <= 0.40 else 1.0)
 	if guts_mult < 1.0:
 		f.spawn_vfx.emit("guts_glint", f.position + Vector2(0.0, -56.0), Color("#fde047"), "")
-	var final_dmg: int = int(roundf(raw_damage * combo_scale * s_proration * surge_proration * mom_dmg_mult * guts_mult * (1.15 if is_counter else 1.0)))
+	var ch_mult: float = 1.18 if is_punish else (1.15 if is_counter else 1.0)
+	var final_dmg: int = int(roundf(raw_damage * combo_scale * s_proration * surge_proration * mom_dmg_mult * guts_mult * ch_mult))
+	if is_punish:
+		hitstun_dur += 0.10
 
 	f.hp = maxf(0.0, f.hp - float(final_dmg))
 	f.ink = minf(Fighter.INK_MAX, f.ink + 6.5 * f.ink_gain_mult)
@@ -815,7 +819,7 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 	if f.hp <= 0.0:
 		f.squash = Vector2(1.28, 0.76)
 		enter_ko(f, kb_applied)
-		return {"result": "ko", "damage": final_dmg, "counter": is_counter}
+		return {"result": "ko", "damage": final_dmg, "counter": is_counter, "punish": is_punish}
 
 	if causes_knockdown:
 		f.state = Fighter.State.KNOCKDOWN
@@ -823,7 +827,7 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 	else:
 		f.state = Fighter.State.HITSTUN
 		f.state_timer = hitstun_dur
-	return {"result": "hit", "damage": final_dmg, "counter": is_counter}
+	return {"result": "hit", "damage": final_dmg, "counter": is_counter, "punish": is_punish}
 
 
 static func enter_ko(f: Fighter, kb: Vector2) -> void:

@@ -638,7 +638,7 @@ static func build_air_s(codename: String, spd: float, pwr: float, is_ex: bool) -
 		"titan":
 			m = {
 				"tag": "spec_air_dive", "arms_used": 6, "startup": 0.14 / spd, "active": 0.24, "recovery": 0.24 / spd,
-				"damage": 84.0 * pwr * dm, "reach": 124.0, "y_offset": -16.0, "height": 84.0, "centered": true,
+				"damage": 84.0 * pwr * dm, "reach": 162.0, "y_offset": -16.0, "height": 84.0, "centered": true,
 				"hit_height": HIT_OVERHEAD, "rise_vel": 520.0, "dash_speed": 140.0, "grant_armor": 1 if is_ex else 0,
 				"hitstun": 0.40, "blockstun": 0.20, "knockback": Vector2(260.0, -190.0), "knockdown": true, "sfx": "wall_bounce",
 			}
@@ -652,7 +652,7 @@ static func build_air_s(codename: String, spd: float, pwr: float, is_ex: bool) -
 		"mirage":
 			m = {
 				"tag": "spec_air_dive", "arms_used": 4, "startup": 0.11 / spd, "active": 0.16, "recovery": 0.20 / spd,
-				"damage": 68.0 * pwr * dm, "reach": 134.0, "y_offset": -38.0, "height": 84.0, "centered": true,
+				"damage": 68.0 * pwr * dm, "reach": 168.0, "y_offset": -38.0, "height": 84.0, "centered": true,
 				"hit_height": HIT_OVERHEAD, "dash_speed": 260.0, "rise_vel": 320.0, "ink_debuff": is_ex,
 				"hitstun": 0.38, "blockstun": 0.18, "knockback": Vector2(210.0, -160.0), "sfx": "ink_splat",
 			}
@@ -693,7 +693,7 @@ static func build_air_s(codename: String, spd: float, pwr: float, is_ex: bool) -
 		_:
 			m = {
 				"tag": "spec_air_dive", "arms_used": 6, "startup": 0.15 / spd, "active": 0.22, "recovery": 0.24 / spd,
-				"damage": 86.0 * pwr * dm, "reach": 146.0, "y_offset": -24.0, "height": 90.0, "centered": true,
+				"damage": 86.0 * pwr * dm, "reach": 180.0, "y_offset": -24.0, "height": 90.0, "centered": true,
 				"hit_height": HIT_OVERHEAD, "rise_vel": 440.0, "hitstun": 0.42, "blockstun": 0.22,
 				"knockback": Vector2(280.0, -210.0), "sfx": "heavy_hit",
 			}

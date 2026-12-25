@@ -328,6 +328,13 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	if f._body_group != null:
 		f._body_group.position = Vector2(f.hitstop_shake_x, 0.0)
 
+	var st_id: int = GameState.stage_id
+	var rim_base: Color = f.data["colors"]["accent"]
+	var rim_c: Color = rim_base.lerp(Color.WHITE, 0.45)
+	var is_dark_stage: bool = (st_id == GameState.StageId.ABYSSAL_TRENCH or st_id == GameState.StageId.KRAKEN_THRONE or st_id == GameState.StageId.SUNKEN_GALLEON)
+	var is_aqua_on_coral: bool = (st_id == GameState.StageId.CORAL_REEF and str(f.data.get("codename", "")) == "aqua")
+	var stage_rim_str: float = 0.42 if (is_dark_stage or is_aqua_on_coral) else 0.26
+
 	if f._mantle_sprite != null and f._has_painted_mantle:
 		f._mantle_sprite.visible = true
 		var codename: String = str(f.data.get("codename", ""))
@@ -354,6 +361,8 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 			f._mantle_mat.set_shader_parameter("sway_time", f.anim_time + float(f.player_idx) * 0.9)
 			f._mantle_mat.set_shader_parameter("sway_vel", sway_v)
 			f._mantle_mat.set_shader_parameter("sway_zone", lay.get("sway_zone", Vector4(0.36, 0.0, 0.016, 0.0)))
+			f._mantle_mat.set_shader_parameter("rim_color", rim_c)
+			f._mantle_mat.set_shader_parameter("rim_strength", stage_rim_str)
 			if f._use_web_fast_render:
 				f._mantle_mat.set_shader_parameter("flash_color", f.flash_color)
 				f._mantle_mat.set_shader_parameter("flash_amount", flash_amt)
@@ -369,6 +378,8 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 		f._mantle_sprite.visible = false
 
 	if f._tentacle_mat != null and f._has_painted_tentacles:
+		f._tentacle_mat.set_shader_parameter("rim_color", rim_c)
+		f._tentacle_mat.set_shader_parameter("rim_strength", stage_rim_str)
 		if f._use_web_fast_render:
 			f._tentacle_mat.set_shader_parameter("flash_color", f.flash_color)
 			f._tentacle_mat.set_shader_parameter("flash_amount", flash_amt)

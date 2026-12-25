@@ -70,6 +70,8 @@ var trans_target_stage: int = 0
 # Training Mode state
 var is_training: bool = false
 var dummy_jump_timer: float = 1.2
+var dummy_autoguard_timer: float = 0.0
+var training_debug_canvas: Node2D = null
 var dummy_idle_timer: float = 0.0
 var p1_ink_refill_timer: float = 0.0
 var p1_prev_ink: float = 25.0
@@ -84,6 +86,9 @@ var _prev_p1_supers: int = 0
 
 # Arcade state
 var is_arcade: bool = false
+var is_survival: bool = false
+var survival_wave: int = 1
+var survival_hp_carry: float = -1.0
 var is_boss_fight: bool = false
 var _had_gold_before_match: bool = false
 var _first_strike_awarded: bool = false
@@ -196,6 +201,12 @@ func _ready() -> void:
 	lens_fx_node.arena = self
 	post_fx_layer.add_child(lens_fx_node)
 
+	training_debug_canvas = _TrainingDebugCanvas.new()
+	training_debug_canvas.arena = self
+	training_debug_canvas.z_index = 40
+	training_debug_canvas.visible = false
+	add_child(training_debug_canvas)
+
 	hud = BattleHUD.new()
 	add_child(hud)
 	hud.resume_requested.connect(_on_resume)
@@ -214,6 +225,8 @@ func _ready() -> void:
 	hud.reset_pos_requested.connect(_reset_training_positions)
 	hud.next_stage_requested.connect(_on_next_arcade_stage)
 	hud.cycle_trial_requested.connect(_cycle_trial)
+	hud.toggle_hitboxes_requested.connect(func(): TrainingManager.toggle_hitboxes(self))
+	hud.replay_takeover_requested.connect(_trigger_replay_takeover)
 
 	for f in [p1, p2]:
 		f.attack_hit_attempt.connect(_on_attack_hit_attempt)
@@ -305,11 +318,15 @@ func _start_new_match() -> void:
 
 	is_training = (GameState.game_mode == GameState.GameMode.TRAINING)
 	is_arcade = (GameState.game_mode == GameState.GameMode.ARCADE)
+	is_survival = (GameState.game_mode == GameState.GameMode.SURVIVAL)
+	if is_survival:
+		survival_wave = 1
+		survival_hp_carry = -1.0
 	var arc_node: Dictionary = GameState.arcade_current_node
 	if is_arcade and arc_node.is_empty():
 		GameState.start_arcade_run(GameState.p1_fighter_id)
 		arc_node = GameState.arcade_current_node
-	is_boss_fight = is_arcade and (bool(arc_node.get("is_boss", false)) or GameState.arcade_stage >= ArcadeData.TOTAL_STAGES - 1)
+	is_boss_fight = (is_arcade and (bool(arc_node.get("is_boss", false)) or GameState.arcade_stage >= ArcadeData.TOTAL_STAGES - 1)) or (is_survival and survival_wave % 5 == 0)
 	wall_break_used_match = false
 
 	var active_stage: int = GameState.stage_id
@@ -319,9 +336,12 @@ func _start_new_match() -> void:
 		active_stage = int(arc_node.get("stage_id", GameState.arcade_stage % 3))
 		stage_mod = str(arc_node.get("modifier", ""))
 		arc_bgm = str(arc_node.get("bgm", "stage_%d" % clampi(active_stage, 0, 2)))
+	elif is_survival:
+		active_stage = GameState.StageId.KRAKEN_THRONE if is_boss_fight else ((survival_wave - 1) % 3)
 	active_stage_id = active_stage
-	rounds_to_win = GameState.get_effective_rounds_to_win()
+	rounds_to_win = 1 if is_survival else GameState.get_effective_rounds_to_win()
 	hud.rounds_to_win = rounds_to_win
+	hud.survival_wave = survival_wave
 	stage.setup(active_stage)
 	stage.paused = false
 	vfx.paused = false
@@ -336,7 +356,7 @@ func _start_new_match() -> void:
 	p1.training_dummy_immortal = false
 
 	p2.visible = true
-	var p2_is_ai: bool = (GameState.game_mode == GameState.GameMode.VS_AI or is_arcade)
+	var p2_is_ai: bool = (GameState.game_mode == GameState.GameMode.VS_AI or is_arcade or is_survival)
 	var p2_fid: int = GameState.p2_fighter_id
 	var p2_pal: int = GameState.p2_palette
 	var diff_use: int = GameState.ai_difficulty
@@ -347,6 +367,11 @@ func _start_new_match() -> void:
 		is_sub_boss = bool(arc_node.get("is_sub_boss", false))
 		arc_tune = ArcadeData.get_difficulty_tuning(GameState.ai_difficulty, GameState.arcade_stage, is_boss_fight, is_sub_boss)
 		diff_use = int(arc_tune["ai_diff"])
+		if not is_boss_fight and p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
+			p2_pal = 1 if GameState.p1_palette == 0 else 0
+	elif is_survival:
+		p2_fid = 8 if is_boss_fight else ((GameState.p1_fighter_id + survival_wave) % 8)
+		diff_use = GameState.AIDifficulty.EASY if survival_wave <= 2 else (GameState.AIDifficulty.MEDIUM if survival_wave <= 5 else GameState.AIDifficulty.HARD)
 		if not is_boss_fight and p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
 			p2_pal = 1 if GameState.p1_palette == 0 else 0
 	elif p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
@@ -668,6 +693,16 @@ func _process(raw_dt: float) -> void:
 					_cycle_dummy_mode()
 				if Input.is_action_just_pressed("train_reset"):
 					_reset_training_positions()
+				if Input.is_key_pressed(KEY_F4) and not _f4_held:
+					_f4_held = true
+					TrainingManager.toggle_hitboxes(self)
+				elif not Input.is_key_pressed(KEY_F4):
+					_f4_held = false
+			if is_replay_mode and Input.is_key_pressed(KEY_F5) and not _f5_held:
+				_f5_held = true
+				_trigger_replay_takeover()
+			elif not Input.is_key_pressed(KEY_F5):
+				_f5_held = false
 				if Input.is_action_just_pressed("train_trial"):
 					_cycle_trial()
 
@@ -709,7 +744,9 @@ func _process(raw_dt: float) -> void:
 			p2.step_fighter(dt, {}, p1, false)
 			_step_projectiles(dt)
 			if phase_timer <= 0.0:
-				if p1_wins >= rounds_to_win or p2_wins >= rounds_to_win:
+				if is_survival and p1_wins >= 1:
+					_advance_survival_wave()
+				elif p1_wins >= rounds_to_win or p2_wins >= rounds_to_win:
 					phase = Phase.MATCH_OVER
 					_present_match_over()
 				else:
@@ -1264,8 +1301,12 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		SfxPlayer.play(str(move_data.get("sfx", "light_hit")), 0.04, -1.5 if is_heavy else -4.0, combo_pitch, hit_pt.x)
 		SfxPlayer.play_elemental_hit(atk_style, is_heavy, combo_pitch, hit_pt.x)
 		var is_counter: bool = bool(res.get("counter", false))
+		var is_punish: bool = bool(res.get("punish", false))
 		var is_gc: bool = bool(move_data.get("guard_crush", false))
-		if is_counter:
+		if is_punish:
+			SfxPlayer.play("counter_hit", 0.02, -3.0, 0.84, hit_pt.x)
+			SfxPlayer.play("heavy_hit", 0.03, -2.5, 0.80, hit_pt.x)
+		elif is_counter:
 			SfxPlayer.play("counter_hit", 0.03, -4.5, -1.0, hit_pt.x)
 		if is_gc:
 			SfxPlayer.play("guard_crush", 0.04, -2.5, 1.0, hit_pt.x)
@@ -1297,6 +1338,15 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#fb7185"), 0.28, 0.50)
 			BattleCinematics.pulse_camera(self, hit_pt, 0.13, kb_dir * 0.044, 0.34)
 			stage.scatter_wildlife(hit_pt, 1.0)
+		elif is_punish:
+			vfx.spawn("counter_flash", hit_pt, Color("#ff4d6d"))
+			_trigger_impact_frame(0.052, Color("#ff4d6d"), false, 0.008)
+			_trigger_shockwave(hit_pt, 0.024, 0.44, 0.26)
+			stage.add_battle_scar(defender.position.x, "scorch" if atk_style in ["fire", "blue_ringed"] else "crater", Color("#ff4d6d"), 1.0)
+			BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_punish"), Color("#ff4d6d"), hit_pt.x, "", 0.76, kb_dir)
+			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#ff4d6d"), 0.28, 0.52)
+			BattleCinematics.pulse_camera(self, hit_pt, 0.14, kb_dir * 0.045, 0.36)
+			stage.scatter_wildlife(hit_pt, 1.05)
 		elif is_heavy and is_counter:
 			vfx.spawn("counter_flash", hit_pt, Color("#fde047"))
 			_trigger_impact_frame(0.050, Color("#fde047"), false, 0.007)
@@ -1327,7 +1377,9 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		if is_super and attacker.multi_hits_left == 0 and outcome == "hit":
 			_trigger_super_finisher(attacker, defender, hit_pt)
 			stage.add_battle_scar(defender.position.x, "crater", attacker.data["colors"]["accent"], 1.15)
-		hitstop_timer = 0.14 if outcome == "ko" else (0.08 if is_super else (0.10 if (is_heavy and is_counter) else (0.06 if is_heavy else 0.032)))
+		if is_training:
+			TrainingManager.record_frame_advantage(self, attacker, defender)
+		hitstop_timer = 0.14 if outcome == "ko" else (0.08 if is_super else ((0.11 if is_heavy else 0.075) if is_punish else (0.10 if (is_heavy and is_counter) else (0.06 if is_heavy else 0.032))))
 		_begin_hitstop_shake(defender, 7.5 if (outcome == "ko" or is_super) else (5.5 if is_heavy else 3.2))
 		shake_mag = 18.0 if outcome == "ko" else (12.0 if is_heavy else 5.0)
 		if outcome == "ko":
@@ -1355,6 +1407,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			dramatic_zoom = 0.30 if is_match_ko else 0.24
 			shake_mag = 22.0
 	elif outcome == "blocked" or outcome == "armor":
+		if is_training and outcome == "blocked":
+			TrainingManager.record_frame_advantage(self, attacker, defender)
 		if outcome == "blocked":
 			attacker.on_blaze_block_pressure()
 		hitstop_timer = 0.035
@@ -1755,8 +1809,66 @@ func _step_post_fx(dt: float) -> void:
 	BattlePostFX.step_post_fx(self, dt)
 
 
+var _f4_held: bool = false
+var _f5_held: bool = false
+
 func _update_dynamic_lights() -> void:
 	BattlePostFX.update_dynamic_lights(self)
+
+
+## Exits deterministic Replay playback at the exact current frame and hands live control to Player 1 vs CPU.
+func _trigger_replay_takeover() -> void:
+	if not is_replay_mode:
+		return
+	is_replay_mode = false
+	GameState.replay_playback_active = false
+	hud.is_replay_mode = false
+	p1.is_ai = false
+	p2.is_ai = true
+	ai_ctrl = AIController.new(GameState.AIDifficulty.MEDIUM, p2.is_boss)
+	hud.show_banner(GameState.t("replay_takeover_banner"), "", Color("#f59e0b"), 1.15)
+	SfxPlayer.play("ui_confirm", 0.03, -4.0)
+
+
+## Advances Endless Abyss Survival to the next wave, healing +28% HP and escalating AI difficulty (Boss every 5th wave).
+func _advance_survival_wave() -> void:
+	survival_wave += 1
+	if survival_wave > GameState.survival_best_wave:
+		GameState.survival_best_wave = survival_wave
+		GameState.save_progress()
+	survival_hp_carry = minf(p1.max_hp, maxf(p1.hp, 1.0) + p1.max_hp * 0.28)
+	var carry_ink: float = p1.ink * 0.5
+	is_boss_fight = (survival_wave % 5 == 0)
+	var next_stage: int = GameState.StageId.KRAKEN_THRONE if is_boss_fight else ((survival_wave - 1) % 3)
+	active_stage_id = next_stage
+	stage.setup(next_stage)
+	var next_p2_id: int = 8 if is_boss_fight else ((GameState.p1_fighter_id + survival_wave) % 8)
+	var next_pal: int = 1 if (not is_boss_fight and next_p2_id == GameState.p1_fighter_id and GameState.p1_palette == 0) else 0
+	var next_diff: int = GameState.AIDifficulty.EASY if survival_wave <= 2 else (GameState.AIDifficulty.MEDIUM if survival_wave <= 5 else GameState.AIDifficulty.HARD)
+	ai_ctrl = AIController.new(next_diff, is_boss_fight)
+	p2.setup(1, next_p2_id, true, 920.0, -1, next_pal, is_boss_fight)
+	p2.ai_difficulty_level = next_diff
+	p2.active_stage_id = next_stage
+	p1.active_stage_id = next_stage
+	p1_wins = 0
+	p2_wins = 0
+	hud.p1_wins = 0
+	hud.p2_wins = 0
+	hud.survival_wave = survival_wave
+	wall_break_used_match = false
+	_start_round(false)
+	p1.hp = survival_hp_carry
+	p1.ink = maxf(p1.ink, carry_ink)
+	var depth_m: int = survival_wave * 240
+	hud.show_banner(GameState.t("survival_wave_banner") % [survival_wave, depth_m], GameState.t("survival_heal"), Color("#2dd4bf"), 1.6)
+
+
+class _TrainingDebugCanvas extends Node2D:
+	var arena: BattleArena = null
+
+	func _draw() -> void:
+		if arena != null:
+			TrainingManager.draw_hitbox_overlay(arena, self)
 
 
 class _CinematicBgLayer extends Node2D:

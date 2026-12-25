@@ -183,15 +183,15 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		anti_air_prob = 0.22
 		post_atk_breather = 0.42
 	elif difficulty == GameState.AIDifficulty.HARD:
-		react_min = 0.16
-		react_max = 0.28
-		block_prob = 0.54
-		aggro_prob = 0.66
-		special_prob = 0.58
-		grapple_prob = 0.44
-		super_prob = 0.64
-		anti_air_prob = 0.48
-		post_atk_breather = 0.20
+		react_min = 0.13
+		react_max = 0.22
+		block_prob = 0.46
+		aggro_prob = 0.72
+		special_prob = 0.62
+		grapple_prob = 0.50
+		super_prob = 0.66
+		anti_air_prob = 0.54
+		post_atk_breather = 0.15
 
 	if is_boss:
 		react_min *= 0.88
@@ -203,8 +203,8 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	if adapt_w > 0.0:
 		anti_air_prob = minf(0.78, anti_air_prob + _opp_jump_pressure * 0.18 * adapt_w)
 		if adapt_w >= 0.9:
-			block_prob = minf(0.78, block_prob + _opp_mash_pressure * 0.16)
-			grapple_prob = minf(0.68, grapple_prob + _opp_mash_pressure * 0.14)
+			block_prob = minf(0.58, block_prob + _opp_mash_pressure * 0.12)
+			grapple_prob = minf(0.72, grapple_prob + _opp_mash_pressure * 0.16)
 		if _opp_proj_pressure > 0.45 and dist > 180.0:
 			special_prob = minf(0.82, special_prob + 0.14 * adapt_w)
 
@@ -321,16 +321,38 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 						move_hold = 0.0
 					return _with_parry_intent(inp, me)
 
+	# 1b. Whiff / Recovery Punish awareness — actively chase Punish Counters!
+	if opp.state == Fighter.State.ATTACK_RECOVERY and me.grounded and breather_timer <= 0.0 and difficulty >= GameState.AIDifficulty.MEDIUM:
+		if dist < 185.0 and randf() < (0.68 if difficulty == GameState.AIDifficulty.HARD else 0.35):
+			if dist < 125.0 and randf() < 0.45:
+				inp["light_just"] = true
+			else:
+				inp["heavy_just"] = true
+			move_hold = 0.0
+			breather_timer = post_atk_breather
+			return _with_parry_intent(inp, me)
+
+	# 1c. Anti-zoning aggression vs hovering Cloud or ranged bubble spam
+	if str(opp.data.get("codename", "")) == "cloud" and dist > 190.0 and me.grounded and breather_timer <= 0.0:
+		if randf() < (0.55 if difficulty == GameState.AIDifficulty.HARD else 0.32):
+			move_hold = dir_to_opp
+			inp["move_x"] = move_hold
+			if dist > 270.0 and randf() < 0.55:
+				inp["dash_just"] = true
+			elif randf() < 0.38:
+				inp["up_just"] = true
+			return _with_parry_intent(inp, me)
+
 	# 2. Height-aware guard reaction -> Block High/Mid/Low accurately by difficulty!
 	var opp_attacking: bool = opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]
-	var eff_block_prob: float = minf(0.80, block_prob + 0.08) if codename == "terra" else block_prob
+	var eff_block_prob: float = minf(0.64, block_prob + 0.08) if codename == "terra" else block_prob
 	if opp_attacking and dist < 195.0:
 		if randf() < eff_block_prob:
-			block_timer = randf_range(0.24, 0.36)
+			block_timer = randf_range(0.20, 0.30)
 			inp["block_held"] = true
 			move_hold = 0.0
 			var opp_h: int = int(opp.current_move.get("hit_height", Fighter.HitHeight.MID))
-			var height_acc: float = 0.82 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.58 if difficulty == GameState.AIDifficulty.MEDIUM else 0.25)
+			var height_acc: float = 0.70 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.54 if difficulty == GameState.AIDifficulty.MEDIUM else 0.25)
 			if opp_h == Fighter.HitHeight.LOW and randf() < height_acc:
 				crouch_timer = 0.24
 				inp["down"] = true

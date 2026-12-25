@@ -870,7 +870,7 @@ func _curve_attack(
 	style: String = "",
 	proj_kind: String = ""
 ) -> PackedVector2Array:
-	var r: float = reach * s
+	var r: float = lerpf(1.0, reach * s, 0.40)
 	var spread: float = (float(slot) - float(total - 1) * 0.5)
 
 	if phase == "startup":
@@ -1173,9 +1173,10 @@ func _curve_attack(
 			var tip := root + Vector2(wl_x, -12.0 * s + wave_w)
 			return _build_bezier(root, root + Vector2(wl_x * 0.35, -30.0 * s + wave_w), root + Vector2(wl_x * 0.72, 8.0 - wave_w), tip)
 		"water_slide":
-			var ws_x: float = -f * 85.0 * r * ext
-			var tip := root + Vector2(ws_x, (18.0 + spread * 12.0) * s)
-			return _build_bezier(root, root + Vector2(-f * 28.0 * r, 22.0 * s), tip + Vector2(f * 20.0 * r, 4.0 * s), tip)
+			var ws_fwd: bool = (slot % 2 == 0)
+			var ws_x: float = (f * 112.0 if ws_fwd else -f * 85.0) * r * ext
+			var tip := root + Vector2(ws_x, (16.0 + spread * 12.0) * s)
+			return _build_bezier(root, root + Vector2((f * 32.0 if ws_fwd else -f * 28.0) * r, 22.0 * s), tip + Vector2((-f * 20.0 if ws_fwd else f * 20.0) * r, 4.0 * s), tip)
 		"super_hurricane":
 			var h_ang: float = anim_time * 22.0 + float(slot) * (TAU / float(maxi(total, 1)))
 			var h_rad: float = 166.0 * r * ext
@@ -1215,7 +1216,7 @@ func _curve_attack(
 			var p2 := root + Vector2(cos(ab_ang - 0.35) * ab_rad * 0.88, sin(ab_ang - 0.35) * ab_rad * 0.68 - wave_y * 0.5)
 			return _build_bezier(root, p1, p2, tip)
 		"poke":
-			var pk_x: float = f * (146.0 * r * ext)
+			var pk_x: float = f * (162.0 * r * ext)
 			var tip := root + Vector2(pk_x, (-10.0 + spread * 10.0) * s)
 			return _build_bezier(root, root + Vector2(pk_x * 0.35, -16.0 * s), root + Vector2(pk_x * 0.72, spread * 8.0 * s), tip)
 		"overhead", "spec_rekka_2_over":
@@ -1247,23 +1248,23 @@ func _curve_attack(
 			var tip := root + Vector2(cos(sh_a) * sh_r, sin(sh_a) * sh_r * 0.85)
 			return _build_bezier(root, root + Vector2(cos(sh_a - 0.5) * sh_r * 0.45, sin(sh_a - 0.5) * sh_r * 0.4), tip + Vector2(sin(sh_a) * 18.0 * s, -cos(sh_a) * 18.0 * s), tip)
 		"spec_air_dive":
-			var ad_x: float = f * (112.0 + spread * 14.0) * r * ext
-			var ad_y: float = 94.0 * r * ext
+			var ad_x: float = f * (106.0 + spread * 12.0) * r * ext
+			var ad_y: float = 90.0 * r * ext
 			var tip := root + Vector2(ad_x, ad_y)
-			return _build_bezier(root, root + Vector2(-f * 26.0 * r, -30.0 * s), root + Vector2(ad_x * 0.72, ad_y * 0.45), tip)
+			return _build_bezier(root, root + Vector2(-f * 24.0 * r, -28.0 * s), root + Vector2(ad_x * 0.72, ad_y * 0.45), tip)
 		"spec_air_cast":
 			var ac_x: float = f * (96.0 + spread * 18.0) * r * ext
 			var tip := root + Vector2(ac_x, (32.0 + spread * 18.0) * s)
 			return _build_bezier(root, root + Vector2(f * 32.0 * r, -16.0 * s), tip + Vector2(-f * 18.0 * s, -12.0 * s), tip)
 		"cmd_6l_jab":
-			var j6_x: float = f * (152.0 * r * ext)
+			var j6_x: float = f * (158.0 * r * ext)
 			var j6_y: float = (-12.0 + spread * 10.0) * s
 			var tip := root + Vector2(j6_x, j6_y)
 			return _build_bezier(root, root + Vector2(j6_x * 0.28, -22.0 * s), root + Vector2(j6_x * 0.72, j6_y - 6.0 * s), tip)
 		"cmd_6l_double":
 			var dbl_dir: float = -1.0 if slot % 2 == 0 else 1.0
 			var dbl_ext: float = ext * (0.72 + 0.34 * sin(prog * PI * 2.0 + float(slot) * 1.4))
-			var tip := root + Vector2(f * 150.0 * r * dbl_ext, (dbl_dir * 20.0 + sin(prog * PI * 4.0) * 14.0) * s)
+			var tip := root + Vector2(f * 158.0 * r * dbl_ext, (dbl_dir * 20.0 + sin(prog * PI * 4.0) * 14.0) * s)
 			return _build_bezier(root, root + Vector2(f * 42.0 * r, -dbl_dir * 24.0 * s), tip + Vector2(-f * 32.0 * r, dbl_dir * 16.0 * s), tip)
 		"cmd_4l_check":
 			var c4_x: float = f * (116.0 * r * ext)

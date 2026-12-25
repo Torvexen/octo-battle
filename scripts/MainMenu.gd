@@ -222,10 +222,10 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 
 	var center := VBoxContainer.new()
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 12)
+	center.add_theme_constant_override("separation", 9)
 	_menu_card.add_child(center)
 
-	_btn_arcade = _make_icon_btn(GameState.t("play_arcade"), "crown", Color("#d97706"), 0.0, 68.0, 24, true, -1, is_he)
+	_btn_arcade = _make_icon_btn(GameState.t("play_arcade"), "crown", Color("#d97706"), 0.0, 56.0, 22, true, -1, is_he)
 	_btn_arcade.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.ARCADE
@@ -234,7 +234,16 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_arcade)
 	_focus_map["arcade"] = _btn_arcade
 
-	_btn_ai = _make_icon_btn(GameState.t("play_ai"), "sword", Color("#0ea5e9"), 0.0, 58.0, 21, false, -1, is_he)
+	var _btn_survival := _make_icon_btn(GameState.t("play_survival"), "power", Color("#0f766e"), 0.0, 48.0, 19, false, -1, is_he)
+	_btn_survival.pressed.connect(func():
+		SfxPlayer.play("ui_confirm", 0.04, -5.0)
+		GameState.game_mode = GameState.GameMode.SURVIVAL
+		start_character_select.emit()
+	)
+	center.add_child(_btn_survival)
+	_focus_map["survival"] = _btn_survival
+
+	_btn_ai = _make_icon_btn(GameState.t("play_ai"), "sword", Color("#0ea5e9"), 0.0, 48.0, 19, false, -1, is_he)
 	_btn_ai.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.VS_AI
@@ -243,7 +252,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_ai)
 	_focus_map["ai"] = _btn_ai
 
-	_btn_2p = _make_icon_btn(GameState.t("play_2p"), "players", Color("#f43f5e"), 0.0, 58.0, 21, false, -1, is_he)
+	_btn_2p = _make_icon_btn(GameState.t("play_2p"), "players", Color("#f43f5e"), 0.0, 48.0, 19, false, -1, is_he)
 	_btn_2p.visible = show_2p
 	_btn_2p.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
@@ -253,7 +262,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_2p)
 	_focus_map["2p"] = _btn_2p
 
-	_btn_train = _make_icon_btn(GameState.t("play_training"), "target", Color("#8b5cf6"), 0.0, 58.0, 21, false, -1, is_he)
+	_btn_train = _make_icon_btn(GameState.t("play_training"), "target", Color("#8b5cf6"), 0.0, 48.0, 19, false, -1, is_he)
 	_btn_train.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.TRAINING

@@ -1,11 +1,21 @@
 class_name TrainingManager
 extends RefCounted
-## Training Mode helper managing dummy behaviors, position resets, live input history, and combo trial checks.
+## Training Mode helper managing dummy behaviors (Stand, Guard, Auto-Guard, Jump),
+## position resets, live input history, frame-advantage calculation, hitbox debug overlay, and combo trials.
 
-## Cycles the Training dummy behavior (Stand, Crouch, Jump, Block, Attack).
+## Cycles the Training dummy behavior (Stand, Guard, Auto-Guard, Jump).
 static func cycle_dummy_mode(a: BattleArena) -> void:
-	GameState.training_dummy_mode = (GameState.training_dummy_mode + 1) % 3
+	GameState.training_dummy_mode = (GameState.training_dummy_mode + 1) % 4
 	SfxPlayer.play("ui_move", 0.05, -6.0)
+
+
+## Toggles the Training hitbox/hurtbox debug overlay and floor spacing ticks.
+static func toggle_hitboxes(a: BattleArena) -> void:
+	GameState.training_show_hitboxes = not GameState.training_show_hitboxes
+	SfxPlayer.play("ui_move", 0.05, -6.0)
+	if a.training_debug_canvas != null:
+		a.training_debug_canvas.visible = GameState.training_show_hitboxes
+		a.training_debug_canvas.queue_redraw()
 
 
 ## Resets both fighters to Training starting positions with full HP/ink and cleared projectiles.
@@ -15,7 +25,52 @@ static func reset_training_positions(a: BattleArena) -> void:
 	a.p2.reset_for_round(920.0, -1, true)
 	a.p1.ink = Fighter.INK_MAX
 	a.p1_prev_ink = a.p1.ink
+	a.hud.training_frame_adv_timer = 0.0
 	SfxPlayer.play("ui_confirm", 0.04, -7.0)
+
+
+## Computes exact frame advantage (+adv / -disadv) on hit or block for the Training HUD.
+static func record_frame_advantage(a: BattleArena, attacker: Fighter, defender: Fighter) -> void:
+	if attacker == null or defender == null or a.hud == null:
+		return
+	var def_stun: float = defender.state_timer if defender.state in [Fighter.State.HITSTUN, Fighter.State.BLOCKSTUN, Fighter.State.KNOCKDOWN] else 0.0
+	var atk_rem: float = 0.0
+	if attacker.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE, Fighter.State.ATTACK_RECOVERY]:
+		atk_rem = attacker.state_timer
+		if attacker.state == Fighter.State.ATTACK_ACTIVE:
+			atk_rem += float(attacker.current_move.get("recovery", 0.0))
+	a.hud.training_frame_adv = int(roundf((def_stun - atk_rem) * 60.0))
+	a.hud.training_frame_adv_timer = 2.6
+
+
+## Draws color-coded hurtboxes (green), active hitboxes (red), projectile circles (cyan), and 100px floor ticks.
+static func draw_hitbox_overlay(a: BattleArena, canvas: CanvasItem) -> void:
+	if not a.is_training or not GameState.training_show_hitboxes:
+		return
+	# Subtle 100px floor spacing ticks for whiff-punish practice
+	for tx in range(140, 1180, 100):
+		var is_mid: bool = (tx == 640)
+		canvas.draw_line(
+			Vector2(float(tx), Fighter.FLOOR_Y - (12.0 if is_mid else 7.0)),
+			Vector2(float(tx), Fighter.FLOOR_Y + 4.0),
+			Color(1.0, 0.9, 0.4, 0.55) if is_mid else Color(0.7, 0.9, 1.0, 0.32),
+			2.0 if is_mid else 1.2
+		)
+	for f in [a.p1, a.p2]:
+		if f == null or not is_instance_valid(f):
+			continue
+		var hurt: Rect2 = f.get_hurtbox_world()
+		canvas.draw_rect(hurt, Color(0.18, 0.92, 0.45, 0.18), true)
+		canvas.draw_rect(hurt, Color(0.18, 0.92, 0.45, 0.85), false, 2.0)
+		if f.state == Fighter.State.ATTACK_ACTIVE:
+			var hb: Rect2 = f.get_active_hitbox_world()
+			if hb.size.x > 1.0 and hb.size.y > 1.0:
+				canvas.draw_rect(hb, Color(0.98, 0.22, 0.28, 0.28), true)
+				canvas.draw_rect(hb, Color(1.0, 0.28, 0.34, 0.95), false, 2.5)
+	for pr in a.projectiles:
+		if is_instance_valid(pr) and pr.alive:
+			canvas.draw_circle(pr.position, pr.radius, Color(0.22, 0.88, 1.0, 0.20))
+			canvas.draw_arc(pr.position, pr.radius, 0.0, TAU, 24, Color(0.32, 0.92, 1.0, 0.92), 2.0, true)
 
 
 ## Produces deterministic virtual input frames for the Training dummy based on its active behavior mode.
@@ -28,6 +83,13 @@ static func sample_dummy_input(a: BattleArena, dt: float) -> Dictionary:
 	}
 	if GameState.training_dummy_mode == GameState.DummyMode.GUARD:
 		d_inp["block_held"] = true
+	elif GameState.training_dummy_mode == GameState.DummyMode.AUTO_GUARD:
+		if a.p2.state in [Fighter.State.HITSTUN, Fighter.State.BLOCKSTUN]:
+			a.dummy_autoguard_timer = 0.45
+			d_inp["block_held"] = true
+		elif a.dummy_autoguard_timer > 0.0:
+			a.dummy_autoguard_timer = maxf(0.0, a.dummy_autoguard_timer - dt)
+			d_inp["block_held"] = true
 	elif GameState.training_dummy_mode == GameState.DummyMode.JUMP:
 		a.dummy_jump_timer -= dt
 		if a.dummy_jump_timer <= 0.0 and a.p2.grounded and a.p2.state == Fighter.State.IDLE:
@@ -65,6 +127,9 @@ static func update_training_loop(a: BattleArena, dt: float) -> void:
 		a.training_best_combo = a.p1.combo_hits
 		a.hud.training_best_combo = a.training_best_combo
 	a.hud.training_last_dmg = a.training_last_dmg
+	if a.training_debug_canvas != null and GameState.training_show_hitboxes:
+		a.training_debug_canvas.visible = true
+		a.training_debug_canvas.queue_redraw()
 	check_training_trial(a)
 
 
@@ -138,4 +203,3 @@ static func check_training_trial(a: BattleArena) -> void:
 		SfxPlayer.rumble(0, 0.5, 0.7, 0.20)
 		a.vfx.spawn("gold_coins", a.p1.position + Vector2(0.0, -90.0), Color("#ffd166"))
 		a.vfx.spawn("callout", a.p1.position + Vector2(0.0, -150.0), Color("#4ade80"), GameState.t("trial_clear"))
-

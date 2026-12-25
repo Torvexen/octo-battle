@@ -4,8 +4,8 @@ extends Node
 
 signal safe_area_changed
 
-enum GameMode { VS_AI, VS_PLAYER, TRAINING, ARCADE }
-enum DummyMode { STAND, GUARD, JUMP }
+enum GameMode { VS_AI, VS_PLAYER, TRAINING, ARCADE, SURVIVAL }
+enum DummyMode { STAND, GUARD, AUTO_GUARD, JUMP }
 enum AIDifficulty { EASY, MEDIUM, HARD }
 enum StageId { CORAL_REEF, SUNKEN_TEMPLE, ABYSSAL_TRENCH, KRAKEN_THRONE, SUNKEN_GALLEON }
 enum TouchMode { AUTO, ON, OFF }
@@ -15,6 +15,7 @@ const SAVE_PATH: String = "user://octo_save.cfg"
 
 var game_mode: int = GameMode.VS_AI
 var training_dummy_mode: int = DummyMode.STAND
+var training_show_hitboxes: bool = false
 var ai_difficulty: int = AIDifficulty.MEDIUM
 var p1_fighter_id: int = 0
 var p2_fighter_id: int = 1
@@ -60,6 +61,7 @@ var arcade_cleared_diffs: Dictionary = {}
 var fighter_wins: Dictionary = {}
 var arcade_skip_dialogues: bool = false
 var arcade_high_score: int = 0
+var survival_best_wave: int = 0
 
 var ui_font: Font
 var ui_font_bold: Font
@@ -179,6 +181,7 @@ func load_save() -> void:
 		best_win_streak = maxi(0, int(cfg.get_value("records", "best_win_streak", 0)))
 		golden_unlocked = bool(cfg.get_value("records", "golden_unlocked", false))
 		arcade_high_score = maxi(0, int(cfg.get_value("records", "arcade_high_score", 0)))
+		survival_best_wave = maxi(0, int(cfg.get_value("records", "survival_best_wave", 0)))
 		var raw_cleared = cfg.get_value("records", "arcade_cleared_ids", [])
 		arcade_cleared_ids.clear()
 		if raw_cleared is Array:
@@ -235,6 +238,7 @@ func save_progress() -> void:
 	cfg.set_value("records", "best_win_streak", best_win_streak)
 	cfg.set_value("records", "golden_unlocked", golden_unlocked)
 	cfg.set_value("records", "arcade_high_score", arcade_high_score)
+	cfg.set_value("records", "survival_best_wave", survival_best_wave)
 	cfg.set_value("records", "arcade_cleared_ids", arcade_cleared_ids)
 	cfg.set_value("records", "arcade_best_rank", arcade_best_rank)
 	cfg.set_value("records", "arcade_cleared_diffs", arcade_cleared_diffs)

@@ -242,6 +242,42 @@ func _run() -> void:
 	ar.p1._start_special({"special_just": true, "up_held": true, "move_x": 0.0}, ar.p2)
 	_chk(str(ar.p1.current_move.get("tag", "")) == "ink_veil", "8S must trigger ink_veil")
 	print("SUPER_ANIM_ACTIVE_OK tags=%d" % super_tags_seen.size())
+
+	# 4c. Verify P0-P3 upgrade contracts (ink_clone, Punish Counter, Auto-Guard + frame adv, Replay Takeover, Survival)
+	var proj_r_cls = load("res://scripts/ProjectileRenderer.gd")
+	proj_r_cls._ensure_fighter_sprites()
+	var fc_cls = load("res://scripts/FighterCombat.gd")
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p2.reset_for_round(680.0, -1, false)
+	ar.p2.state = ar.p2.State.ATTACK_RECOVERY
+	ar.p2.state_timer = 0.25
+	var p_res: Dictionary = fc_cls.receive_hit(ar.p2, 50.0, 1.0, Vector2(160.0, 0.0), 0.30, 0.16, false, false, false, false, false, false, ar.p1)
+	_chk(bool(p_res.get("punish", false)) == true, "Hit during ATTACK_RECOVERY must trigger Punish Counter")
+	_chk(ar.p2.state_timer >= 0.39, "Punish Counter must grant bonus hitstun")
+	var tm_cls = load("res://scripts/TrainingManager.gd")
+	gs.training_dummy_mode = gs.DummyMode.AUTO_GUARD
+	ar.p2.state = ar.p2.State.HITSTUN
+	ar.p2.state_timer = 0.25
+	var ag_inp: Dictionary = tm_cls.sample_dummy_input(ar, 1.0 / 60.0)
+	_chk(bool(ag_inp.get("block_held", false)) == true, "AUTO_GUARD dummy must hold block after taking a hit")
+	ar.p1.state = ar.p1.State.ATTACK_RECOVERY
+	ar.p1.state_timer = 0.15
+	tm_cls.record_frame_advantage(ar, ar.p1, ar.p2)
+	_chk(ar.hud.training_frame_adv_timer > 0.0 and ar.hud.training_frame_adv == 6, "Frame advantage must compute +6f, got %d" % ar.hud.training_frame_adv)
+	ar.is_replay_mode = true
+	ar.hud.is_replay_mode = true
+	ar._trigger_replay_takeover()
+	_chk((not ar.is_replay_mode) and (not ar.hud.is_replay_mode) and ar.ai_ctrl != null, "Replay Takeover must exit replay and spawn live AI")
+	ar.is_survival = true
+	ar.survival_wave = 4
+	ar.p1.hp = ar.p1.max_hp * 0.5
+	ar._advance_survival_wave()
+	_chk(ar.survival_wave == 5 and ar.is_boss_fight and ar.p1.hp > ar.p1.max_hp * 0.70, "Survival Wave 5 must spawn Boss Abyssos and heal P1 +28%")
+	ar.is_survival = false
+	ar.is_boss_fight = false
+	gs.training_dummy_mode = gs.DummyMode.STAND
+	print("FULL_UPGRADE_P0_P3_OK")
+
 	ar.queue_free()
 	await process_frame
 

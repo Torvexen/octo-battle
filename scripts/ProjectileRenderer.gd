@@ -220,7 +220,7 @@ static func draw_uv_tentacle(p: Projectile, pts: PackedVector2Array, 	tex: Textu
 
 
 static func draw_ink_clone(p: Projectile, fade: float) -> void:
-	p._ensure_fighter_sprites()
+	_ensure_fighter_sprites()
 	var armed: bool = (p.age >= 0.28)
 	var pulse: float = 0.72 + 0.28 * sin(p.age * 11.0)
 	var ring_col: Color = p.color_main if armed else Color(0.55, 0.62, 0.92)
@@ -633,7 +633,7 @@ static func draw_super_wave(p: Projectile, fade: float) -> void:
 
 
 static func draw_abyss_tentacle(p: Projectile, _fade: float) -> void:
-	p._ensure_fighter_sprites()
+	_ensure_fighter_sprites()
 	# Position anchor sits at (target_x, FLOOR_Y - 48.0), so floor level is local y = 48.0
 	var floor_y_loc: float = 48.0
 	var tele_dur: float = maxf(p.telegraph_duration, 0.25)
