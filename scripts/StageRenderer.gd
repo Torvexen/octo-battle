@@ -525,6 +525,7 @@ func setup(p_stage_id: int) -> void:
 			critters.clear()
 			_giant_sil = {}
 			kelp_strands.clear()
+			diorama.set_boss_phase2(boss_phase2_active)
 			diorama.set_camera_pos(Vector2(cam_x, cam_y))
 
 
@@ -648,6 +649,7 @@ func _process(dt: float) -> void:
 	time += dt
 	if diorama != null and diorama.active:
 		diorama.paused = paused
+		diorama.set_boss_phase2(boss_phase2_active)
 		diorama.step(dt)
 	if ko_flash_timer > 0.0:
 		ko_flash_timer = maxf(0.0, ko_flash_timer - dt)

@@ -12,6 +12,7 @@ uniform float time = 0.0;
 uniform float climax_heat : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 fog_color : source_color = vec4(0.06, 0.34, 0.45, 1.0);
 uniform vec4 caustic_color : source_color = vec4(0.76, 0.99, 1.0, 1.0);
+uniform float caustic_strength : hint_range(0.0, 1.0) = 0.36;
 uniform vec4 sand_tint : source_color = vec4(1.0, 0.98, 0.92, 1.0);
 uniform float tile_scale_x = 420.0;
 uniform float tile_scale_y = 260.0;
@@ -45,7 +46,7 @@ void fragment() {
 	float c2 = caustic_web(cp * 1.42 + vec2(-time * 0.12, time * 0.14), time * 1.05 + 1.9);
 	float caustics = clamp((c1 + c2 * 0.85) * 0.65, 0.0, 1.0);
 	float c_mask = smoothstep(0.02, 0.28, uy) * (1.0 - smoothstep(0.82, 1.0, uy) * 0.28);
-	sand += caustic_color.rgb * (caustics * 0.36 * c_mask * (1.0 + climax_heat * 0.22));
+	sand += caustic_color.rgb * (caustics * caustic_strength * c_mask * (1.0 + climax_heat * 0.22));
 
 	// Subtle foreground contact-richness darkening near bottom screen edge
 	float fg_shade = smoothstep(0.62, 1.0, uy) * 0.28;
