@@ -1381,6 +1381,8 @@ func _draw_battle_scars() -> void:
 
 
 func _draw_foreground_depth(_px: float) -> void:
+	if diorama != null and diorama.active:
+		return
 	var wb: Vector2 = _get_world_x_bounds()
 	var span_w: float = wb.y - wb.x
 	draw_rect(Rect2(wb.x, 636.0, span_w, 60.0), Color(0.01, 0.03, 0.08, 0.10))

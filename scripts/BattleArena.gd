@@ -1598,15 +1598,17 @@ func _update_camera(dt: float) -> void:
 		return
 	var is_touch: bool = GameState.is_touch_active()
 	var target_x: float = (p1.position.x + p2.position.x) * 0.5
-	var mid_x: float = clampf(target_x, 475.0, 805.0) if is_touch else clampf(target_x, 510.0, 770.0)
+	var max_pan: float = 175.0 if is_touch else 155.0
+	var mid_x: float = 640.0 + max_pan * tanh((target_x - 640.0) / 360.0)
 	if ko_focus_timer > 0.0:
 		var focus_w: float = clampf(ko_focus_timer / 0.78, 0.0, 1.0) * 0.48
-		mid_x = lerpf(mid_x, clampf(ko_focus_pos.x, 520.0, 760.0), focus_w)
+		var ko_pan: float = 640.0 + (max_pan + 20.0) * tanh((ko_focus_pos.x - 640.0) / 360.0)
+		mid_x = lerpf(mid_x, ko_pan, focus_w)
 	var cine_zoom_add: float = 0.0
 	if cine_focus_timer > 0.0:
 		var cw: float = clampf(cine_focus_timer / maxf(0.10, cine_focus_dur), 0.0, 1.0)
-		var focus_x_clamp: float = clampf(cine_focus_pos.x, 420.0, 860.0)
-		mid_x = lerpf(mid_x, focus_x_clamp, cw * (0.65 if super_cine_active else 0.38))
+		var focus_x_smooth: float = 640.0 + (max_pan + 20.0) * tanh((cine_focus_pos.x - 640.0) / 360.0)
+		mid_x = lerpf(mid_x, focus_x_smooth, cw * (0.65 if super_cine_active else 0.38))
 		cine_zoom_add = cine_focus_zoom * cw
 	var dist: float = absf(p1.position.x - p2.position.x)
 	var base_zoom: float = clampf(1.12 - dist * 0.00022, 0.94, 1.09) if is_touch else clampf(1.12 - dist * 0.00018, 0.98, 1.10)
@@ -1620,7 +1622,7 @@ func _update_camera(dt: float) -> void:
 
 	var z: float = lerpf(cam.zoom.x, target_zoom, clampf(dt * 5.0, 0.0, 1.0))
 	var top_fighter_y: float = minf(p1.position.y, p2.position.y)
-	var air_y_off: float = clampf((Fighter.FLOOR_Y - top_fighter_y - 40.0) * 0.14, 0.0, 26.0)
+	var air_y_off: float = clampf((Fighter.FLOOR_Y - top_fighter_y) * 0.055, 0.0, 18.0)
 	var zoom_y_bias: float = lerpf(436.0, 456.0, clampf((z - 0.94) / 0.18, 0.0, 1.0)) if is_touch else (360.0 - air_y_off)
 	cam.position = cam.position.lerp(Vector2(mid_x, zoom_y_bias), clampf(dt * 7.0, 0.0, 1.0))
 	cam.offset = shake_off

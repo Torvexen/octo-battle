@@ -123,11 +123,8 @@ func _build_far_reef(src: Image, sw: int, sh: int, sky_ref: Array[Color]) -> Ima
 			var base_sil: float = smoothstep(ridge_h, ridge_h + 0.14, vy) * 0.88
 			var a: float = clampf(maxf(mask * edge_fade, base_sil), 0.0, 1.0)
 			# Soft fade out near top (eliminates any horizon cut line!) and bottom to melt seamlessly into water haze
-			a *= smoothstep(0.0, 0.28, vy)
+			a *= smoothstep(0.22, 0.44, vy)
 			a *= (1.0 - smoothstep(0.88, 1.0, vy) * 0.42)
-			# Suppress faint diagonal ray artifacts near upper left/right corners
-			if vy < 0.24:
-				a *= 0.0
 			if a <= 0.01:
 				out.set_pixel(x, y, Color(0, 0, 0, 0))
 				continue

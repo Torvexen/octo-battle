@@ -11,8 +11,8 @@ uniform float climax_heat : hint_range(0.0, 1.0) = 0.0;
 
 void fragment() {
 	vec2 uv = UV;
-	float px = (cam_x - 640.0) * 0.00018;
-	float x = uv.x + px;
+	// Horizontal parallax is applied directly via the node position in StageDiorama.gd (locked to sky 0.12x).
+	float x = uv.x;
 
 	// Skewed diagonal sun-shaft coordinates radiating slightly outward from top center
 	float fan = (x - 0.5) / (0.68 + uv.y * 0.55);

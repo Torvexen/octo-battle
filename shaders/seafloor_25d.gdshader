@@ -30,8 +30,8 @@ void fragment() {
 	float world_x = plane_left + UV.x * world_width;
 
 	// Perspective depth factor calibrated so UV.y == anchor_uv_y tracks 1:1 with cam_x!
-	float d_raw = mix(0.24, 1.0, pow(uy, 1.08));
-	float d_anchor = mix(0.24, 1.0, pow(anchor_uv_y, 1.08));
+	float d_raw = 0.50 + 0.50 * pow(uy, 0.82);
+	float d_anchor = 0.50 + 0.50 * pow(anchor_uv_y, 0.82);
 	float depth_k = d_raw / max(d_anchor, 0.08);
 	float persp_x = (world_x - cam_x) / depth_k + cam_x;
 	float persp_y = (1.0 / max(d_raw, 0.16)) * 120.0;
@@ -52,7 +52,7 @@ void fragment() {
 	sand *= (1.0 - fg_shade);
 
 	// Seamless atmospheric water haze dissolving the distant horizon into Layer 2
-	float horizon_fog = pow(1.0 - smoothstep(0.0, 0.34, uy), 1.65);
+	float horizon_fog = pow(1.0 - smoothstep(0.0, 0.21, uy), 1.65);
 	vec3 col = mix(sand, fog_color.rgb, horizon_fog * 0.86);
 
 	// Soft top alpha feather so sand blends organically behind mid-reef silhouettes
