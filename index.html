@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>Octo Battle</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #242424;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<link rel="manifest" href="index.manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Octo Battle" />
+<meta name="theme-color" content="#07172b" />
+<style>
+html, body {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #07172b;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+#canvas {
+  display: block;
+  position: fixed;
+  left: 0 !important;
+  top: 0 !important;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  touch-action: none;
+}
+#safe-probe {
+  position: fixed;
+  inset: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  pointer-events: none;
+  visibility: hidden;
+  z-index: -1;
+}
+#rotate-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: radial-gradient(circle at 50% 45%, rgba(12, 54, 96, 0.96), rgba(4, 15, 32, 0.98));
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+}
+.octo-rot-title {
+  color: #ffd166;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+}
+.octo-rot-sub {
+  color: #bae6fd;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  opacity: 0.92;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+#status {
+  background: radial-gradient(circle at 50% 42%, #0e3a66 0%, #07172b 65%, #030b16 100%) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  align-items: center !important;
+  gap: 14px !important;
+  padding: 24px;
+  box-sizing: border-box;
+  transition: opacity 0.35s ease;
+}
+#status-splash {
+  display: none !important;
+}
+#octo-load-emblem {
+  order: 0;
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.65));
+}
+.octo-load-ring {
+  transform-origin: 40px 40px;
+  animation: octo-load-spin 10s linear infinite;
+}
+#status::before {
+  content: 'OCTO BATTLE';
+  display: block;
+  order: 1;
+  margin-top: 2px;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: clamp(28px, 6vw, 48px);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #e0f2fe;
+  text-shadow: 0 0 24px rgba(56, 189, 248, 0.72), 0 4px 12px rgba(0, 0, 0, 0.65);
+  animation: octo-load-pulse 1.8s ease-in-out infinite;
+}
+#status-progress {
+  position: relative !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: auto !important;
+  order: 2;
+  width: min(340px, 72vw) !important;
+  height: 12px !important;
+  margin: 4px 0 0 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(56, 189, 248, 0.65) !important;
+  background: rgba(2, 12, 27, 0.88) !important;
+  appearance: none;
+  -webkit-appearance: none;
+  overflow: hidden !important;
+}
+#status-progress::-webkit-progress-bar {
+  background: rgba(2, 12, 27, 0.88);
+  border-radius: 999px;
+}
+#status-progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #ffd166);
+  border-radius: 999px;
+}
+#status-progress::-moz-progress-bar {
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #ffd166);
+  border-radius: 999px;
+}
+#octo-load-pct {
+  order: 3;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  color: #7dd3fc;
+  letter-spacing: 0.08em;
+}
+#octo-load-tip {
+  order: 4;
+  margin-top: 2px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: #bae6fd;
+  opacity: 0.92;
+  max-width: min(460px, 84vw);
+  text-align: center;
+  min-height: 20px;
+}
+#status-notice {
+  order: 5;
+  position: relative !important;
+}
+#pwa-install-btn {
+  display: none;
+  background: linear-gradient(135deg, #0284c7, #0d9488);
+  border: 1px solid #7dd3fc;
+  border-radius: 999px;
+  color: #f0f9ff;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 10px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+@keyframes octo-load-pulse {
+  0%, 100% { opacity: 0.88; transform: scale(1.0); }
+  50% { opacity: 1.0; transform: scale(1.03); }
+}
+@keyframes octo-load-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.octo-rot-svg {
+  width: 156px;
+  height: 156px;
+  overflow: visible;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.55));
+}
+.octo-rot-phone {
+  transform-origin: 80px 80px;
+  animation: octo-rot-phone 2.2s ease-in-out infinite;
+}
+.octo-rot-arrow {
+  transform-origin: 80px 80px;
+  animation: octo-rot-arrow 2.2s ease-in-out infinite;
+}
+@keyframes octo-rot-phone {
+  0%, 18% { transform: rotate(0deg); }
+  55%, 82% { transform: rotate(-90deg); }
+  100% { transform: rotate(-90deg); }
+}
+@keyframes octo-rot-arrow {
+  0%, 14% { opacity: 0.35; transform: scale(0.95); }
+  45%, 72% { opacity: 1; transform: scale(1.04); }
+  100% { opacity: 0.35; transform: scale(0.95); }
+}
+#fs-tip {
+  display: none;
+  position: fixed;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9998;
+  background: rgba(5, 18, 38, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.72);
+  border-radius: 999px;
+  color: #e0f2fe;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 12px;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  max-width: 92vw;
+  overflow: hidden;
+}
+button#fs-tip-txt {
+  background: none;
+  border: none;
+  color: #ffd166;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+#fs-tip-close {
+  background: rgba(148, 163, 184, 0.22);
+  border: none;
+  border-radius: 50%;
+  color: #f8fafc;
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+  line-height: 22px;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+@media (orientation: portrait) and (max-width: 900px) {
+  #rotate-overlay {
+    display: flex;
+  }
+}
+</style>
+<script>
+(function () {
+  var ua = navigator.userAgent || '';
+  var isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var isAndroid = /Android/i.test(ua);
+  var isMobile = isIos || isAndroid;
+  var curLang = (navigator.language || '').toLowerCase().indexOf('he') === 0 ? 'he' : 'en';
+  var deferredInstallPrompt = null;
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    var ib = document.getElementById('pwa-install-btn');
+    if (ib && !isStandaloneOrFs()) {
+      ib.style.display = 'inline-block';
+      var tip = document.getElementById('fs-tip');
+      if (tip) tip.style.display = 'flex';
+    }
+  });
+  window.addEventListener('appinstalled', function () {
+    deferredInstallPrompt = null;
+    var ib = document.getElementById('pwa-install-btn');
+    if (ib) ib.style.display = 'none';
+    hideTip(true);
+  });
+
+  var vm = document.querySelector('meta[name="viewport"]');
+  if (vm) {
+    vm.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover');
+  }
+
+  window.octoSafeInsetsStr = '';
+  function ensureSafeProbe() {
+    var probe = document.getElementById('safe-probe');
+    if (!probe && document.body) {
+      probe = document.createElement('div');
+      probe.id = 'safe-probe';
+      document.body.appendChild(probe);
+    }
+    return probe;
+  }
+
+  function syncCanvasSize() {
+    var vv = window.visualViewport;
+    if (window.scrollX !== 0 || window.scrollY !== 0 || (vv && ((vv.offsetTop || 0) !== 0 || (vv.pageTop || 0) !== 0))) {
+      try { window.scrollTo(0, 0); } catch (e) {}
+    }
+    var docEl = document.documentElement;
+    var cw = (docEl && docEl.clientWidth > 0) ? docEl.clientWidth : window.innerWidth;
+    var ch = (docEl && docEl.clientHeight > 0) ? docEl.clientHeight : window.innerHeight;
+    var winW = Math.max(window.innerWidth || 0, cw || 0);
+    var winH = Math.max(window.innerHeight || 0, ch || 0);
+    var useVv = !!(vv && vv.width > 0 && vv.height > 0 && Math.abs((vv.scale || 1) - 1) < 0.05);
+    var cssW = useVv ? Math.min(vv.width, cw || vv.width) : (cw || winW);
+    var cssH = useVv ? Math.min(vv.height, ch || vv.height) : (ch || winH);
+    cssW = Math.max(1, Math.floor(cssW));
+    cssH = Math.max(1, Math.floor(cssH));
+
+    var canvas = document.getElementById('canvas');
+    if (canvas) {
+      var dpr = Math.max(window.devicePixelRatio || 1, 1);
+      var bufW = Math.max(1, Math.floor(cssW * dpr));
+      var bufH = Math.max(1, Math.floor(cssH * dpr));
+      var stW = cssW + 'px';
+      var stH = cssH + 'px';
+      if (canvas.style.left !== '0px') canvas.style.left = '0px';
+      if (canvas.style.top !== '0px') canvas.style.top = '0px';
+      if (canvas.style.width !== stW) canvas.style.width = stW;
+      if (canvas.style.height !== stH) canvas.style.height = stH;
+      if (canvas.width !== bufW) canvas.width = bufW;
+      if (canvas.height !== bufH) canvas.height = bufH;
+    }
+
+    var insL = 0, insT = 0, insR = 0, insB = 0;
+    var probe = ensureSafeProbe();
+    if (probe && window.getComputedStyle) {
+      var cs = window.getComputedStyle(probe);
+      insL = parseFloat(cs.paddingLeft) || 0;
+      insT = parseFloat(cs.paddingTop) || 0;
+      insR = parseFloat(cs.paddingRight) || 0;
+      insB = parseFloat(cs.paddingBottom) || 0;
+    }
+    if (isIos && !isStandaloneOrFs()) {
+      insB = Math.max(insB, 10);
+    }
+    window.octoSafeInsetsStr = cssW + ',' + cssH + ',' + insL + ',' + insT + ',' + insR + ',' + insB;
+  }
+
+  function scheduleSync(delayed) {
+    try { window.scrollTo(0, 0); } catch (e) {}
+    syncCanvasSize();
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        try { window.scrollTo(0, 0); } catch (e) {}
+        syncCanvasSize();
+      });
+    }
+    if (delayed) {
+      [120, 320, 650, 1100].forEach(function (ms) {
+        setTimeout(function () {
+          try { window.scrollTo(0, 0); } catch (e) {}
+          syncCanvasSize();
+        }, ms);
+      });
+    }
+  }
+
+  window.octoClearRoomParam = function () {
+    try {
+      if (window.history && typeof window.history.replaceState === 'function' && window.URL) {
+        var u = new URL(window.location.href);
+        if (u.searchParams && u.searchParams.has('room')) {
+          u.searchParams.delete('room');
+          var next = u.pathname + (u.searchParams.toString() ? '?' + u.searchParams.toString() : '') + u.hash;
+          window.history.replaceState(null, '', next);
+        }
+      }
+    } catch (e) {}
+  };
+
+  window.octoCopyText = function (text) {
+    var s = String(text == null ? '' : text);
+    var ok = false;
+    try {
+      if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(s).catch(function () {});
+        ok = true;
+      }
+    } catch (e) {}
+    try {
+      if (document && document.body) {
+        var ta = document.createElement('textarea');
+        ta.value = s;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '0';
+        ta.style.opacity = '0';
+        ta.style.fontSize = '16px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, 99999);
+        if (document.execCommand && document.execCommand('copy')) {
+          ok = true;
+        }
+        document.body.removeChild(ta);
+      }
+    } catch (e) {}
+    return ok;
+  };
+
+  window.octoCanShare = function () {
+    return !!(isMobile && navigator && typeof navigator.share === 'function');
+  };
+
+  window.octoShareInvite = function (title, text, url) {
+    var u = String(url == null ? '' : url);
+    if (navigator && typeof navigator.share === 'function') {
+      navigator.share({
+        title: String(title == null ? '' : title),
+        text: String(text == null ? '' : text),
+        url: u
+      }).catch(function (err) {
+        if (!err || err.name !== 'AbortError') {
+          window.octoCopyText(u);
+        }
+      });
+      return true;
+    }
+    return window.octoCopyText(u);
+  };
+
+  window.octoAnnounce = function (msg) {
+    var sr = document.getElementById('octo-sr-status');
+    if (sr) sr.textContent = String(msg == null ? '' : msg);
+  };
+
+  window.octoSetLang = function (lang) {
+    curLang = (lang === 'he') ? 'he' : 'en';
+    var isHe = (curLang === 'he');
+    if (document.documentElement) {
+      document.documentElement.lang = curLang;
+      document.documentElement.dir = isHe ? 'rtl' : 'ltr';
+    }
+    var cv = document.getElementById('canvas');
+    if (cv) {
+      cv.setAttribute('role', 'application');
+      cv.setAttribute('aria-label', isHe ? 'אוקטו באטל — משחק מכות תת-ימי' : 'Octo Battle — 8-Arm Underwater Fighting Game');
+    }
+    var rt = document.getElementById('rot-title');
+    var rs = document.getElementById('rot-sub');
+    if (rt && rs) {
+      rt.textContent = isHe ? 'סובב את המכשיר לרוחב' : 'Rotate to Landscape';
+      rt.setAttribute('dir', isHe ? 'rtl' : 'ltr');
+      rs.textContent = isHe ? 'Rotate to Landscape' : 'סובב את המכשיר לרוחב';
+      rs.setAttribute('dir', isHe ? 'ltr' : 'rtl');
+    }
+    var tip = document.getElementById('fs-tip');
+    if (tip) {
+      tip.setAttribute('dir', isHe ? 'rtl' : 'ltr');
+      var txtEl = document.getElementById('fs-tip-txt');
+      if (txtEl) {
+        if (isIos) {
+          txtEl.textContent = isHe
+            ? 'למסך מלא בלי פס דפדפן: לחץ שתף ⬆ ← הוסף למסך הבית'
+            : 'Fullscreen without browser bar: Share ⬆ → Add to Home Screen';
+        } else {
+          txtEl.textContent = isHe ? '⛶ לחץ למסך מלא' : '⛶ Tap for Fullscreen';
+        }
+      }
+    }
+  };
+
+  function isStandaloneOrFs() {
+    return window.navigator.standalone === true ||
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches ||
+      !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function hideTip(remember) {
+    var tip = document.getElementById('fs-tip');
+    if (tip) tip.style.display = 'none';
+    if (remember) {
+      try { sessionStorage.setItem('octo_fs_tip_dismissed', '1'); } catch (e) {}
+    }
+  }
+
+  window.octoToggleFullscreen = function () {
+    var docEl = document.documentElement;
+    var reqFs = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+    if (reqFs && !isIos) {
+      var curFs = document.fullscreenElement || document.webkitFullscreenElement;
+      if (curFs) {
+        var ex = document.exitFullscreen || document.webkitExitFullscreen;
+        if (ex) ex.call(document);
+      } else {
+        var res = reqFs.call(docEl);
+        if (res && typeof res.then === 'function') {
+          res.then(function () {
+            hideTip(false);
+            if (screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock('landscape').catch(function () {});
+            }
+          }).catch(function () {});
+        }
+      }
+      return;
+    }
+    if (isIos && !isStandaloneOrFs()) {
+      var tip = document.getElementById('fs-tip');
+      if (tip) tip.style.display = 'flex';
+    }
+  };
+
+  document.addEventListener('fullscreenchange', function () {
+    if (isStandaloneOrFs()) hideTip(false);
+    scheduleSync(true);
+  });
+  document.addEventListener('webkitfullscreenchange', function () {
+    if (isStandaloneOrFs()) hideTip(false);
+    scheduleSync(true);
+  });
+  window.addEventListener('resize', function () { scheduleSync(true); });
+  window.addEventListener('orientationchange', function () { scheduleSync(true); });
+  window.addEventListener('pageshow', function () { scheduleSync(true); });
+  window.addEventListener('load', function () { scheduleSync(true); });
+  window.addEventListener('scroll', function () { scheduleSync(false); }, { passive: true });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) scheduleSync(true);
+  });
+  if (screen.orientation && screen.orientation.addEventListener) {
+    screen.orientation.addEventListener('change', function () { scheduleSync(true); });
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', function () { scheduleSync(false); });
+    window.visualViewport.addEventListener('scroll', function () { scheduleSync(false); });
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    ensureSafeProbe();
+    syncCanvasSize();
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(syncCanvasSize);
+    }
+    setTimeout(syncCanvasSize, 200);
+    if (!document.getElementById('octo-sr-status')) {
+      var sr = document.createElement('div');
+      sr.id = 'octo-sr-status';
+      sr.className = 'sr-only';
+      sr.setAttribute('aria-live', 'polite');
+      sr.setAttribute('aria-atomic', 'true');
+      document.body.appendChild(sr);
+    }
+    if (!document.getElementById('rotate-overlay')) {
+      var d = document.createElement('div');
+      d.id = 'rotate-overlay';
+      d.setAttribute('role', 'status');
+      d.innerHTML = '<svg class="octo-rot-svg" viewBox="0 0 160 160" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+        + '<rect x="26" y="52" width="108" height="56" rx="10" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="2.5" stroke-dasharray="6 5"/>'
+        + '<g class="octo-rot-phone">'
+        + '<rect x="52" y="26" width="56" height="108" rx="10" fill="#0c2442" stroke="#38bdf8" stroke-width="4"/>'
+        + '<rect x="58" y="36" width="44" height="84" rx="4" fill="#07172b"/>'
+        + '<rect x="72" y="30" width="16" height="3" rx="1.5" fill="#38bdf8" fill-opacity="0.7"/>'
+        + '<rect x="70" y="124" width="20" height="3.5" rx="1.75" fill="#bae6fd" fill-opacity="0.85"/>'
+        + '</g>'
+        + '<g class="octo-rot-arrow">'
+        + '<path d="M 44 40 A 52 52 0 0 0 28 86" stroke="#ffd166" stroke-width="4.5" stroke-linecap="round"/>'
+        + '<polyline points="20,76 28,89 39,79" stroke="#ffd166" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>'
+        + '</g>'
+        + '</svg>'
+        + '<div id="rot-title" class="octo-rot-title">Rotate to Landscape</div>'
+        + '<div id="rot-sub" class="octo-rot-sub" dir="rtl">סובב את המכשיר לרוחב</div>';
+      document.body.appendChild(d);
+    }
+    window.octoSetLang(curLang);
+    if (isMobile && !document.getElementById('fs-tip')) {
+      var tip = document.createElement('div');
+      tip.id = 'fs-tip';
+      tip.setAttribute('dir', 'ltr');
+      var txtEl;
+      if (isIos) {
+        txtEl = document.createElement('span');
+        txtEl.id = 'fs-tip-txt';
+      } else {
+        txtEl = document.createElement('button');
+        txtEl.id = 'fs-tip-txt';
+        txtEl.type = 'button';
+        txtEl.addEventListener('click', function () { window.octoToggleFullscreen(); });
+      }
+      var closeBtn = document.createElement('button');
+      closeBtn.id = 'fs-tip-close';
+      closeBtn.type = 'button';
+      closeBtn.textContent = '✕';
+      closeBtn.addEventListener('click', function () { hideTip(true); });
+      var instBtn = document.createElement('button');
+      instBtn.id = 'pwa-install-btn';
+      instBtn.type = 'button';
+      instBtn.textContent = (curLang === 'he') ? 'התקן' : 'Install';
+      instBtn.addEventListener('click', function () {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        deferredInstallPrompt.userChoice.finally(function () {
+          deferredInstallPrompt = null;
+          instBtn.style.display = 'none';
+        });
+      });
+      tip.appendChild(txtEl);
+      tip.appendChild(instBtn);
+      tip.appendChild(closeBtn);
+      document.body.appendChild(tip);
+      window.octoSetLang(curLang);
+
+      var dismissed = false;
+      try { dismissed = sessionStorage.getItem('octo_fs_tip_dismissed') === '1'; } catch (e) {}
+      if (!dismissed && !isStandaloneOrFs()) {
+        tip.style.display = 'flex';
+      }
+    }
+    var statusEl = document.getElementById('status');
+    if (statusEl && !document.getElementById('octo-load-emblem')) {
+      var emb = document.createElement('div');
+      emb.id = 'octo-load-emblem';
+      emb.setAttribute('aria-hidden', 'true');
+      emb.innerHTML = '<svg viewBox="0 0 80 80" width="92" height="92" fill="none" xmlns="http://www.w3.org/2000/svg">'
+        + '<g class="octo-load-ring">'
+        + '<circle cx="40" cy="40" r="35" stroke="#38bdf8" stroke-width="2.4" stroke-dasharray="9 6" stroke-opacity="0.78"/>'
+        + '<circle cx="40" cy="5" r="2.8" fill="#ffd166"/>'
+        + '<circle cx="40" cy="75" r="2.8" fill="#38bdf8"/>'
+        + '</g>'
+        + '<ellipse cx="40" cy="33" rx="16" ry="15" fill="#0ea5e9" fill-opacity="0.34" stroke="#7dd3fc" stroke-width="2.8"/>'
+        + '<circle cx="34" cy="34" r="2.8" fill="#e0f2fe"/>'
+        + '<circle cx="46" cy="34" r="2.8" fill="#e0f2fe"/>'
+        + '<path d="M26 42 C20 48, 17 55, 21 60 M31 45 C27 52, 27 59, 31 64 M37 47 C36 55, 34 61, 37 66 M43 47 C44 55, 46 61, 43 66 M49 45 C53 52, 53 59, 49 64 M54 42 C60 48, 63 55, 59 60" stroke="#ffd166" stroke-width="2.6" stroke-linecap="round"/>'
+        + '</svg>';
+      statusEl.appendChild(emb);
+      var pctEl = document.createElement('div');
+      pctEl.id = 'octo-load-pct';
+      pctEl.textContent = '0%';
+      statusEl.appendChild(pctEl);
+      var tipEl = document.createElement('div');
+      tipEl.id = 'octo-load-tip';
+      var isHeLoad = (curLang === 'he');
+      tipEl.setAttribute('dir', isHeLoad ? 'rtl' : 'ltr');
+      var loadTips = isHeLoad
+        ? ['החזק אחורה לחסימה • תזמן חסימה לפרפקט פרי', 'קדימה+חזקה = מכת על • למטה+חזקה = סוויפ נמוך', 'פגע בהתאוששות היריב להפעלת עונש נגד (+18%)', 'לחץ לפיתה כדי לשבור קיר וליפול לבטן הספינה']
+        : ['Hold Back to Guard • Tap Back just in time for Perfect Parry', 'Forward+Heavy = Overhead • Down+Heavy = Low Sweep', 'Strike recovery frames for Punish Counter (+18% DMG)', 'Corner Wall Breaks plunge into the Sunken Galleon Hold'];
+      var tipIdx = 0;
+      tipEl.textContent = loadTips[0];
+      statusEl.appendChild(tipEl);
+      var progEl = document.getElementById('status-progress');
+      var tickMs = 0;
+      var pollId = setInterval(function () {
+        if (!statusEl || statusEl.style.display === 'none' || !document.body.contains(statusEl)) {
+          clearInterval(pollId);
+          return;
+        }
+        if (progEl && progEl.max > 0) {
+          var p = Math.min(100, Math.round((progEl.value / progEl.max) * 100));
+          pctEl.textContent = p + '%';
+        }
+        tickMs += 100;
+        if (tickMs >= 2600) {
+          tickMs = 0;
+          tipIdx = (tipIdx + 1) % loadTips.length;
+          tipEl.textContent = loadTips[tipIdx];
+        }
+      }, 100);
+      if (window.MutationObserver) {
+        var mo = new MutationObserver(function () {
+          if (statusEl.style.display === 'none' || statusEl.style.visibility === 'hidden') {
+            clearInterval(pollId);
+            mo.disconnect();
+          }
+        });
+        mo.observe(statusEl, { attributes: true, attributeFilter: ['style', 'class'] });
+      }
+    }
+  });
+})();
+</script>
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":8897452,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
