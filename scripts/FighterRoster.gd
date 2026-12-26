@@ -634,7 +634,7 @@ static func get_all() -> Array[Dictionary]:
 			"quote_he": "\"כל זרם מוצא בסוף את הסדק בהגנה שלך.\"",
 			"quote_en": "\"Every tide eventually finds the crack in your guard.\"",
 			"bio_he": "אקווה היא אמנית אמנויות לחימה תת-ימיות שגדלה במקדשים השקועים ושם הקדישה את חייה לשליטה בהרמוניה של הזרמים. גופה השקוף-למחצה נע בחן זורם שמאפשר לה לגלוש מתחת לקליעי היריב, להצליף בשוטי מים ארוכים ולשחרר נחשולי צונאמי סוחפים.",
-			"bio_en": "Raised in the sunken coastal temples, Aqua dedicated his life to mastering the rhythmic flow of ocean currents. Moving with graceful wushu precision, his crystalline body slides smoothly beneath incoming fire while unleashing long hydro whips and crashing multi-hit tsunami waves.",
+			"bio_en": "Raised in the sunken coastal temples, Aqua dedicated her life to mastering the rhythmic flow of ocean currents. Moving with graceful wushu precision, her crystalline body slides smoothly beneath incoming fire while unleashing long hydro whips and crashing multi-hit tsunami waves.",
 			"traits_he": ["חמיקת גלישה מירי", "הדיפה משופרת + ריפוי", "זרימת צונאמי"],
 			"traits_en": ["Slide Evades Shots", "Extended Parry + Heal", "Tsunami Flow"],
 			"max_hp": 1285,

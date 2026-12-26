@@ -2,7 +2,7 @@ extends Node
 ## Studio-grade layered Foley SFX, spatial stereo panning, underwater ambience, vocalizations,
 ## extended arcade announcer, musical stingers, and adaptive multi-layer soundtrack engine.
 ## Supports Web Audio gesture unlocking, LRU BGM stream eviction on WebGL, dual-deck crossfades
-## (Desktop) or single-track climax switching (Web), and controller rumble.
+## on both Desktop and Web, and controller rumble.
 
 const SAMPLE_RATE: int = 44100
 const BASE_BGM_DB: float = -6.0
@@ -194,10 +194,6 @@ var _duck_current: float = 1.0
 var _announcer_last_prio: int = 0
 var _announcer_flavor_cd: float = 0.0
 var _bgm_climax_playing: bool = false
-var _web_swap_pending_path: String = ""
-var _web_swap_fade: float = 1.0
-var _web_intense_active: bool = false
-var _web_switch_cd: float = 0.0
 var _web_audio_unlocked: bool = false
 var _is_web: bool = false
 var _cached_joypads: Array[int] = []
@@ -519,9 +515,6 @@ func play_bgm(track_name: String) -> void:
 	_current_bgm = canonical
 	_climax_active = false
 	_bgm_climax_playing = false
-	_web_swap_pending_path = ""
-	_web_swap_fade = 1.0
-	_web_intense_active = false
 	_intensity_target = 0.0
 
 	if _is_web and not _web_audio_unlocked:
@@ -562,7 +555,8 @@ func _switch_desktop_bgm_stream(next_st: AudioStream) -> void:
 		bgm_intense_player.stream = null
 	bgm_player.stream = next_st
 	bgm_player.pitch_scale = 1.0
-	bgm_player.volume_db = (BASE_BGM_DB + _get_music_vol_db()) if _xfade_t >= 1.0 else -60.0
+	var muf_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
+	bgm_player.volume_db = (BASE_BGM_DB + _get_music_vol_db() + muf_db) if _xfade_t >= 1.0 else -60.0
 	bgm_player.play(0.0)
 
 
@@ -571,13 +565,9 @@ func stop_bgm() -> void:
 	_current_bgm = ""
 	_climax_active = false
 	_bgm_climax_playing = false
-	_web_swap_pending_path = ""
-	_web_swap_fade = 1.0
 	_intensity_target = 0.0
 	_intensity_current = 0.0
 	_muffled_target = false
-	_web_intense_active = false
-	_web_switch_cd = 0.0
 	for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
 		if p != null:
 			p.stop()
@@ -698,7 +688,6 @@ func set_music_climax(active: bool) -> void:
 	if want_climax == _bgm_climax_playing:
 		return
 	_bgm_climax_playing = want_climax
-	_web_intense_active = want_climax
 	if not _is_music_audible():
 		return
 	if _is_web and not _web_audio_unlocked:
