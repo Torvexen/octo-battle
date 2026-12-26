@@ -654,7 +654,7 @@ const STRINGS: Dictionary = {
 		"super_sub_zephyr": "EYE OF THE TYPHOON",
 		"super_sub_terra": "TECTONIC CATACLYSM",
 		"super_sub_blaze": "VOLCANIC ERUPTION",
-		"super_sub_aqua": "TSUNAMI SOVEREIGN",
+		"super_sub_aqua": "EIGHT-SEAS TSUNAMI",
 		"super_sub_kraken": "PRIMORDIAL MAW",
 		"momentum_tag": "MOMENTUM",
 		"arms_locked": "Tied",

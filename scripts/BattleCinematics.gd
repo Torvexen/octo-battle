@@ -683,13 +683,24 @@ static func _draw_super_backdrop(canvas: CanvasItem, sc: Dictionary) -> void:
 			if GameState.tex_mist_puff != null:
 				canvas.draw_texture_rect(GameState.tex_mist_puff, Rect2(def_a.x - 240.0, Fighter.FLOOR_Y - 120.0, 480.0, 180.0), false, Color(1.0, 0.32, 0.08, 0.56 * intensity))
 		"aqua":
+			var dir_x: float = float(sc.get("dir", 1.0))
+			var wx: float = lerpf(mid_pt.x - dir_x * 260.0, def_a.x + dir_x * 120.0, prog)
 			if GameState.tex_water_plume != null:
-				var dir_x: float = float(sc.get("dir", 1.0))
-				var wx: float = lerpf(mid_pt.x - dir_x * 260.0, def_a.x + dir_x * 120.0, prog)
 				canvas.draw_set_transform(Vector2(wx, Fighter.FLOOR_Y - 140.0), 0.0, Vector2(dir_x, 1.0))
-				canvas.draw_texture_rect(GameState.tex_water_plume, Rect2(-220.0, -195.0, 440.0, 380.0), false, Color(0.28, 0.82, 1.0, 0.80 * intensity))
-				canvas.draw_texture_rect(GameState.tex_water_plume, Rect2(-150.0, -145.0, 300.0, 290.0), false, Color(0.84, 0.98, 1.0, 0.62 * intensity))
+				canvas.draw_texture_rect(GameState.tex_water_plume, Rect2(-240.0, -210.0, 480.0, 405.0), false, Color(0.10, 0.54, 0.88, 0.82 * intensity))
+				canvas.draw_texture_rect(GameState.tex_water_plume, Rect2(-165.0, -160.0, 330.0, 310.0), false, Color(0.36, 0.86, 1.0, 0.72 * intensity))
+				canvas.draw_texture_rect(GameState.tex_water_plume, Rect2(-115.0, -118.0, 230.0, 230.0), false, Color(0.88, 0.99, 1.0, 0.54 * intensity))
 				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if GameState.tex_slash_arc != null:
+				# Dual curling Hokusai foam crests sweeping overhead and forward
+				canvas.draw_set_transform(Vector2(wx + dir_x * 36.0, Fighter.FLOOR_Y - 220.0), dir_x * 0.42, Vector2(dir_x * 1.18, 0.92))
+				canvas.draw_texture_rect(GameState.tex_slash_arc, Rect2(-260.0, -90.0, 520.0, 180.0), false, Color(0.84, 0.98, 1.0, 0.86 * intensity))
+				canvas.draw_set_transform(Vector2(wx + dir_x * 84.0, Fighter.FLOOR_Y - 165.0), dir_x * 0.72, Vector2(dir_x * 0.95, 0.78))
+				canvas.draw_texture_rect(GameState.tex_slash_arc, Rect2(-210.0, -78.0, 420.0, 156.0), false, Color(1.0, 1.0, 1.0, 0.78 * intensity))
+				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if GameState.tex_mist_puff != null:
+				canvas.draw_texture_rect(GameState.tex_mist_puff, Rect2(wx - 250.0, Fighter.FLOOR_Y - 108.0, 500.0, 152.0), false, Color(0.86, 0.98, 1.0, 0.68 * intensity))
+				canvas.draw_texture_rect(GameState.tex_mist_puff, Rect2(wx + dir_x * 95.0 - 150.0, Fighter.FLOOR_Y - 235.0, 300.0, 160.0), false, Color(0.92, 0.99, 1.0, 0.56 * intensity))
 		_: # kraken
 			if GameState.tex_vortex_ring != null:
 				var mr: float = 310.0 + sin(t * 7.0) * 24.0

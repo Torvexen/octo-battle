@@ -1034,7 +1034,8 @@ func _draw() -> void:
 		var d_col: Color = dec["col"]
 		if str(dec["kind"]) == "crack":
 			if GameState.tex_floor_crack != null:
-				draw_texture_rect(GameState.tex_floor_crack, Rect2(dx - 88.0, Fighter.FLOOR_Y - 18.0, 176.0, 54.0), false, Color(1.0, 1.0, 1.0, 0.85 * d_a))
+				var ct_d: Color = _get_stage_crack_tint()
+				draw_texture_rect(GameState.tex_floor_crack, Rect2(dx - 88.0, Fighter.FLOOR_Y - 18.0, 176.0, 54.0), false, Color(ct_d.r, ct_d.g, ct_d.b, 0.78 * d_a))
 			else:
 				var c_col := Color(0.05, 0.08, 0.14, 0.72 * d_a)
 				draw_line(Vector2(dx - 38.0, Fighter.FLOOR_Y + 4.0), Vector2(dx, Fighter.FLOOR_Y - 2.0), c_col, 3.5, true)
@@ -1210,25 +1211,32 @@ func _draw_arena_walls(aa: bool) -> void:
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		if side_idx == 0:
-			var left_ext_edge: float = x_sh - draw_w + 18.0
+			var left_ext_edge: float = x_sh - draw_w + 8.0
 			if left_ext_edge > outer_left:
-				draw_rect(Rect2(outer_left, y_top - 40.0, left_ext_edge - outer_left, draw_h + 40.0), outer_rock_col)
+				var ext_w_l: float = left_ext_edge - outer_left
+				draw_rect(Rect2(outer_left, y_top - 40.0, ext_w_l, draw_h + 40.0), outer_rock_col)
 				if wall_tex != null:
-					var tx_l: float = x_sh - draw_w + 14.0
-					var step_i: int = 0
+					var core_src_w_l: float = float(wall_tex.get_width()) * 0.28
+					var core_src_l := Rect2(0.0, 0.0, core_src_w_l, float(wall_tex.get_height()))
+					var seg_w_l: float = maxf(64.0, draw_w * 0.34)
+					var tx_l: float = left_ext_edge
+					var step_l: int = 0
 					while tx_l > outer_left:
-						var seg_w: float = draw_w
-						var seg_x: float = tx_l - seg_w
-						var shade: float = maxf(0.32, 0.66 - float(step_i) * 0.14)
-						var tint := Color(shade * 0.90, shade * 0.98, minf(1.0, shade * 1.08), 1.0)
-						if step_i % 2 == 0:
+						var seg_x_l: float = tx_l - seg_w_l
+						if step_l % 2 == 0:
 							draw_set_transform(Vector2(tx_l, 0.0), 0.0, Vector2(-1.0, 1.0))
-							draw_texture_rect(wall_tex, Rect2(0.0, y_top, seg_w, draw_h), false, tint)
+							draw_texture_rect_region(wall_tex, Rect2(0.0, y_top, seg_w_l, draw_h), core_src_l, Color.WHITE)
 							draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 						else:
-							draw_texture_rect(wall_tex, Rect2(seg_x, y_top, seg_w, draw_h), false, tint)
-						tx_l = seg_x + 14.0
-						step_i += 1
+							draw_texture_rect_region(wall_tex, Rect2(seg_x_l, y_top, seg_w_l, draw_h), core_src_l, Color.WHITE)
+						tx_l = seg_x_l
+						step_l += 1
+				# Smooth 3-step outward cavern shadow gradient (zero hard vertical seam!)
+				var g_alphas: Array[float] = [0.20, 0.44, 0.68]
+				var band_w_l: float = ext_w_l / 3.0
+				for bi in range(3):
+					var bx_l: float = left_ext_edge - band_w_l * float(bi + 1)
+					draw_rect(Rect2(bx_l, y_top - 40.0, band_w_l + 1.0, draw_h + 40.0), Color(outer_rock_col.r, outer_rock_col.g, outer_rock_col.b, g_alphas[bi]))
 			var w_rect_l := Rect2(x_sh - draw_w, y_top, draw_w, draw_h)
 			if wall_tex != null:
 				draw_texture_rect(wall_tex, w_rect_l, false)
@@ -1237,24 +1245,30 @@ func _draw_arena_walls(aa: bool) -> void:
 				if imp_f > 0.01:
 					draw_texture_rect(wall_cracked_tex, w_rect_l, false, Color(1.0, 0.96, 0.85, imp_f * 0.42))
 		else:
-			var right_start: float = x_sh + draw_w - 18.0
+			var right_start: float = x_sh + draw_w - 8.0
 			if right_start < outer_right:
-				draw_rect(Rect2(right_start, y_top - 40.0, outer_right - right_start, draw_h + 40.0), outer_rock_col)
+				var ext_w_r: float = outer_right - right_start
+				draw_rect(Rect2(right_start, y_top - 40.0, ext_w_r, draw_h + 40.0), outer_rock_col)
 				if wall_tex != null:
-					var tx_r: float = x_sh + draw_w - 14.0
-					var step_i: int = 0
+					var core_src_w_r: float = float(wall_tex.get_width()) * 0.28
+					var core_src_r := Rect2(0.0, 0.0, core_src_w_r, float(wall_tex.get_height()))
+					var seg_w_r: float = maxf(64.0, draw_w * 0.34)
+					var tx_r: float = right_start
+					var step_r: int = 0
 					while tx_r < outer_right:
-						var seg_w: float = draw_w
-						var shade: float = maxf(0.32, 0.66 - float(step_i) * 0.14)
-						var tint := Color(shade * 0.90, shade * 0.98, minf(1.0, shade * 1.08), 1.0)
-						if step_i % 2 == 0:
-							draw_texture_rect(wall_tex, Rect2(tx_r, y_top, seg_w, draw_h), false, tint)
+						if step_r % 2 == 0:
+							draw_texture_rect_region(wall_tex, Rect2(tx_r, y_top, seg_w_r, draw_h), core_src_r, Color.WHITE)
 						else:
-							draw_set_transform(Vector2(tx_r + seg_w, 0.0), 0.0, Vector2(-1.0, 1.0))
-							draw_texture_rect(wall_tex, Rect2(0.0, y_top, seg_w, draw_h), false, tint)
+							draw_set_transform(Vector2(tx_r + seg_w_r, 0.0), 0.0, Vector2(-1.0, 1.0))
+							draw_texture_rect_region(wall_tex, Rect2(0.0, y_top, seg_w_r, draw_h), core_src_r, Color.WHITE)
 							draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-						tx_r += seg_w - 14.0
-						step_i += 1
+						tx_r += seg_w_r
+						step_r += 1
+				var g_alphas_r: Array[float] = [0.20, 0.44, 0.68]
+				var band_w_r: float = ext_w_r / 3.0
+				for bi in range(3):
+					var bx_r: float = right_start + band_w_r * float(bi)
+					draw_rect(Rect2(bx_r, y_top - 40.0, band_w_r + 1.0, draw_h + 40.0), Color(outer_rock_col.r, outer_rock_col.g, outer_rock_col.b, g_alphas_r[bi]))
 			var w_rect_r := Rect2(-draw_w, y_top, draw_w, draw_h)
 			draw_set_transform(Vector2(x_sh, 0.0), 0.0, Vector2(-1.0, 1.0))
 			if wall_tex != null:
@@ -1355,6 +1369,17 @@ func _draw_wall_crumbs(aa: bool) -> void:
 			draw_polyline(poly, Color(0.05, 0.06, 0.10, a * 0.85), 1.6, aa)
 
 
+func _get_stage_crack_tint() -> Color:
+	match stage_id:
+		GameState.StageId.SUNKEN_TEMPLE:
+			return Color(0.42, 0.62, 0.66, 1.0)
+		GameState.StageId.ABYSSAL_TRENCH, GameState.StageId.KRAKEN_THRONE:
+			return Color(0.36, 0.46, 0.68, 1.0)
+		GameState.StageId.SUNKEN_GALLEON:
+			return Color(0.38, 0.30, 0.22, 1.0)
+	return Color(0.58, 0.44, 0.28, 1.0)
+
+
 func _draw_battle_scars() -> void:
 	for sc in battle_scars:
 		var sx: float = float(sc["x"])
@@ -1383,9 +1408,10 @@ func _draw_battle_scars() -> void:
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			_: # crater
 				if GameState.tex_ink_puddle != null:
-					draw_texture_rect(GameState.tex_ink_puddle, Rect2(sx - 84.0 * sm, Fighter.FLOOR_Y - 12.0, 168.0 * sm, 40.0), false, Color(0.04, 0.06, 0.10, 0.48))
+					draw_texture_rect(GameState.tex_ink_puddle, Rect2(sx - 84.0 * sm, Fighter.FLOOR_Y - 12.0, 168.0 * sm, 40.0), false, Color(0.04, 0.06, 0.10, 0.44))
 				if GameState.tex_floor_crack != null:
-					draw_texture_rect(GameState.tex_floor_crack, Rect2(sx - 96.0 * sm, Fighter.FLOOR_Y - 18.0, 192.0 * sm, 56.0), false, Color(0.95, 0.96, 1.0, 0.82))
+					var ct_s: Color = _get_stage_crack_tint()
+					draw_texture_rect(GameState.tex_floor_crack, Rect2(sx - 96.0 * sm, Fighter.FLOOR_Y - 18.0, 192.0 * sm, 56.0), false, Color(ct_s.r, ct_s.g, ct_s.b, 0.74))
 				if GameState.tex_rock_shard != null:
 					for pb in sc.get("pebbles", []):
 						var pr: float = float(pb["r"]) * 0.82

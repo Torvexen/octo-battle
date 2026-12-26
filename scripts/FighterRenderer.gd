@@ -36,7 +36,7 @@ const EYE_ANCHORS: Dictionary = {
 
 const PALETTE1_SHADER_PARAMS: Dictionary = {
 	"titan":  {"hue":  0.54, "sat": 1.08, "val": 1.02, "tint": Color("#38bdf8"), "mix": 0.24},
-	"spark":  {"hue": -0.14, "sat": 1.15, "val": 1.15, "tint": Color("#22d3ee"), "mix": 0.25},
+	"spark":  {"hue":  0.44, "sat": 1.15, "val": 1.02, "tint": Color("#38bdf8"), "mix": 0.24},
 	"mirage": {"hue":  0.35, "sat": 0.72, "val": 0.78, "tint": Color("#c084fc"), "mix": 0.32},
 	"cloud":  {"hue":  0.22, "sat": 1.25, "val": 0.96, "tint": Color("#fb7185"), "mix": 0.24},
 	"zephyr": {"hue": -0.14, "sat": 1.35, "val": 0.95, "tint": Color("#34d399"), "mix": 0.28},
@@ -332,8 +332,9 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	var rim_base: Color = f.data["colors"]["accent"]
 	var rim_c: Color = rim_base.lerp(Color.WHITE, 0.45)
 	var is_dark_stage: bool = (st_id == GameState.StageId.ABYSSAL_TRENCH or st_id == GameState.StageId.KRAKEN_THRONE or st_id == GameState.StageId.SUNKEN_GALLEON)
-	var is_aqua_on_coral: bool = (st_id == GameState.StageId.CORAL_REEF and str(f.data.get("codename", "")) == "aqua")
-	var stage_rim_str: float = 0.42 if (is_dark_stage or is_aqua_on_coral) else 0.26
+	var is_same_hue_coral: bool = (st_id == GameState.StageId.CORAL_REEF and str(f.data.get("codename", "")) in ["aqua", "titan"])
+	var stage_rim_str: float = (0.50 if (is_dark_stage or is_same_hue_coral) else 0.34) if f._use_web_fast_render else (0.42 if (is_dark_stage or is_same_hue_coral) else 0.26)
+	var web_outline_str: float = 0.58 if f._use_web_fast_render else 0.0
 
 	if f._mantle_sprite != null and f._has_painted_mantle:
 		f._mantle_sprite.visible = true
@@ -363,6 +364,7 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 			f._mantle_mat.set_shader_parameter("sway_zone", lay.get("sway_zone", Vector4(0.36, 0.0, 0.016, 0.0)))
 			f._mantle_mat.set_shader_parameter("rim_color", rim_c)
 			f._mantle_mat.set_shader_parameter("rim_strength", stage_rim_str)
+			f._mantle_mat.set_shader_parameter("outline_strength", web_outline_str)
 			if f._use_web_fast_render:
 				f._mantle_mat.set_shader_parameter("flash_color", f.flash_color)
 				f._mantle_mat.set_shader_parameter("flash_amount", flash_amt)
@@ -380,6 +382,7 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	if f._tentacle_mat != null and f._has_painted_tentacles:
 		f._tentacle_mat.set_shader_parameter("rim_color", rim_c)
 		f._tentacle_mat.set_shader_parameter("rim_strength", stage_rim_str)
+		f._tentacle_mat.set_shader_parameter("outline_strength", web_outline_str)
 		if f._use_web_fast_render:
 			f._tentacle_mat.set_shader_parameter("flash_color", f.flash_color)
 			f._tentacle_mat.set_shader_parameter("flash_amount", flash_amt)

@@ -16,6 +16,7 @@ uniform float rage_amount = 0.0;
 uniform float body_alpha = 1.0;
 uniform vec4 rim_color : source_color = vec4(0.75, 0.94, 1.0, 1.0);
 uniform float rim_strength = 0.0;
+uniform float outline_strength = 0.0;
 
 // Living tissue & secondary accessory animation uniforms (collar at UV.y >= 0.86 remains locked)
 uniform float breath_phase = 0.0;
@@ -112,15 +113,23 @@ void fragment() {
 		rgb = mix(rgb, flash_color.rgb, clamp(flash_amount, 0.0, 0.90));
 	}
 
-	// Subtle rim-light silhouette edge for crisp figure-ground pop on dark/same-hue stages.
-	if (rim_strength > 0.01) {
-		vec2 px = TEXTURE_PIXEL_SIZE * 2.5;
+	// Crisp silhouette contour (Web fast-render replacement for CanvasGroup) + rim-light figure-ground pop.
+	if (rim_strength > 0.01 || outline_strength > 0.01) {
+		vec2 px = TEXTURE_PIXEL_SIZE * 2.6;
 		float a_l = texture(TEXTURE, uv + vec2(-px.x, 0.0)).a;
 		float a_r = texture(TEXTURE, uv + vec2(px.x, 0.0)).a;
 		float a_u = texture(TEXTURE, uv + vec2(0.0, -px.y)).a;
 		float a_d = texture(TEXTURE, uv + vec2(0.0, px.y)).a;
-		float edge = smoothstep(0.08, 0.85, clamp(1.0 - min(min(a_l, a_r), min(a_u, a_d)), 0.0, 1.0));
-		rgb += rim_color.rgb * edge * rim_strength;
+		float min_a = min(min(a_l, a_r), min(a_u, a_d));
+		float outer_contour = smoothstep(0.58, 0.08, min_a);
+		if (outline_strength > 0.01) {
+			rgb = mix(rgb, rgb * 0.24, outer_contour * outline_strength);
+		}
+		if (rim_strength > 0.01) {
+			float upper_bias = smoothstep(0.88, 0.16, uv.y);
+			float inner_rim = smoothstep(0.06, 0.82, clamp(1.0 - min_a, 0.0, 1.0)) * (0.45 + 0.55 * upper_bias);
+			rgb += rim_color.rgb * inner_rim * rim_strength;
+		}
 	}
 
 	COLOR = vec4(rgb, tex.a * COLOR.a * body_alpha);

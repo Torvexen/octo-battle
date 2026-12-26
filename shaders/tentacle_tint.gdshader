@@ -18,6 +18,7 @@ uniform float root_fade = 0.0; // UV.x fade width at torso joint (keep 0 inside 
 uniform float ao_min = 0.64;    // Minimum brightness multiplier at torso joint (u = 0)
 uniform vec4 rim_color : source_color = vec4(0.75, 0.94, 1.0, 1.0);
 uniform float rim_strength = 0.0;
+uniform float outline_strength = 0.0;
 
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -66,13 +67,21 @@ void fragment() {
 			rgb = mix(rgb, gold_tone, color_mask * warm_mask * 0.86);
 		}
 
-		// Smoothly feather the root edge and darken the joint where it emerges under the body/mantle.
+		// Smoothly feather the root edge, darken the torso joint, and add 3D cylindrical volume shading.
 		float root_a = smoothstep(0.0, max(root_fade, 0.001), UV.x);
 		float ao = mix(ao_min, 1.0, smoothstep(0.0, 0.24, UV.x));
 		rgb *= ao;
+		float dorsal_hi = exp(-pow((UV.y - 0.30) / 0.16, 2.0)) * 0.09;
+		float ventral_sh = smoothstep(0.56, 0.92, UV.y) * 0.14;
+		rgb = rgb * (1.0 - ventral_sh) + vec3(dorsal_hi);
+		if (outline_strength > 0.01) {
+			float edge_dark = smoothstep(0.42, 0.50, abs(UV.y - 0.5));
+			rgb = mix(rgb, rgb * 0.28, edge_dark * outline_strength);
+		}
 		if (rim_strength > 0.01) {
+			float dorsal_rim = smoothstep(0.24, 0.06, UV.y);
 			float tent_edge = smoothstep(0.32, 0.50, abs(UV.y - 0.5));
-			rgb += rim_color.rgb * tent_edge * rim_strength * 0.85;
+			rgb += rim_color.rgb * max(tent_edge * 0.65, dorsal_rim) * rim_strength * 0.85;
 		}
 		out_alpha *= root_a;
 	}

@@ -1199,14 +1199,25 @@ func _curve_attack(
 			var tip_ec := root + Vector2(cos(ec_ang) * ec_rad, sin(ec_ang) * ec_rad * 0.58 + 12.0 * s)
 			return _build_bezier(root, root + Vector2(cos(ec_ang) * ec_rad * 0.42, -32.0 * s), tip_ec + Vector2(-cos(ec_ang) * 26.0 * s, -22.0 * s), tip_ec)
 		"super_tsunami":
-			# Surging high-cresting 8-arm wave sweep whipping forward in staggered sinusoidal crests
-			var ts_phase: float = prog * PI * 2.2 + float(slot) * 0.55
-			var ts_len: float = (196.0 + sin(ts_phase) * 28.0) * r * ext
-			var ts_y: float = (-42.0 + cos(ts_phase) * 58.0 + spread * 14.0) * s
-			var tip_ts := root + Vector2(f * ts_len, ts_y)
-			var p1_ts := root + Vector2(f * ts_len * 0.34, -76.0 * s + sin(ts_phase) * 26.0 * s)
-			var p2_ts := root + Vector2(f * ts_len * 0.72, ts_y - 34.0 * s)
-			return _build_bezier(root, p1_ts, p2_ts, tip_ts)
+			# Dual-tier sculpted Hokusai wave crest (upper 4 arms arch high & curl forward) + counter-swirling undertow (lower 4 arms)
+			if slot < 4:
+				var tier_t: float = float(slot) / 3.0
+				var crest_surge: float = sin(prog * PI * 1.45 + tier_t * 0.85)
+				var w_len: float = lerpf(145.0, 205.0, tier_t) * r * ext
+				var tip_y: float = lerpf(-92.0, -18.0, tier_t) * s + crest_surge * 24.0 * s
+				var tip_ts := root + Vector2(f * w_len, tip_y)
+				var p1_ts := root + Vector2(f * w_len * 0.28, lerpf(-118.0, -76.0, tier_t) * s - crest_surge * 14.0 * s)
+				var p2_ts := root + Vector2(f * w_len * 0.86, tip_y - (46.0 - tier_t * 14.0) * s)
+				return _build_bezier(root, p1_ts, p2_ts, tip_ts)
+			else:
+				var low_t: float = float(slot - 4) / 3.0
+				var vort_a: float = anim_time * 13.0 + low_t * TAU * 0.72
+				var u_len: float = lerpf(126.0, 178.0, low_t) * r * ext
+				var u_y: float = (18.0 + sin(vort_a) * 38.0 + (low_t - 0.5) * 26.0) * s
+				var tip_ut := root + Vector2(f * (u_len + cos(vort_a) * 22.0 * s), u_y)
+				var p1_ut := root + Vector2(f * u_len * 0.34, 34.0 * s - cos(vort_a) * 24.0 * s)
+				var p2_ut := root + Vector2(f * u_len * 0.72, u_y + sin(vort_a + 1.1) * 32.0 * s)
+				return _build_bezier(root, p1_ut, p2_ut, tip_ut)
 		"super_abyss":
 			var ab_ang: float = anim_time * 16.0 + float(slot) * (TAU / float(maxi(total, 1)))
 			var ab_rad: float = 178.0 * r * ext
