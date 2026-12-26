@@ -37,9 +37,18 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 	if s_inv > 0.0:
 		f.invuln_timer = maxf(f.invuln_timer, s_inv)
 
-	# Entangle Soft Friction: 2 tied arms add +3 frames (+0.05s) to heavy 4+ arm startups without ever locking buttons!
-	if f.entangled_arms >= 2 and int(m.get("arms_used", 1)) >= 4:
-		m["startup"] = float(m.get("startup", 0.12)) + 0.05
+	# 8-Arm Biomechanical Reserve Bonus: 4+ free reserve arms (and zero entangled) sharpen startup & boost power (+6%).
+	if f.arm_system != null and not bool(m.get("is_super", false)):
+		if f.arm_system.count_free >= 4 and f.entangled_arms == 0:
+			m["startup"] = maxf(0.06, float(m.get("startup", 0.12)) - 0.015)
+			if float(m.get("damage", 0.0)) > 0.0:
+				m["damage"] = float(m["damage"]) * 1.06
+			if float(m.get("proj_dmg", 0.0)) > 0.0:
+				m["proj_dmg"] = float(m["proj_dmg"]) * 1.06
+
+	# Entangle Friction: each tied arm adds +0.03s startup penalty to committed 3+ arm attacks.
+	if f.entangled_arms >= 1 and int(m.get("arms_used", 1)) >= 3:
+		m["startup"] = float(m.get("startup", 0.12)) + 0.03 * float(f.entangled_arms)
 
 	# 8-Arm Overwhelm: attacking straight from Jet Dash / Wall-Leap / Ink Surge boosts reach (+10%) & wall knockback (+15%)!
 	if f.overwhelm_timer > 0.0 and float(m.get("damage", 0.0)) > 0.0:
@@ -263,6 +272,7 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 				f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -130.0), f.data["colors"]["accent"], GameState.t("call_overpressure"))
 				var b2 := Projectile.new()
 				b2.setup(f.player_idx, "bubble", start_p + Vector2(-float(f.facing) * 18.0, -24.0), Vector2(float(f.facing) * 520.0, 45.0), dmg, 23.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.8, false)
+				b2.is_free_shot = free_shot
 				f.spawn_projectile.emit(b2)
 			SfxPlayer.play("bubble", 0.08, -6.0)
 		elif proj_kind == "shockwave":
@@ -682,6 +692,8 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 				return {"result": "hit", "damage": crush_dmg}
 			FighterTraits.on_terra_heavy_block(f, attacker, is_heavy, is_super)
 			var guard_drain: float = (24.0 if is_super else (16.0 if is_heavy else 7.5)) + (4.0 if f.entangled_arms > 0 else 0.0)
+			if f.arm_system != null and (f.arm_system.count_grd + f.arm_system.count_free) < 3:
+				guard_drain *= 1.25
 			f.guard_hp = maxf(0.0, f.guard_hp - guard_drain)
 			f.guard_regen_delay = 0.55
 			var chip_ratio: float = (0.20 if is_super else (0.14 if is_heavy else 0.0)) + (0.05 * float(f.entangled_arms) if f.entangled_arms > 0 else 0.0)

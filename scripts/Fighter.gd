@@ -916,7 +916,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 			if codename == "titan" and not bull_rush_hit_done and opponent != null and opponent.state != State.KO:
 				if get_hurtbox_world().intersects(opponent.get_hurtbox_world()):
 					bull_rush_hit_done = true
-					var r_rush: Dictionary = opponent.receive_hit(25.0, float(dash_dir), Vector2(360.0, -160.0), 0.30, 0.16, true, false, false, false, false, false, self)
+					var r_rush: Dictionary = opponent.receive_hit(48.0, float(dash_dir), Vector2(170.0, -110.0), 0.30, 0.16, true, false, false, false, false, false, self)
 					if str(r_rush["result"]) != "miss":
 						SfxPlayer.play("heavy_hit", 0.06, -5.0)
 						spawn_vfx.emit("hit_heavy", opponent.position + Vector2(0.0, -56.0), data["colors"]["accent"], "")
@@ -1145,6 +1145,13 @@ func _handle_neutral_state(
 	dash_triggered: bool
 ) -> void:
 	var spd: float = float(data["move_speed"]) * move_speed_bonus * (0.62 if ink_slow_timer > 0.0 else 1.0)
+	if arm_system != null:
+		if arm_system.count_move >= 4 and entangled_arms == 0:
+			spd *= 1.08
+		elif entangled_arms == 1:
+			spd *= 0.92
+		elif entangled_arms >= 2:
+			spd *= 0.84
 	if in_ink_veil:
 		spd *= 1.14
 	elif in_enemy_veil:

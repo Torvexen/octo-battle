@@ -308,36 +308,170 @@ func _run() -> void:
 	_chk(ep_txt.contains("progressive_web_app/display=1"), "PWA display must be set to standalone (1)")
 	print("COMBAT_FEEDBACK_PWA_OK adv_bad=%df" % adv_bad)
 
+	# 4e. Verify 8-Arm Biomechanical Reserve Bonus, Entangle Friction, and Guard Drain
+	var test_mv: Dictionary = {"tag": "test_8arm", "arms_used": 3, "startup": 0.16, "active": 0.10, "recovery": 0.20, "damage": 100.0}
+	ar.p1.setup(0, 0, false, 520.0, 1, 0, false)
+	ar.p1.entangled_arms = 0
+	ar.p1.arm_system.count_free = 2
+	fc_cls.begin_move(ar.p1, test_mv)
+	var base_startup: float = float(ar.p1.current_move["startup"])
+	var base_dmg: float = float(ar.p1.current_move["damage"])
+
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p1.entangled_arms = 0
+	ar.p1.arm_system.count_free = 4
+	fc_cls.begin_move(ar.p1, test_mv)
+	_chk(float(ar.p1.current_move["startup"]) <= base_startup - 0.014, "4+ free arms must reduce startup by 0.015s")
+	_chk(float(ar.p1.current_move["damage"]) >= base_dmg * 1.055, "4+ free arms must boost damage by +6%%")
+
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p1.arm_system.count_free = 2
+	ar.p1.entangled_arms = 2
+	fc_cls.begin_move(ar.p1, test_mv)
+	_chk(float(ar.p1.current_move["startup"]) >= base_startup + 0.055, "2 entangled arms must add +0.06s startup on 3+ arm move")
+
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p1.entangled_arms = 0
+	ar.p1.step_fighter(1.0 / 60.0, {"move_x": 1.0}, ar.p2, true)
+	var norm_vx: float = ar.p1.velocity.x
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p1.entangled_arms = 2
+	ar.p1.entangle_timer = 3.0
+	ar.p1.step_fighter(1.0 / 60.0, {"move_x": 1.0}, ar.p2, true)
+	var ent_vx: float = ar.p1.velocity.x
+	_chk(ent_vx < norm_vx * 0.90, "2 entangled arms must cut walk speed below 0.90x (ent=%.1f norm=%.1f)" % [ent_vx, norm_vx])
+
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p1.block_held = true
+	ar.p1.guard_hp = 100.0
+	ar.p1.arm_system.count_grd = 4
+	ar.p1.arm_system.count_free = 2
+	fc_cls.receive_hit(ar.p1, 50.0, -1.0, Vector2(120.0, 0.0), 0.30, 0.16, true, false, false, false, false, false, ar.p2)
+	var drain_full: float = 100.0 - ar.p1.guard_hp
+
+	ar.p1.reset_for_round(520.0, 1, false)
+	ar.p1.block_held = true
+	ar.p1.guard_hp = 100.0
+	ar.p1.arm_system.count_grd = 1
+	ar.p1.arm_system.count_free = 1
+	fc_cls.receive_hit(ar.p1, 50.0, -1.0, Vector2(120.0, 0.0), 0.30, 0.16, true, false, false, false, false, false, ar.p2)
+	var drain_low: float = 100.0 - ar.p1.guard_hp
+	_chk(drain_low >= drain_full * 1.20, "Guarding with <3 guard+free arms must drain >=1.20x guard_hp (low=%.1f full=%.1f)" % [drain_low, drain_full])
+	print("EIGHT_ARM_MECHANICS_OK drain_full=%.1f drain_low=%.1f norm_vx=%.1f ent_vx=%.1f" % [drain_full, drain_low, norm_vx, ent_vx])
+
 	ar.queue_free()
 	await process_frame
 
-	# 5. Cross-archetype AI-vs-AI round-duration balance check (Medium AI across all 8 playable fighters)
-	var pairs: Array = [[0, 1], [2, 5], [6, 7], [3, 4], [0, 4], [1, 5], [2, 6], [3, 7]]
-	var durs: Array[float] = []
-	for pair in pairs:
-		gs.p1_fighter_id = int(pair[0])
-		gs.p2_fighter_id = int(pair[1])
-		gs.ai_difficulty = gs.AIDifficulty.MEDIUM
-		var sim_ar = arena_cls.new()
-		root.add_child(sim_ar)
-		await process_frame
-		sim_ar.p1.finish_round_intro()
-		sim_ar.p2.finish_round_intro()
-		sim_ar.phase = sim_ar.Phase.FIGHTING
-		var ai1 = ai_cls.new(gs.AIDifficulty.MEDIUM, false)
-		var ai2 = ai_cls.new(gs.AIDifficulty.MEDIUM, false)
-		var t_sim: float = 0.0
-		var dt_s: float = 1.0 / 60.0
-		while t_sim < 65.0 and sim_ar.phase == sim_ar.Phase.FIGHTING:
-			var i1: Dictionary = ai1.compute_input(dt_s, sim_ar.p1, sim_ar.p2, sim_ar.projectiles, sim_ar.stage_props)
-			var i2: Dictionary = ai2.compute_input(dt_s, sim_ar.p2, sim_ar.p1, sim_ar.projectiles, sim_ar.stage_props)
-			sim_ar._step_fighting_tick(dt_s, i1, i2)
-			t_sim += dt_s
-		durs.append(t_sim)
-		_chk(t_sim >= 18.0, "Matchup %s ended too fast: %.2fs" % [str(pair), t_sim])
-		print("BALANCE_SIM %s -> %.2fs (p1=%.0f/%.0f, p2=%.0f/%.0f)" % [str(pair), t_sim, sim_ar.p1.hp, sim_ar.p1.max_hp, sim_ar.p2.hp, sim_ar.p2.max_hp])
-		sim_ar.queue_free()
-		await process_frame
+	# 5. Full 56-round Medium 8x8 Round-Robin + 16-round Light-Spam Bot check (with proper hitstop_timer decrement!)
+	gs.game_mode = gs.GameMode.VS_AI
+	gs.stage_id = gs.StageId.CORAL_REEF
+	gs.touch_mode = gs.TouchMode.OFF
+	gs.ai_difficulty = gs.AIDifficulty.MEDIUM
+	var sim_ar = arena_cls.new()
+	root.add_child(sim_ar)
+	await process_frame
+
+	var dt_s: float = 1.0 / 60.0
+	var wins_rr: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+	var games_rr: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+	var ko_cnt: int = 0
+	var total_dur: float = 0.0
+	seed(202612)
+	for i in range(8):
+		for j in range(8):
+			if i == j:
+				continue
+			sim_ar.round_num = 1
+			sim_ar.p1_wins = 0
+			sim_ar.p2_wins = 0
+			sim_ar.round_clock = 99.0
+			sim_ar.hitstop_timer = 0.0
+			sim_ar.super_cine_active = false
+			sim_ar.clash_cooldown = 0.0
+			sim_ar._clear_projectiles()
+			sim_ar.p1.setup(0, i, true, 360.0, 1, 0, false)
+			sim_ar.p2.setup(1, j, true, 920.0, -1, 1, false)
+			sim_ar.p1.finish_round_intro()
+			sim_ar.p2.finish_round_intro()
+			sim_ar.phase = sim_ar.Phase.FIGHTING
+			var ai1 = ai_cls.new(gs.AIDifficulty.MEDIUM, false)
+			var ai2 = ai_cls.new(gs.AIDifficulty.MEDIUM, false)
+			var t_sim: float = 0.0
+			while t_sim < 99.0 and sim_ar.phase == sim_ar.Phase.FIGHTING:
+				if sim_ar.hitstop_timer > 0.0:
+					sim_ar.hitstop_timer = maxf(0.0, sim_ar.hitstop_timer - dt_s)
+					t_sim += dt_s
+					continue
+				var i1: Dictionary = ai1.compute_input(dt_s, sim_ar.p1, sim_ar.p2, sim_ar.projectiles, sim_ar.stage_props)
+				var i2: Dictionary = ai2.compute_input(dt_s, sim_ar.p2, sim_ar.p1, sim_ar.projectiles, sim_ar.stage_props)
+				sim_ar._step_fighting_tick(dt_s, i1, i2)
+				t_sim += dt_s
+			if sim_ar.p1.hp <= 0.0 or sim_ar.p2.hp <= 0.0:
+				ko_cnt += 1
+			total_dur += t_sim
+			games_rr[i] += 1
+			games_rr[j] += 1
+			var p1_pct: float = sim_ar.p1.hp / maxf(sim_ar.p1.max_hp, 1.0)
+			var p2_pct: float = sim_ar.p2.hp / maxf(sim_ar.p2.max_hp, 1.0)
+			if p1_pct >= p2_pct:
+				wins_rr[i] += 1
+			else:
+				wins_rr[j] += 1
+	var avg_dur: float = total_dur / 56.0
+	_chk(ko_cnt >= 40, "Medium 8x8 KO rate too low: %d/56" % ko_cnt)
+	_chk(avg_dur >= 12.0 and avg_dur <= 60.0, "Medium 8x8 avg_dur out of range: %.1fs" % avg_dur)
+	for k in range(8):
+		var wr: float = float(wins_rr[k]) / maxf(1.0, float(games_rr[k]))
+		_chk(wr >= 0.20 and wr <= 0.80, "Fighter %d WR %.1f%% outside [20%%, 80%%]" % [k, wr * 100.0])
+	print("BALANCE_RR_MEDIUM_OK ko=%d/56 avg_dur=%.1fs" % [ko_cnt, avg_dur])
+	sim_ar.queue_free()
+	await process_frame
+
+	var spam_ar = arena_cls.new()
+	root.add_child(spam_ar)
+	await process_frame
+	var spam_wins: int = 0
+	seed(777)
+	for opp_id in range(8):
+		for rep in range(2):
+			spam_ar.round_num = 1
+			spam_ar.p1_wins = 0
+			spam_ar.p2_wins = 0
+			spam_ar.round_clock = 99.0
+			spam_ar.hitstop_timer = 0.0
+			spam_ar.super_cine_active = false
+			spam_ar.clash_cooldown = 0.0
+			spam_ar._clear_projectiles()
+			spam_ar.p1.setup(0, (opp_id + 1 + rep) % 8, false, 360.0, 1, 0, false)
+			spam_ar.p2.setup(1, opp_id, true, 920.0, -1, 1, false)
+			spam_ar.p1.finish_round_intro()
+			spam_ar.p2.finish_round_intro()
+			spam_ar.phase = spam_ar.Phase.FIGHTING
+			var ai_def = ai_cls.new(gs.AIDifficulty.MEDIUM, false)
+			var f_idx: int = 0
+			var t_sp: float = 0.0
+			while t_sp < 99.0 and spam_ar.phase == spam_ar.Phase.FIGHTING:
+				if spam_ar.hitstop_timer > 0.0:
+					spam_ar.hitstop_timer = maxf(0.0, spam_ar.hitstop_timer - dt_s)
+					t_sp += dt_s
+					continue
+				var dx_dir: float = 1.0 if spam_ar.p2.position.x >= spam_ar.p1.position.x else -1.0
+				var spam_inp: Dictionary = {
+					"move_x": dx_dir,
+					"light_just": (f_idx % 4 == 0),
+					"super_just": (spam_ar.p1.ink >= 100.0),
+				}
+				var i_def: Dictionary = ai_def.compute_input(dt_s, spam_ar.p2, spam_ar.p1, spam_ar.projectiles, spam_ar.stage_props)
+				spam_ar._step_fighting_tick(dt_s, spam_inp, i_def)
+				f_idx += 1
+				t_sp += dt_s
+			if (spam_ar.p1.hp / spam_ar.p1.max_hp) > (spam_ar.p2.hp / spam_ar.p2.max_hp):
+				spam_wins += 1
+	_chk(spam_wins <= 5, "Light-spam bot won too often vs Medium AI: %d/16" % spam_wins)
+	print("ANTI_SPAM_BOT_OK spam_wins=%d/16" % spam_wins)
+
+	spam_ar.queue_free()
+	await process_frame
 
 	if _failed:
 		quit(1)

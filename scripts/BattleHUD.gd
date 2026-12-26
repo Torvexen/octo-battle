@@ -1890,8 +1890,13 @@ class _HudDrawCanvas extends Control:
 		var arm_bg_x: float = (txt_x - 4.0) if align_left else (txt_x + 34.0)
 		var arm_fsz: int = 13
 		draw_rect(Rect2(arm_bg_x, pos.y - 1.0, 184.0, 16.0), Color(0.015, 0.050, 0.120, 0.78))
+		var arm_txt_col: Color = Color(0.94, 0.98, 1.0, 0.98)
+		if arms.count_entangled > 0:
+			arm_txt_col = Color("#e879f9")
+		elif arms.count_free >= 4 and arms.count_move >= 4:
+			arm_txt_col = Color("#7dd3fc")
 		GameState.draw_ui_text(self, font, Vector2(txt_x + 1.0, pos.y + 12.5), summary, sum_align, 210.0, arm_fsz, Color(0.0, 0.0, 0.0, 0.90))
-		GameState.draw_ui_text(self, font, Vector2(txt_x, pos.y + 11.5), summary, sum_align, 210.0, arm_fsz, Color(0.94, 0.98, 1.0, 0.98))
+		GameState.draw_ui_text(self, font, Vector2(txt_x, pos.y + 11.5), summary, sum_align, 210.0, arm_fsz, arm_txt_col)
 
 
 	func _draw_trait_gauge(pos: Vector2, fighter: Fighter, align_left: bool, font: Font) -> void:

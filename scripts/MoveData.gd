@@ -259,9 +259,9 @@ static func build_4h(codename: String, spd: float, pwr: float, f_trait: float) -
 		"cloud":
 			var has_orb: bool = (f_trait >= 1.0)
 			return {
-				"tag": "cmd_4h_lob", "arms_used": 4, "startup": 0.18 / spd, "active": 0.11, "recovery": 0.26 / spd,
+				"tag": "cmd_4h_lob", "arms_used": 4, "startup": 0.18 / spd, "active": 0.11, "recovery": 0.27 / spd,
 				"damage": 0.0, "backstep_vel": 200.0, "spawn_proj": "bubble_arc", "cloud_overpressure": has_orb,
-				"proj_dmg": (58.0 if has_orb else 72.0) * pwr,
+				"proj_dmg": (64.0 if has_orb else 78.0) * pwr,
 				"hit_height": HIT_MID, "starter_scale": 0.90, "ink_gain": 7.0, "sfx": "bubble", "heavy": true,
 			}
 		"zephyr":
@@ -658,11 +658,11 @@ static func build_air_s(codename: String, spd: float, pwr: float, is_ex: bool) -
 			}
 		"cloud":
 			m = {
-				"tag": "spec_air_cast", "arms_used": 5, "startup": 0.13 / spd, "active": 0.12, "recovery": 0.20 / spd,
-				"damage": 0.0, "spawn_proj": "bubble_spread", "cloud_overpressure": is_ex, "proj_dmg": 34.0 * pwr * dm,
+				"tag": "spec_air_cast", "arms_used": 5, "startup": 0.13 / spd, "active": 0.12, "recovery": 0.26 / spd,
+				"damage": 0.0, "spawn_proj": "bubble_spread", "is_free_special": not is_ex, "cloud_overpressure": is_ex, "proj_dmg": 38.0 * pwr * dm,
 				"rise_vel": -240.0, "dash_speed": -210.0, "sfx": "bubble",
 			}
-			cd = 0.25 if is_ex else 1.25
+			cd = 0.30 if is_ex else 1.25
 		"zephyr":
 			m = {
 				"tag": "spec_6s_rush", "arms_used": 5, "startup": 0.09 / spd, "active": 0.20, "recovery": 0.16 / spd,
