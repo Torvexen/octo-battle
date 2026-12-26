@@ -589,7 +589,8 @@ static func draw_hint_strip(
 	items: Array,
 	font_size: int = 12,
 	is_rtl: bool = false,
-	max_w: float = 1200.0
+	max_w: float = 1200.0,
+	with_backdrop: bool = false
 ) -> void:
 	if items.is_empty() or f_bold == null or f_reg == null:
 		return
@@ -622,6 +623,19 @@ static func draw_hint_strip(
 	var total_w: float = sum_item_w + float(maxi(n - 1, 0)) * gap
 	var cur_x: float = center_x - total_w * 0.5
 	var baseline_y: float = y_top + (pill_h + f_reg.get_ascent(font_size) - f_reg.get_descent(font_size)) * 0.5
+
+	if with_backdrop:
+		var pad_x: float = 12.0
+		var pad_y: float = 4.0
+		draw_ocean_card(
+			canvas,
+			Rect2(cur_x - pad_x, y_top - pad_y, total_w + pad_x * 2.0, pill_h + pad_y * 2.0),
+			Color(0.012, 0.042, 0.098, 0.86),
+			Color(0.38, 0.78, 0.98, 0.42),
+			11,
+			1,
+			4
+		)
 
 	for idx in range(n):
 		var src_i: int = (n - 1 - idx) if is_rtl else idx

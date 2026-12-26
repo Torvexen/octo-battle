@@ -16,6 +16,7 @@ var bubbles: Array[Dictionary] = []
 
 var _top_bar: HBoxContainer
 var _menu_card: PanelContainer
+var _onboard_card: PanelContainer = null
 var _btn_arcade: Button
 var _btn_ai: Button
 var _btn_2p: Button
@@ -214,8 +215,9 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 
 	# 2. Airy Center Play Card (Title + crisp mode buttons, zero explanatory clutter)
 	var show_2p: bool = not _last_touch_layout
-	var card_w: float = 460.0
-	var card_y: float = 198.0 if show_2p else 224.0
+	var is_touch_menu: bool = _last_touch_layout
+	var card_w: float = 500.0 if is_touch_menu else 460.0
+	var card_y: float = 176.0 if is_touch_menu else 198.0
 	_menu_card = PanelContainer.new()
 	_menu_card.position = Vector2((1280.0 - card_w) * 0.5, card_y)
 	_menu_card.custom_minimum_size = Vector2(card_w, 0.0)
@@ -231,10 +233,15 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 
 	var center := VBoxContainer.new()
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 8)
+	center.add_theme_constant_override("separation", 10 if is_touch_menu else 8)
 	_menu_card.add_child(center)
 
-	_btn_arcade = _make_icon_btn(GameState.t("play_arcade"), "crown", Color("#d97706"), 0.0, 50.0, 21, true, -1, is_he)
+	var prim_h: float = 58.0 if is_touch_menu else 50.0
+	var sec_h: float = 52.0 if is_touch_menu else 44.0
+	var trn_h: float = 52.0 if is_touch_menu else 48.0
+	var sec_fsz: int = 20 if is_touch_menu else 18
+
+	_btn_arcade = _make_icon_btn(GameState.t("play_arcade"), "crown", Color("#d97706"), 0.0, prim_h, 22 if is_touch_menu else 21, true, -1, is_he)
 	_btn_arcade.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.ARCADE
@@ -243,7 +250,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_arcade)
 	_focus_map["arcade"] = _btn_arcade
 
-	var _btn_online := _make_icon_btn(GameState.t("play_online"), "globe", Color("#0891b2"), 0.0, 44.0, 18, false, -1, is_he)
+	var _btn_online := _make_icon_btn(GameState.t("play_online"), "globe", Color("#0891b2"), 0.0, sec_h, sec_fsz, false, -1, is_he)
 	_btn_online.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.VS_ONLINE
@@ -252,7 +259,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_online)
 	_focus_map["online"] = _btn_online
 
-	var _btn_survival := _make_icon_btn(GameState.t("play_survival"), "power", Color("#0f766e"), 0.0, 44.0, 18, false, -1, is_he)
+	var _btn_survival := _make_icon_btn(GameState.t("play_survival"), "power", Color("#0f766e"), 0.0, sec_h, sec_fsz, false, -1, is_he)
 	_btn_survival.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.SURVIVAL
@@ -261,7 +268,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_survival)
 	_focus_map["survival"] = _btn_survival
 
-	_btn_ai = _make_icon_btn(GameState.t("play_ai"), "sword", Color("#0ea5e9"), 0.0, 44.0, 18, false, -1, is_he)
+	_btn_ai = _make_icon_btn(GameState.t("play_ai"), "sword", Color("#0ea5e9"), 0.0, sec_h, sec_fsz, false, -1, is_he)
 	_btn_ai.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.VS_AI
@@ -270,7 +277,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_ai)
 	_focus_map["ai"] = _btn_ai
 
-	_btn_2p = _make_icon_btn(GameState.t("play_2p"), "players", Color("#f43f5e"), 0.0, 44.0, 18, false, -1, is_he)
+	_btn_2p = _make_icon_btn(GameState.t("play_2p"), "players", Color("#f43f5e"), 0.0, sec_h, sec_fsz, false, -1, is_he)
 	_btn_2p.visible = show_2p
 	_btn_2p.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
@@ -280,7 +287,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	center.add_child(_btn_2p)
 	_focus_map["2p"] = _btn_2p
 
-	_btn_train = _make_icon_btn(GameState.t("play_training"), "target", Color("#8b5cf6"), 0.0, 48.0, 19, false, -1, is_he)
+	_btn_train = _make_icon_btn(GameState.t("play_training"), "target", Color("#8b5cf6"), 0.0, trn_h, 20 if is_touch_menu else 19, false, -1, is_he)
 	_btn_train.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.TRAINING
@@ -288,6 +295,61 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	)
 	center.add_child(_btn_train)
 	_focus_map["training"] = _btn_train
+
+	# First-time non-blocking onboarding strip docked cleanly at bottom of screen
+	_onboard_card = PanelContainer.new()
+	_onboard_card.position = Vector2(180.0, 636.0)
+	_onboard_card.custom_minimum_size = Vector2(920.0, 52.0)
+	_onboard_card.size = Vector2(920.0, 52.0)
+	_onboard_card.visible = not GameState.onboarding_seen
+	_onboard_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#fbbf24"), 14, 8, Color(0.014, 0.050, 0.120, 0.92)))
+	add_child(_onboard_card)
+
+	var ob_row := HBoxContainer.new()
+	ob_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ob_row.add_theme_constant_override("separation", 12)
+	GameState.apply_row_dir(ob_row)
+	_onboard_card.add_child(ob_row)
+
+	var ob_lbl := Label.new()
+	ob_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ob_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ob_lbl.text = GameState.t("onboard_bar_touch" if is_touch_menu else "onboard_bar")
+	GameState.apply_font(ob_lbl, 15 if is_touch_menu else 14, true)
+	GameState.apply_body_align(ob_lbl)
+	ob_lbl.add_theme_color_override("font_color", Color("#fef08a"))
+	ob_row.add_child(ob_lbl)
+
+	var ob_guide := Button.new()
+	ob_guide.text = GameState.t("onboard_guide_btn")
+	ob_guide.focus_mode = Control.FOCUS_NONE
+	ob_guide.custom_minimum_size = Vector2(118.0, 34.0)
+	GameState.apply_font(ob_guide, 13, true)
+	GameState.style_ocean_button(ob_guide, Color("#0284c7"), 9, true, Color("#f0f9ff"), 10, 4)
+	ob_guide.pressed.connect(func():
+		GameState.onboarding_seen = true
+		GameState.save_progress()
+		if _onboard_card != null:
+			_onboard_card.visible = false
+		_guide_tab = 0
+		_set_modal_visible("guide")
+	)
+	ob_row.add_child(ob_guide)
+
+	var ob_ok := Button.new()
+	ob_ok.text = GameState.t("onboard_dismiss")
+	ob_ok.focus_mode = Control.FOCUS_NONE
+	ob_ok.custom_minimum_size = Vector2(88.0, 34.0)
+	GameState.apply_font(ob_ok, 13, true)
+	GameState.style_ocean_button(ob_ok, Color("#475569"), 9, false, Color("#f0f9ff"), 10, 4)
+	ob_ok.pressed.connect(func():
+		SfxPlayer.play("ui_move", 0.04, -6.0)
+		GameState.onboarding_seen = true
+		GameState.save_progress()
+		if _onboard_card != null:
+			_onboard_card.visible = false
+	)
+	ob_row.add_child(ob_ok)
 
 	_build_settings_modal()
 	_build_records_modal()
@@ -326,6 +388,8 @@ func _set_bg_focus_enabled(enabled: bool) -> void:
 func _set_modal_visible(which: String) -> void:
 	_active_modal = which
 	_set_bg_focus_enabled(which == "")
+	if _onboard_card != null:
+		_onboard_card.visible = (which == "" and not GameState.onboarding_seen)
 	if _settings_overlay != null:
 		_settings_overlay.visible = (which == "settings")
 	if _records_overlay != null:
@@ -1085,14 +1149,15 @@ class _GuideCanvas extends Control:
 		var align := HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT
 
 		if menu._guide_tab == 0:
+			var has_pad: bool = not Input.get_connected_joypads().is_empty()
 			# Tab 0: Visual Controls Grid (icons matched identically with TouchControls)
 			var rows: Array = [
 				["speed", Color("#38bdf8"), "מכה מהירה (רגילה, קדימה, למטה)" if is_he else "Fast Strike (Neutral, Forward, Low)", GameState.t("t_light") if is_touch else "J / F", "Xbox X"],
 				["power", Color("#f59e0b"), "חזקה (עילית ונמוכה)" if is_he else "Heavy Strike (Overhead & Low)", GameState.t("t_heavy") if is_touch else "K / G", "Xbox Y"],
 				["special_orb", Color("#a855f7"), "מיוחד חופשי (קרקע ואוויר)" if is_he else "Free Specials (Ground & Air)", GameState.t("t_special") if is_touch else "L / R", "Xbox B"],
-				["shield", Color("#14b8a6"), "הגנה והדיפה מושלמת" if is_he else "Guard & Perfect Parry", GameState.t("t_block") if is_touch else "Back / U", "Xbox LT"],
+				["shield", Color("#14b8a6"), "הגנה והדיפה מושלמת" if is_he else "Guard & Perfect Parry", GameState.t("t_block") if is_touch else ("אחורה / U" if is_he else "Back / U"), "Xbox LT"],
 				["grab_claw", Color("#f43f5e"), "לפיתה והטלה אווירית" if is_he else "Directional Grab & Air Throw", GameState.t("t_grab") if is_touch else "I / T", "Xbox A"],
-				["star8", Color("#fbbf24"), "דיו חכם: EX, זינוק, סופר וחילוץ" if is_he else "Smart Ink: EX, Surge, Super, Burst", "INK" if is_touch else "H / O / Q", "Xbox RT"],
+				["star8", Color("#fbbf24"), "דיו חכם: EX, זינוק, סופר וחילוץ" if is_he else "Smart Ink: EX, Surge, Super, Burst", ("דיו" if is_he else "INK") if is_touch else "H / O / Q", "Xbox RT"],
 			]
 			for i in range(rows.size()):
 				var it: Array = rows[i]
@@ -1113,7 +1178,7 @@ class _GuideCanvas extends Control:
 				GameState.draw_ui_text(self, f_bold, Vector2(tx_x, cr.position.y + 34.0), str(it[2]), align, tx_w, 16, Color.WHITE)
 				var k_main: String = str(it[3])
 				var k_pad: String = str(it[4])
-				if is_touch:
+				if is_touch or not has_pad:
 					var kb_w: float = maxf(24.0, ceilf(f_bold.get_string_size(k_main, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 12.0)
 					var kx_t: float = (tx_x + tx_w - kb_w) if is_he else tx_x
 					GameState.draw_keycap_pill(self, f_bold, Vector2(kx_t, cr.position.y + 48.0), k_main, col, 12, 22.0)
@@ -1132,22 +1197,22 @@ class _GuideCanvas extends Control:
 			GameState.draw_ocean_card(self, foot_r, Color(0.015, 0.05, 0.12, 0.82), Color("#38bdf8"), 14, 1, 0)
 			if is_touch:
 				var foot_items: Array = [
-					{"key": "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
-					{"key": "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
-					{"key": "L-L-H", "label": "קומבו מסתעף" if is_he else "Branch Combo", "col": Color("#f59e0b")},
+					{"key": "למעלה + מיוחד" if is_he else "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
+					{"key": "אוויר + קיר" if is_he else "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
+					{"key": "קלה-קלה-חזקה" if is_he else "L-L-H", "label": "קומבו מסתעף" if is_he else "Branch Combo", "col": Color("#f59e0b")},
 				]
 				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 30.0, foot_items, 13, foot_r.size.x - 28.0)
 			else:
 				var f_row1: Array = [
-					{"key": "WASD + Space", "label": "תנועה" if is_he else "Move", "col": Color("#94a3b8")},
+					{"key": "WASD / חצים" if is_he else "WASD + Space", "label": "תנועה" if is_he else "Move", "col": Color("#94a3b8")},
 					{"key": "Shift", "label": "סילון" if is_he else "Dash", "col": Color("#38bdf8")},
-					{"key": "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
-					{"key": "V", "label": "התגרות (+6 דיו)" if is_he else "Taunt (+6 Ink)", "col": Color("#fbbf24")},
+					{"key": "למעלה + מיוחד" if is_he else "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
+					{"key": "V", "label": "התגרות (\u2066+6\u2069 דיו)" if is_he else "Taunt (+6 Ink)", "col": Color("#fbbf24")},
 				]
 				var f_row2: Array = [
-					{"key": "F G R T Q", "label": "2P שחקן 1" if is_he else "2P P1", "col": Color("#38bdf8")},
-					{"key": "J K U I P", "label": "2P שחקן 2" if is_he else "2P P2", "col": Color("#f43f5e")},
-					{"key": "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
+					{"key": "F G R T Q", "label": "שחקן 1 (מקומי)" if is_he else "2P P1", "col": Color("#38bdf8")},
+					{"key": "J K U I P", "label": "שחקן 2 (מקומי)" if is_he else "2P P2", "col": Color("#f43f5e")},
+					{"key": "אוויר + קיר" if is_he else "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
 				]
 				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 15.0, f_row1, 13, foot_r.size.x - 28.0)
 				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 47.0, f_row2, 13, foot_r.size.x - 28.0)

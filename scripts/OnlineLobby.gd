@@ -302,7 +302,7 @@ func _build_ui() -> void:
 	)
 	btn_row.add_child(_btn_copy)
 
-	_btn_cancel = _make_btn(GameState.t("back"), Color("#475569"), false, 16)
+	_btn_cancel = _make_btn(GameState.t("online_close_room"), Color("#475569"), false, 16)
 	_btn_cancel.custom_minimum_size = Vector2(120.0 if NetManager.can_web_share() else 140.0, 48.0)
 	_btn_cancel.pressed.connect(func():
 		SfxPlayer.play("ui_move", 0.04, -6.0)
@@ -640,6 +640,8 @@ func _refresh_view() -> void:
 		_btn_join.disabled = not ready
 	if _btn_retry != null:
 		_btn_retry.visible = offline
+	if _btn_back != null:
+		_btn_back.visible = not in_room
 	_refresh_keypad_view()
 	queue_redraw()
 

@@ -430,25 +430,28 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			rings.append({"pos": pos, "r": 18.0, "max_r": 62.0, "col": Color("#fde047"), "life": 0.20, "age": 0.0, "w": 3.5})
 			_spawn_streaks(pos, Color("#fde047"), 5, 220.0)
 		"callout":
-			var c_pos: Vector2 = pos
-			for _pass in range(6):
-				var nudged: bool = false
-				for existing in callouts:
-					var ep: Vector2 = Vector2(existing["pos"])
-					if absf(ep.x - c_pos.x) < 165.0 and absf(ep.y - c_pos.y) < 34.0:
-						c_pos.y -= 34.0
-						nudged = true
-				if not nudged:
-					break
-			c_pos.y = maxf(c_pos.y, 128.0)
+			# Deduplicate identical rapid callouts in place to prevent spam stacks
+			for existing in callouts:
+				if str(existing["text"]) == text and float(existing["age"]) < 0.35:
+					existing["age"] = 0.0
+					return
+			# Keep at most 1 active callout per horizontal half (max 2 total on screen)
+			var is_left_half: bool = (pos.x < 640.0)
+			var rem_idx: int = callouts.size() - 1
+			while rem_idx >= 0:
+				var ep: Vector2 = Vector2(callouts[rem_idx]["pos"])
+				if (ep.x < 640.0) == is_left_half:
+					callouts.remove_at(rem_idx)
+				rem_idx -= 1
+			var c_pos := Vector2(clampf(pos.x, 185.0, 1095.0), clampf(pos.y, 205.0, 440.0))
 			callouts.append({
 				"pos": c_pos,
 				"text": text,
 				"col": col,
-				"life": 1.0,
+				"life": 0.85,
 				"age": 0.0,
 			})
-			if callouts.size() > 6:
+			if callouts.size() > 2:
 				callouts.remove_at(0)
 	_trim_particles()
 
@@ -857,16 +860,17 @@ func _draw() -> void:
 				var gr: float = rad * 0.92
 				draw_texture_rect(GameState.tex_glow, Rect2(pos.x - gr, pos.y - gr, gr * 2.0, gr * 2.0), false, Color(1.0, 1.0, 1.0, a * 0.86))
 
-	# 4. Crisp Anime Outlined Callout Text
+	# 4. Crisp Anime Outlined Callout Text (capped to 1 per side, clamped below HUD)
 	var font: Font = GameState.ui_font_bold
 	if font != null:
+		var is_t_callout: bool = GameState.is_touch_active()
 		for c in callouts:
 			var t: float = clampf(float(c["age"]) / float(c["life"]), 0.0, 1.0)
-			var alpha: float = 1.0 if t < 0.65 else (1.0 - (t - 0.65) / 0.35)
+			var alpha: float = 1.0 if t < 0.62 else (1.0 - (t - 0.62) / 0.38)
 			var pos: Vector2 = Vector2(c["pos"])
 			var txt: String = str(c["text"])
 			var col: Color = c["col"]
-			var fsz: int = 28 if t < 0.14 else 25
+			var fsz: int = (22 if t < 0.14 else 19) if is_t_callout else (26 if t < 0.14 else 23)
 			for off in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 3)]:
 				GameState.draw_ui_text(self, font, pos + Vector2(-140.0, 0.0) + off, txt, HORIZONTAL_ALIGNMENT_CENTER, 280.0, fsz, Color(0.02, 0.04, 0.1, alpha * 0.92))
 			GameState.draw_ui_text(self, font, pos + Vector2(-140.0, 0.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 280.0, fsz, Color(col.r, col.g, col.b, alpha))

@@ -1451,7 +1451,13 @@ class _HudDrawCanvas extends Control:
 		elif hud.p2.is_ai and not hud.p2.is_boss:
 			p2_suffix = " (" + GameState.t("cpu_short") + ")"
 		var p2_name: String = str(hud.p2.data[k_name]) + p2_suffix
+		var p1_nw: float = minf(340.0, ceilf(f_bold.get_string_size(p1_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x) + 18.0)
+		var p2_nw: float = minf(340.0, ceilf(f_bold.get_string_size(p2_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x) + 18.0)
+		draw_rect(Rect2(98.0, 5.0, p1_nw, 23.0), Color(0.012, 0.040, 0.095, 0.72))
+		draw_rect(Rect2(1182.0 - p2_nw, 5.0, p2_nw, 23.0), Color(0.012, 0.040, 0.095, 0.72))
+		GameState.draw_ui_text(self, f_bold, Vector2(107.5, 24.5), p1_name, HORIZONTAL_ALIGNMENT_LEFT, 360.0, 19, Color(0.0, 0.0, 0.0, 0.90))
 		GameState.draw_ui_text(self, f_bold, Vector2(106.0, 23.0), p1_name, HORIZONTAL_ALIGNMENT_LEFT, 360.0, 19, Color.WHITE)
+		GameState.draw_ui_text(self, f_bold, Vector2(815.5, 24.5), p2_name, HORIZONTAL_ALIGNMENT_RIGHT, 360.0, 19, Color(0.0, 0.0, 0.0, 0.90))
 		GameState.draw_ui_text(self, f_bold, Vector2(814.0, 23.0), p2_name, HORIZONTAL_ALIGNMENT_RIGHT, 360.0, 19, Color.WHITE)
 
 		if GameState.game_mode != GameState.GameMode.TRAINING:
@@ -1524,8 +1530,8 @@ class _HudDrawCanvas extends Control:
 					{"key": "F G R T Q", "label": "שחקן 1" if is_he else "P1", "col": Color("#38bdf8")},
 					{"key": "J K U I P", "label": "שחקן 2" if is_he else "P2", "col": Color("#f43f5e")},
 				]
-			var strip_y: float = 640.0 if GameState.game_mode == GameState.GameMode.TRAINING else 649.0
-			GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, strip_y, hint_items, 12, 514.0)
+			var strip_y: float = 640.0 if GameState.game_mode == GameState.GameMode.TRAINING else 646.0
+			GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, strip_y, hint_items, 12, 514.0, true)
 			if hud.pause_btn != null and hud.pause_btn.visible and GameState.game_mode != GameState.GameMode.TRAINING:
 				var pb_r := Rect2(hud.pause_btn.position, hud.pause_btn.size)
 				GameState.draw_keycap_pill(self, f_bold, Vector2(pb_r.end.x + 6.0, pb_r.position.y + 6.0), "ESC", Color("#38bdf8"), 10, 20.0)
@@ -1882,9 +1888,10 @@ class _HudDrawCanvas extends Control:
 		var txt_x: float = (start_x + total_w + 10.0) if align_left else (start_x - 220.0)
 		var sum_align := HORIZONTAL_ALIGNMENT_LEFT if align_left else HORIZONTAL_ALIGNMENT_RIGHT
 		var arm_bg_x: float = (txt_x - 4.0) if align_left else (txt_x + 34.0)
-		draw_rect(Rect2(arm_bg_x, pos.y - 1.0, 180.0, 15.0), Color(0.02, 0.06, 0.14, 0.44))
-		GameState.draw_ui_text(self, font, Vector2(txt_x + 1.0, pos.y + 12.0), summary, sum_align, 210.0, 13, Color(0.0, 0.0, 0.0, 0.86))
-		GameState.draw_ui_text(self, font, Vector2(txt_x, pos.y + 11.0), summary, sum_align, 210.0, 13, Color(0.92, 0.98, 1.0, 0.98))
+		var arm_fsz: int = 13
+		draw_rect(Rect2(arm_bg_x, pos.y - 1.0, 184.0, 16.0), Color(0.015, 0.050, 0.120, 0.78))
+		GameState.draw_ui_text(self, font, Vector2(txt_x + 1.0, pos.y + 12.5), summary, sum_align, 210.0, arm_fsz, Color(0.0, 0.0, 0.0, 0.90))
+		GameState.draw_ui_text(self, font, Vector2(txt_x, pos.y + 11.5), summary, sum_align, 210.0, arm_fsz, Color(0.94, 0.98, 1.0, 0.98))
 
 
 	func _draw_trait_gauge(pos: Vector2, fighter: Fighter, align_left: bool, font: Font) -> void:
@@ -1928,11 +1935,12 @@ class _HudDrawCanvas extends Control:
 		var lbl_x: float = (gauge_x + gauge_w + 10.0) if align_left else (gauge_x - 220.0)
 		var lbl_col: Color = Color("#fde047") if is_ready else col.lightened(0.32)
 		var tr_align := HORIZONTAL_ALIGNMENT_LEFT if align_left else HORIZONTAL_ALIGNMENT_RIGHT
+		var tr_fsz: int = 13 if GameState.is_touch_active() else 12
 		if lbl != "":
-			var tr_bg_x: float = (lbl_x - 4.0) if align_left else (lbl_x + 48.0)
-			draw_rect(Rect2(tr_bg_x, pos.y + 1.0, 166.0, 13.0), Color(0.02, 0.06, 0.14, 0.44))
-		GameState.draw_ui_text(self, font, Vector2(lbl_x + 1.0, pos.y + 13.0), lbl, tr_align, 210.0, 11, Color(0.0, 0.0, 0.0, 0.88))
-		GameState.draw_ui_text(self, font, Vector2(lbl_x, pos.y + 12.0), lbl, tr_align, 210.0, 11, lbl_col)
+			var tr_bg_x: float = (lbl_x - 4.0) if align_left else (lbl_x + 44.0)
+			draw_rect(Rect2(tr_bg_x, pos.y + 0.0, 170.0, 16.0), Color(0.015, 0.050, 0.120, 0.78))
+		GameState.draw_ui_text(self, font, Vector2(lbl_x + 1.0, pos.y + 13.5), lbl, tr_align, 210.0, tr_fsz, Color(0.0, 0.0, 0.0, 0.90))
+		GameState.draw_ui_text(self, font, Vector2(lbl_x, pos.y + 12.5), lbl, tr_align, 210.0, tr_fsz, lbl_col)
 		if fighter.momentum_timer > 0.0:
 			var mx: float = (pos.x + 368.0) if align_left else pos.x
 			var mr := Rect2(mx, pos.y + 1.0, 86.0, 15.0)

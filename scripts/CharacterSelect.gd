@@ -949,9 +949,11 @@ func _draw() -> void:
 		if is_p1:
 			var b1 := Rect2(r.position.x + 6.0, r.position.y + 6.0, 40.0, 20.0)
 			GameState.draw_ocean_card(self, b1, Color("#0284c7"), Color("#bae6fd"), 6, 1, 0)
-			GameState.draw_ui_text(self, f_bold, Vector2(b1.position.x, b1.position.y + 15.0), "P1", HORIZONTAL_ALIGNMENT_CENTER, b1.size.x, 12, Color.WHITE, TextServer.DIRECTION_LTR)
+			var p1_badge_txt: String = "ש1" if is_he else "P1"
+			var p1_dir: int = -1 if is_he else TextServer.DIRECTION_LTR
+			GameState.draw_ui_text(self, f_bold, Vector2(b1.position.x, b1.position.y + 15.0), p1_badge_txt, HORIZONTAL_ALIGNMENT_CENTER, b1.size.x, 12, Color.WHITE, p1_dir)
 		if is_p2:
-			var p2_txt: String = "P2"
+			var p2_txt: String = "ש2" if is_he else "P2"
 			if GameState.game_mode == GameState.GameMode.VS_AI:
 				p2_txt = GameState.t("badge_cpu")
 			elif GameState.game_mode == GameState.GameMode.TRAINING:
@@ -1035,15 +1037,27 @@ func _draw() -> void:
 			GameState.draw_ui_text(self, f_bold, Vector2(440.0, 529.0), GameState.t("online_host_stage_hint"), HORIZONTAL_ALIGNMENT_CENTER, 400.0, 12, Color("#fde68a"))
 
 	if not GameState.is_touch_active():
-		var nav_items: Array = [
-			{"key": "Arrows", "label": "ניווט" if is_he else "Move", "col": Color("#94a3b8")},
-			{"key": "Y", "label": "מידע" if is_he else "Info", "col": Color("#38bdf8")},
-			{"key": "X", "label": "צבע" if is_he else "Color", "col": Color("#c084fc")},
-			{"key": "LB/RB", "label": "זירה" if is_he else "Stage", "col": Color("#2dd4bf")},
-			{"key": "ESC", "label": "חזרה" if is_he else "Back", "col": Color("#f43f5e")},
-			{"key": "Enter", "label": "קרב" if is_he else "Fight", "col": Color("#4ade80")},
-		]
-		GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, 691.0, nav_items, 12, 1180.0)
+		var has_pad: bool = not Input.get_connected_joypads().is_empty()
+		var nav_items: Array = []
+		if has_pad:
+			nav_items = [
+				{"key": "D-Pad", "label": "ניווט" if is_he else "Move", "col": Color("#94a3b8")},
+				{"key": "Y", "label": "מידע" if is_he else "Info", "col": Color("#38bdf8")},
+				{"key": "X", "label": "צבע" if is_he else "Color", "col": Color("#c084fc")},
+				{"key": "LB/RB", "label": "זירה" if is_he else "Stage", "col": Color("#2dd4bf")},
+				{"key": "B", "label": "חזרה" if is_he else "Back", "col": Color("#f43f5e")},
+				{"key": "A", "label": "קרב" if is_he else "Fight", "col": Color("#4ade80")},
+			]
+		else:
+			nav_items = [
+				{"key": "חצים" if is_he else "Arrows", "label": "ניווט" if is_he else "Move", "col": Color("#94a3b8")},
+				{"key": "I", "label": "מידע" if is_he else "Info", "col": Color("#38bdf8")},
+				{"key": "J", "label": "צבע" if is_he else "Color", "col": Color("#c084fc")},
+				{"key": "Q / E", "label": "זירה" if is_he else "Stage", "col": Color("#2dd4bf")},
+				{"key": "ESC", "label": "חזרה" if is_he else "Back", "col": Color("#f43f5e")},
+				{"key": "Enter", "label": "קרב" if is_he else "Fight", "col": Color("#4ade80")},
+			]
+		GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, 688.0, nav_items, 12, 1180.0, true)
 
 
 ## Draws a fighter preview showcase panel with live pedestal aura, stat bars, and slot accent frame.
@@ -1109,11 +1123,11 @@ func _draw_arcade_ladder_panel(r: Rect2, f_bold: Font, _f_reg: Font, is_he: bool
 	var hdr: String = "מסע המעמקים" if is_he else "ARCADE CAMPAIGN"
 	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 12.0, r.position.y + 40.0), hdr, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 24.0, 22, Color("#ffd166"))
 	var steps: Array[String] = [
-		"1-2: שוניות הפתיחה (-40m..)" if is_he else "1-2: Coral Shallows (-40m..)",
+		"1-2: שוניות הפתיחה (\u2066-40m..\u2069)" if is_he else "1-2: Coral Shallows (-40m..)",
 		"3-5: מקדשים ושברי מעמקים" if is_he else "3-5: Temples & Abyssal Trials",
-		"6: היריב המושבע (-2,050m)" if is_he else "6: Destined Rival (-2,050m)",
+		"6: היריב המושבע (\u2066-2,050m\u2069)" if is_he else "6: Destined Rival (-2,050m)",
 		"7: שומר השער (אחוז-תהום)" if is_he else "7: Abyss-Touched Gatekeeper",
-		"8: אביסוס הקראקן (-4,000m)" if is_he else "8: Boss Abyssos (-4,000m)",
+		"8: אביסוס הקראקן (\u2066-4,000m\u2069)" if is_he else "8: Boss Abyssos (-4,000m)",
 	]
 	for idx in range(steps.size()):
 		var sy: float = r.position.y + 74.0 + float(idx) * 48.0

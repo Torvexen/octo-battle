@@ -60,6 +60,7 @@ var arcade_best_rank: Dictionary = {}
 var arcade_cleared_diffs: Dictionary = {}
 var fighter_wins: Dictionary = {}
 var arcade_skip_dialogues: bool = false
+var onboarding_seen: bool = false
 var arcade_high_score: int = 0
 var survival_best_wave: int = 0
 
@@ -178,6 +179,7 @@ func load_save() -> void:
 		match_length = clampi(int(cfg.get_value("settings", "match_length", MatchLength.STANDARD)), 0, 2)
 		rounds_to_win = clampi(int(cfg.get_value("settings", "rounds_to_win", 2)), 2, 3)
 		arcade_skip_dialogues = bool(cfg.get_value("settings", "arcade_skip_dialogues", false))
+		onboarding_seen = bool(cfg.get_value("settings", "onboarding_seen", false))
 		arcade_wins = maxi(0, int(cfg.get_value("records", "arcade_wins", 0)))
 		best_combo = maxi(0, int(cfg.get_value("records", "best_combo", 0)))
 		win_streak = maxi(0, int(cfg.get_value("records", "win_streak", 0)))
@@ -235,6 +237,7 @@ func save_progress() -> void:
 	cfg.set_value("settings", "match_length", match_length)
 	cfg.set_value("settings", "rounds_to_win", rounds_to_win)
 	cfg.set_value("settings", "arcade_skip_dialogues", arcade_skip_dialogues)
+	cfg.set_value("settings", "onboarding_seen", onboarding_seen)
 	cfg.set_value("records", "arcade_wins", arcade_wins)
 	cfg.set_value("records", "best_combo", best_combo)
 	cfg.set_value("records", "win_streak", win_streak)
@@ -600,8 +603,8 @@ func draw_keycap_pill(canvas: CanvasItem, font: Font, pos: Vector2, key_txt: Str
 	return UITheme.draw_keycap_pill(canvas, font, pos, key_txt, col, font_size, h)
 
 
-func draw_hint_strip(canvas: CanvasItem, f_bold: Font, f_reg: Font, center_x: float, y_top: float, items: Array, font_size: int = 12, max_w: float = 1200.0) -> void:
-	UITheme.draw_hint_strip(canvas, self, f_bold, f_reg, center_x, y_top, items, font_size, is_rtl(), max_w)
+func draw_hint_strip(canvas: CanvasItem, f_bold: Font, f_reg: Font, center_x: float, y_top: float, items: Array, font_size: int = 12, max_w: float = 1200.0, with_backdrop: bool = false) -> void:
+	UITheme.draw_hint_strip(canvas, self, f_bold, f_reg, center_x, y_top, items, font_size, is_rtl(), max_w, with_backdrop)
 
 
 func draw_stat_row(canvas: CanvasItem, f_bold: Font, f_reg: Font, rect: Rect2, pairs: Array, font_size: int = 15) -> void:

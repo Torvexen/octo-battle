@@ -7,7 +7,7 @@ func _initialize() -> void:
 func _check_string_glyphs(font_reg: Font, font_bold: Font, txt: String, context_tag: String, failures: Array[String]) -> void:
 	for i in range(txt.length()):
 		var cp: int = txt.unicode_at(i)
-		if cp <= 32 or cp == 0x200F or cp == 0x200E:
+		if cp <= 32 or cp == 0x200F or cp == 0x200E or (cp >= 0x2066 and cp <= 0x2069):
 			continue
 		if not font_reg.has_char(cp):
 			failures.append("REG missing U+%04X (%s) in %s" % [cp, txt.substr(i, 1), context_tag])
