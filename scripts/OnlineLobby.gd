@@ -7,6 +7,7 @@ signal back_to_menu
 signal enter_online_select
 
 var auto_join_code: String = ""
+var initial_error_msg: String = ""
 var anim_t: float = 0.0
 
 var _ui_root: Control = null
@@ -15,13 +16,20 @@ var _join_card: PanelContainer = null
 var _room_card: PanelContainer = null
 var _btn_create: Button = null
 var _btn_join: Button = null
+var _btn_keypad: Button = null
 var _btn_retry: Button = null
+var _btn_share: Button = null
 var _btn_copy: Button = null
 var _btn_cancel: Button = null
 var _btn_back: Button = null
 var _code_input: LineEdit = null
 var _err_label: Label = null
 var _room_code_lbl: Label = null
+var _keypad_overlay: ColorRect = null
+var _keypad_inner: Control = null
+var _keypad_slot_panels: Array[PanelContainer] = []
+var _keypad_slot_labels: Array[Label] = []
+var _keypad_submit_btn: Button = null
 var _copied_timer: float = 0.0
 var _auto_join_sent: bool = false
 var _navigated_out: bool = false
@@ -38,6 +46,11 @@ func _ready() -> void:
 	if not GameState.safe_area_changed.is_connected(_sync_viewport_layout):
 		GameState.safe_area_changed.connect(_sync_viewport_layout)
 	_sync_viewport_layout()
+
+	if auto_join_code != "" and _code_input != null:
+		_code_input.text = NetManager.extract_room_code(auto_join_code)
+	if initial_error_msg != "":
+		_set_error(initial_error_msg)
 
 	if NetManager.state == NetManager.State.OFFLINE:
 		NetManager.connect_to_server()
@@ -162,11 +175,18 @@ func _build_ui() -> void:
 	j_desc.add_theme_color_override("font_color", Color("#cbd5e1"))
 	j_box.add_child(j_desc)
 
+	var code_row := HBoxContainer.new()
+	code_row.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	code_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	code_row.add_theme_constant_override("separation", 8)
+	j_box.add_child(code_row)
+
 	_code_input = LineEdit.new()
-	_code_input.max_length = 4
+	_code_input.max_length = 0
+	_code_input.virtual_keyboard_enabled = false
 	_code_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_code_input.placeholder_text = "K7M4"
-	_code_input.custom_minimum_size = Vector2(220.0, 52.0)
+	_code_input.custom_minimum_size = Vector2(184.0, 52.0)
 	_code_input.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_code_input.text_direction = Control.TEXT_DIRECTION_LTR
 	GameState.apply_font(_code_input, 28, true)
@@ -174,15 +194,34 @@ func _build_ui() -> void:
 	_code_input.add_theme_stylebox_override("normal", GameState.make_ocean_panel_style(Color("#fbbf24"), 12, 8, Color(0.012, 0.036, 0.09, 0.96)))
 	_code_input.add_theme_stylebox_override("focus", GameState.make_ocean_panel_style(Color("#38bdf8"), 12, 8, Color(0.016, 0.050, 0.12, 0.98)))
 	_code_input.text_changed.connect(func(new_txt: String):
-		var up: String = new_txt.to_upper()
-		if up != new_txt:
-			_code_input.text = up
-			_code_input.caret_column = up.length()
+		var clean: String = NetManager.extract_room_code(new_txt)
+		if clean != new_txt:
+			_code_input.text = clean
+			_code_input.caret_column = clean.length()
+		_refresh_keypad_view()
 	)
 	_code_input.text_submitted.connect(func(_t: String):
 		_on_join_pressed()
 	)
-	j_box.add_child(_code_input)
+	_code_input.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed:
+			_code_input.accept_event()
+			_open_keypad()
+	)
+	_code_input.focus_entered.connect(func():
+		if GameState.is_touch_active():
+			_code_input.release_focus()
+			_open_keypad()
+	)
+	code_row.add_child(_code_input)
+
+	_btn_keypad = _make_btn("A-Z", Color("#0369a1"), false, 16)
+	_btn_keypad.custom_minimum_size = Vector2(64.0, 52.0)
+	_btn_keypad.pressed.connect(func():
+		SfxPlayer.play("ui_move", 0.04, -6.0)
+		_open_keypad()
+	)
+	code_row.add_child(_btn_keypad)
 
 	_btn_join = _make_btn(GameState.t("online_join_btn"), Color("#d97706"), true, 20)
 	_btn_join.custom_minimum_size = Vector2(220.0, 50.0)
@@ -240,12 +279,21 @@ func _build_ui() -> void:
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 16)
+	btn_row.add_theme_constant_override("separation", 12)
 	GameState.apply_row_dir(btn_row)
 	r_box.add_child(btn_row)
 
-	_btn_copy = _make_btn(GameState.t("online_copy_link"), Color("#059669"), true, 17)
-	_btn_copy.custom_minimum_size = Vector2(210.0, 48.0)
+	if NetManager.can_web_share():
+		_btn_share = _make_btn(GameState.t("online_share_link"), Color("#0284c7"), true, 16)
+		_btn_share.custom_minimum_size = Vector2(162.0, 48.0)
+		_btn_share.pressed.connect(func():
+			NetManager.share_invite_link(NetManager.room_code)
+			SfxPlayer.play("ui_confirm", 0.04, -5.0)
+		)
+		btn_row.add_child(_btn_share)
+
+	_btn_copy = _make_btn(GameState.t("online_copy_link"), Color("#059669"), not NetManager.can_web_share(), 16)
+	_btn_copy.custom_minimum_size = Vector2(178.0 if NetManager.can_web_share() else 210.0, 48.0)
 	_btn_copy.pressed.connect(func():
 		NetManager.copy_invite_link(NetManager.room_code)
 		_copied_timer = 2.0
@@ -255,7 +303,7 @@ func _build_ui() -> void:
 	btn_row.add_child(_btn_copy)
 
 	_btn_cancel = _make_btn(GameState.t("back"), Color("#475569"), false, 16)
-	_btn_cancel.custom_minimum_size = Vector2(140.0, 48.0)
+	_btn_cancel.custom_minimum_size = Vector2(120.0 if NetManager.can_web_share() else 140.0, 48.0)
 	_btn_cancel.pressed.connect(func():
 		SfxPlayer.play("ui_move", 0.04, -6.0)
 		NetManager.disconnect_session()
@@ -275,8 +323,229 @@ func _build_ui() -> void:
 	)
 	_ui_root.add_child(_btn_back)
 
+	_build_keypad_overlay()
+
 	if is_he and _code_input != null:
 		_code_input.placeholder_text = "K7M4"
+
+
+func _build_keypad_overlay() -> void:
+	_keypad_overlay = ColorRect.new()
+	_keypad_overlay.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	_keypad_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_keypad_overlay.color = Color(0.012, 0.036, 0.088, 0.86)
+	_keypad_overlay.visible = false
+	_keypad_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_keypad_overlay.gui_input.connect(func(ev: InputEvent):
+		if (ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT) or (ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed):
+			_close_keypad()
+	)
+	add_child(_keypad_overlay)
+
+	_keypad_inner = Control.new()
+	_keypad_inner.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	_keypad_inner.size = Vector2(1280.0, 720.0)
+	_keypad_inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_keypad_overlay.add_child(_keypad_inner)
+
+	var card := PanelContainer.new()
+	card.position = Vector2(320.0, 152.0)
+	card.size = Vector2(640.0, 444.0)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 22, 20, Color(0.016, 0.058, 0.135, 0.98)))
+	_keypad_inner.add_child(card)
+
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+
+	var title := Label.new()
+	title.text = GameState.t("online_keypad_title")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	GameState.apply_font(title, 22, true)
+	title.add_theme_color_override("font_color", Color("#fef08a"))
+	v.add_child(title)
+
+	var slots_row := HBoxContainer.new()
+	slots_row.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	slots_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	slots_row.add_theme_constant_override("separation", 14)
+	v.add_child(slots_row)
+
+	_keypad_slot_panels.clear()
+	_keypad_slot_labels.clear()
+	for _i in range(4):
+		var sp := PanelContainer.new()
+		sp.custom_minimum_size = Vector2(66.0, 58.0)
+		sp.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#334155"), 12, 4, Color(0.008, 0.028, 0.070, 0.98)))
+		var sl := Label.new()
+		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		sl.text_direction = Control.TEXT_DIRECTION_LTR
+		GameState.apply_font(sl, 32, true)
+		sl.add_theme_color_override("font_color", Color("#fef08a"))
+		sp.add_child(sl)
+		slots_row.add_child(sp)
+		_keypad_slot_panels.append(sp)
+		_keypad_slot_labels.append(sl)
+
+	var grid := GridContainer.new()
+	grid.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	grid.columns = 8
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	v.add_child(grid)
+
+	var key_rows: Array[String] = [
+		"23456789",
+		"ABCDEFGH",
+		"JKLMNPQR",
+		"STUVWXYZ",
+	]
+	for row_s in key_rows:
+		for k_i in range(row_s.length()):
+			var ch: String = row_s.substr(k_i, 1)
+			var is_num: bool = (ch >= "0" and ch <= "9")
+			var kb := _make_btn(ch, Color("#0e7490") if is_num else Color("#1e3a5f"), false, 20)
+			kb.custom_minimum_size = Vector2(58.0, 46.0)
+			kb.pressed.connect(func():
+				_keypad_append(ch)
+			)
+			grid.add_child(kb)
+
+	var act_row := HBoxContainer.new()
+	act_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	act_row.add_theme_constant_override("separation", 12)
+	GameState.apply_row_dir(act_row)
+	v.add_child(act_row)
+
+	var del_btn := _make_btn(GameState.t("online_key_del"), Color("#b45309"), false, 16)
+	del_btn.custom_minimum_size = Vector2(110.0, 46.0)
+	del_btn.pressed.connect(_keypad_backspace)
+	act_row.add_child(del_btn)
+
+	var clr_btn := _make_btn(GameState.t("online_key_clear"), Color("#475569"), false, 16)
+	clr_btn.custom_minimum_size = Vector2(110.0, 46.0)
+	clr_btn.pressed.connect(_keypad_clear)
+	act_row.add_child(clr_btn)
+
+	_keypad_submit_btn = _make_btn(GameState.t("online_join_btn"), Color("#059669"), true, 17)
+	_keypad_submit_btn.custom_minimum_size = Vector2(160.0, 46.0)
+	_keypad_submit_btn.pressed.connect(_keypad_submit)
+	act_row.add_child(_keypad_submit_btn)
+
+	var close_btn := _make_btn(GameState.t("back"), Color("#334155"), false, 16)
+	close_btn.custom_minimum_size = Vector2(106.0, 46.0)
+	close_btn.pressed.connect(_close_keypad)
+	act_row.add_child(close_btn)
+
+
+func _open_keypad() -> void:
+	if _keypad_overlay == null:
+		return
+	if _code_input != null and _code_input.has_focus():
+		_code_input.release_focus()
+	_keypad_overlay.visible = true
+	_refresh_keypad_view()
+
+
+func _close_keypad() -> void:
+	if _keypad_overlay != null:
+		_keypad_overlay.visible = false
+
+
+func _keypad_append(ch: String) -> void:
+	if _code_input == null:
+		return
+	var cur: String = NetManager.extract_room_code(_code_input.text)
+	if cur.length() >= 4:
+		return
+	var clean_ch: String = NetManager.extract_room_code(ch)
+	if clean_ch == "":
+		return
+	_code_input.text = (cur + clean_ch.substr(0, 1)).substr(0, 4)
+	_code_input.caret_column = _code_input.text.length()
+	SfxPlayer.play("ui_move", 0.05, -7.0)
+	_refresh_keypad_view()
+
+
+func _keypad_backspace() -> void:
+	if _code_input == null:
+		return
+	var cur: String = NetManager.extract_room_code(_code_input.text)
+	if cur.length() > 0:
+		_code_input.text = cur.substr(0, cur.length() - 1)
+		_code_input.caret_column = _code_input.text.length()
+		SfxPlayer.play("ui_move", 0.04, -8.0)
+		_refresh_keypad_view()
+
+
+func _keypad_clear() -> void:
+	if _code_input == null:
+		return
+	_code_input.text = ""
+	_code_input.caret_column = 0
+	SfxPlayer.play("ui_move", 0.04, -8.0)
+	_refresh_keypad_view()
+
+
+func _keypad_submit() -> void:
+	_close_keypad()
+	if NetManager.state == NetManager.State.CONNECTED:
+		_on_join_pressed()
+	else:
+		SfxPlayer.play("ui_confirm", 0.04, -6.0)
+
+
+func _refresh_keypad_view() -> void:
+	if _keypad_slot_labels.is_empty():
+		return
+	var cur: String = NetManager.extract_room_code(_code_input.text) if _code_input != null else ""
+	for i in range(4):
+		var sl: Label = _keypad_slot_labels[i]
+		var sp: PanelContainer = _keypad_slot_panels[i]
+		if i < cur.length():
+			sl.text = cur.substr(i, 1)
+			sp.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 12, 4, Color(0.014, 0.050, 0.120, 0.98)))
+		elif i == cur.length():
+			sl.text = "_"
+			sp.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#fbbf24"), 12, 4, Color(0.022, 0.055, 0.110, 0.98)))
+		else:
+			sl.text = ""
+			sp.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#334155"), 12, 4, Color(0.008, 0.028, 0.070, 0.98)))
+	if _keypad_submit_btn != null:
+		var ready: bool = (NetManager.state == NetManager.State.CONNECTED)
+		_keypad_submit_btn.text = GameState.t("online_join_btn") if ready else GameState.t("online_key_done")
+		_keypad_submit_btn.disabled = ready and cur.length() != 4
+
+
+func _input(event: InputEvent) -> void:
+	if _keypad_overlay != null and _keypad_overlay.visible:
+		if event is InputEventKey:
+			var ke: InputEventKey = event
+			if ke.pressed and not ke.echo:
+				if ke.physical_keycode == KEY_ESCAPE or ke.keycode == KEY_ESCAPE:
+					_close_keypad()
+					get_viewport().set_input_as_handled()
+				elif ke.physical_keycode == KEY_BACKSPACE or ke.keycode == KEY_BACKSPACE:
+					_keypad_backspace()
+					get_viewport().set_input_as_handled()
+				elif ke.physical_keycode == KEY_ENTER or ke.physical_keycode == KEY_KP_ENTER or ke.keycode == KEY_ENTER or ke.keycode == KEY_KP_ENTER:
+					_keypad_submit()
+					get_viewport().set_input_as_handled()
+				elif ke.unicode >= 48 and ke.unicode <= 122:
+					var ch: String = String.chr(ke.unicode).to_upper()
+					if ch in NetManager.CODE_ALPHABET:
+						_keypad_append(ch)
+						get_viewport().set_input_as_handled()
+		return
+	if Input.is_action_just_pressed("ui_cancel") and (_code_input == null or not _code_input.has_focus()):
+		SfxPlayer.play("ui_move", 0.04, -6.0)
+		NetManager.disconnect_session()
+		back_to_menu.emit()
+		get_viewport().set_input_as_handled()
 
 
 func _make_btn(txt: String, col: Color, is_primary: bool, font_sz: int) -> Button:
@@ -357,6 +626,8 @@ func _refresh_view() -> void:
 	var in_room: bool = (NetManager.state == NetManager.State.IN_ROOM and NetManager.room_code != "")
 	var ready: bool = (NetManager.state == NetManager.State.CONNECTED)
 	var offline: bool = (NetManager.state == NetManager.State.OFFLINE)
+	if in_room and _keypad_overlay != null:
+		_keypad_overlay.visible = false
 	if _create_card != null:
 		_create_card.visible = not in_room
 	if _join_card != null:
@@ -369,6 +640,7 @@ func _refresh_view() -> void:
 		_btn_join.disabled = not ready
 	if _btn_retry != null:
 		_btn_retry.visible = offline
+	_refresh_keypad_view()
 	queue_redraw()
 
 
@@ -382,6 +654,10 @@ func _sync_viewport_layout() -> void:
 		_ui_root.position = lay["pos"]
 		_ui_root.scale = Vector2(s, s)
 		_ui_root.size = Vector2(1280.0, 720.0)
+	if _keypad_inner != null:
+		_keypad_inner.position = lay["pos"]
+		_keypad_inner.scale = Vector2(s, s)
+		_keypad_inner.size = Vector2(1280.0, 720.0)
 	queue_redraw()
 
 
@@ -434,5 +710,8 @@ func _draw() -> void:
 		GameState.draw_ui_text(self, f_bold, Vector2(pill_r.end.x - 96.0, pill_r.position.y + 23.0), GameState.t("online_ping_fmt") % NetManager.rtt_ms, HORIZONTAL_ALIGNMENT_CENTER, 84.0, 13, Color("#4ade80"), TextServer.DIRECTION_LTR)
 	else:
 		GameState.draw_ui_text(self, f_bold, Vector2(pill_r.position.x + 34.0, pill_r.position.y + 23.0), status_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_r.size.x - 46.0, 14, Color("#e0f2fe"))
+
+	if NetManager.state == NetManager.State.WAKING:
+		GameState.draw_ui_text(self, f_bold, Vector2(0.0, 166.0), GameState.t("online_status_waking_hint"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 13, Color("#93c5fd"))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

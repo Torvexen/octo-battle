@@ -378,13 +378,15 @@ func _draw() -> void:
 				avail_alpha = 0.46
 			if bool(ink_m["pulse"]):
 				halo_pulse = 0.45 + 0.55 * sin(_anim_t * 10.0)
-		elif act == "special" and p1 != null:
-			if p1.ex_prime_timer > 0.0:
-				col = Color("#fbbf24")
-				halo_pulse = 0.5 + 0.5 * sin(_anim_t * 12.0)
-			elif p1.special_cooldown > 0.0:
-				avail_alpha = 0.72
-				cd_ratio = clampf(p1.special_cooldown / maxf(p1.special_cooldown_max, 0.1), 0.0, 1.0)
+		elif act == "special":
+			var lf_sp: Fighter = local_fighter if local_fighter != null else p1
+			if lf_sp != null:
+				if lf_sp.ex_prime_timer > 0.0:
+					col = Color("#fbbf24")
+					halo_pulse = 0.5 + 0.5 * sin(_anim_t * 12.0)
+				elif lf_sp.special_cooldown > 0.0:
+					avail_alpha = 0.72
+					cd_ratio = clampf(lf_sp.special_cooldown / maxf(lf_sp.special_cooldown_max, 0.1), 0.0, 1.0)
 
 		var eff_a: float = avail_alpha * side_fade
 		var content_a: float = avail_alpha * lerpf(0.42, 0.98, side_fade)

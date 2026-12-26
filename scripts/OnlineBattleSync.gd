@@ -99,7 +99,8 @@ static func on_peer_left(a: BattleArena) -> void:
 		false,
 		true,
 		false,
-		false
+		false,
+		true
 	)
 
 
@@ -108,10 +109,16 @@ static func step_fighting_tick(a: BattleArena) -> bool:
 	if a._online_disconnected:
 		return false
 	if not NetManager.has_local_input_for_current_tick():
-		var local_inp: Dictionary = a._build_human_tick_input(0, a._pending_just_p1)
-		NetManager.submit_local_input(ReplaySystem.pack_input(local_inp))
+		var local_bits: int = 0
+		if a.hud == null or not a.hud.pause_overlay.visible:
+			var local_inp: Dictionary = a._build_human_tick_input(0, a._pending_just_p1)
+			local_bits = ReplaySystem.pack_input(local_inp)
+		NetManager.submit_local_input(local_bits)
 	if not NetManager.can_step_tick():
 		a._online_stall_timer += BattleArena.FIXED_DT
+		if a._online_stall_timer >= 18.0:
+			on_peer_left(a)
+			return false
 		if a.hud != null:
 			a.hud.online_syncing = (a._online_stall_timer > 0.08)
 		return false

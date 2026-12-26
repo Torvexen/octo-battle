@@ -5,6 +5,7 @@ extends Control
 
 signal back_to_menu
 signal start_battle
+signal online_peer_disconnected
 
 var roster: Array[Dictionary] = []
 var portraits: Array[Texture2D] = []
@@ -105,6 +106,7 @@ func _ready() -> void:
 	_is_online = (GameState.game_mode == GameState.GameMode.VS_ONLINE)
 	if _is_online:
 		picking_slot = clampi(NetManager.local_slot, 0, 1)
+		nav_row = 0 if NetManager.local_slot == 0 else 1
 		_local_ready = false
 		_remote_ready = false
 		_online_launch_sent = false
@@ -118,6 +120,8 @@ func _ready() -> void:
 	SfxPlayer.play_bgm("menu_select")
 	_build_ui()
 	if _is_online:
+		if not NetManager.last_peer_sel.is_empty():
+			_on_online_peer_sel(NetManager.last_peer_sel)
 		_send_online_selection()
 
 
@@ -201,7 +205,11 @@ func _on_online_peer_left() -> void:
 	if not _is_online:
 		return
 	NetManager.disconnect_session()
-	back_to_menu.emit()
+	SfxPlayer.play("ui_move", 0.04, -6.0)
+	if online_peer_disconnected.get_connections().size() > 0:
+		online_peer_disconnected.emit()
+	else:
+		back_to_menu.emit()
 
 
 ## Recomputes centered 1280x720 scale inside device safe insets and sizes the full-screen dossier overlay.
@@ -653,23 +661,50 @@ func _process(dt: float) -> void:
 
 	# LB / RB (or Q / E) cycles Stage from anywhere (or P1 Color in Arcade)!
 	if Input.is_action_just_pressed("menu_lb"):
-		if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
-			p1_pal = _next_palette(p1_pal)
+		if _is_online:
+			if NetManager.local_slot != 0:
+				pass
+			else:
+				_set_stage((stage_id + 3) % 4)
+				_local_ready = false
+				_send_online_selection()
+				SfxPlayer.play("ui_move", 0.05, -7.0)
+				_refresh_labels()
 		else:
-			_set_stage((stage_id + 3) % 4)
-		SfxPlayer.play("ui_move", 0.05, -7.0)
-		_refresh_labels()
+			if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
+				p1_pal = _next_palette(p1_pal)
+			else:
+				_set_stage((stage_id + 3) % 4)
+			SfxPlayer.play("ui_move", 0.05, -7.0)
+			_refresh_labels()
 	elif Input.is_action_just_pressed("menu_rb"):
-		if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
-			p1_pal = _next_palette(p1_pal)
+		if _is_online:
+			if NetManager.local_slot != 0:
+				pass
+			else:
+				_set_stage((stage_id + 1) % 4)
+				_local_ready = false
+				_send_online_selection()
+				SfxPlayer.play("ui_move", 0.05, -7.0)
+				_refresh_labels()
 		else:
-			_set_stage((stage_id + 1) % 4)
-		SfxPlayer.play("ui_move", 0.05, -7.0)
-		_refresh_labels()
+			if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
+				p1_pal = _next_palette(p1_pal)
+			else:
+				_set_stage((stage_id + 1) % 4)
+			SfxPlayer.play("ui_move", 0.05, -7.0)
+			_refresh_labels()
 
 	# Cycle active slot's color palette via Xbox X (or Keyboard J / F / J+Num1)
 	if Input.is_action_just_pressed("p1_light") or (GameState.game_mode != GameState.GameMode.VS_PLAYER and Input.is_action_just_pressed("solo_light")):
-		if picking_slot == 1 and (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL) and GameState.game_mode != GameState.GameMode.VS_PLAYER:
+		if _is_online:
+			if NetManager.local_slot == 0:
+				p1_pal = _next_palette(p1_pal)
+			else:
+				p2_pal = _next_palette(p2_pal)
+			_local_ready = false
+			_send_online_selection()
+		elif picking_slot == 1 and (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL) and GameState.game_mode != GameState.GameMode.VS_PLAYER:
 			p2_pal = _next_palette(p2_pal)
 		else:
 			p1_pal = _next_palette(p1_pal)
@@ -708,12 +743,20 @@ func _process(dt: float) -> void:
 			move_v = 1
 
 		if move_v != 0:
-			nav_row = (nav_row + move_v + 4) % 4
-			if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL) and (nav_row == 1 or nav_row == 2):
-				nav_row = 3 if move_v > 0 else 0
-			elif GameState.game_mode == GameState.GameMode.VS_PLAYER and nav_row == 1:
-				nav_row = 2 if move_v > 0 else 0
-			picking_slot = 1 if nav_row == 1 else 0
+			if _is_online:
+				var allowed_rows: Array[int] = [0, 2, 3] if NetManager.local_slot == 0 else [1, 3]
+				var cur_idx: int = allowed_rows.find(nav_row)
+				if cur_idx < 0:
+					cur_idx = 0
+				nav_row = allowed_rows[(cur_idx + move_v + allowed_rows.size()) % allowed_rows.size()]
+				picking_slot = clampi(NetManager.local_slot, 0, 1)
+			else:
+				nav_row = (nav_row + move_v + 4) % 4
+				if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL) and (nav_row == 1 or nav_row == 2):
+					nav_row = 3 if move_v > 0 else 0
+				elif GameState.game_mode == GameState.GameMode.VS_PLAYER and nav_row == 1:
+					nav_row = 2 if move_v > 0 else 0
+				picking_slot = 1 if nav_row == 1 else 0
 			input_cooldown = 0.14
 			SfxPlayer.play("ui_move", 0.04, -7.0)
 			_refresh_labels()
@@ -727,7 +770,30 @@ func _process(dt: float) -> void:
 		if move_h != 0:
 			input_cooldown = 0.14
 			var is_single_slot_nav: bool = (GameState.game_mode != GameState.GameMode.VS_PLAYER)
-			if nav_row == 0 and is_single_slot_nav:
+			if _is_online:
+				if nav_row == 0 and NetManager.local_slot == 0:
+					p1_id = (p1_id + move_h + r_cnt) % r_cnt
+					_local_ready = false
+					_send_online_selection()
+					SfxPlayer.play("ui_move", 0.05, -7.0)
+					_refresh_labels()
+				elif nav_row == 1 and NetManager.local_slot == 1:
+					p2_id = (p2_id + move_h + r_cnt) % r_cnt
+					_local_ready = false
+					_send_online_selection()
+					SfxPlayer.play("ui_move", 0.05, -7.0)
+					_refresh_labels()
+				elif nav_row == 2 and NetManager.local_slot == 0:
+					var st_delta_on: int = -move_h if GameState.is_rtl() else move_h
+					_set_stage((stage_id + st_delta_on + 4) % 4)
+					_local_ready = false
+					_send_online_selection()
+					SfxPlayer.play("ui_move", 0.05, -7.0)
+					_refresh_labels()
+				elif nav_row == 3:
+					bottom_col = 1 - bottom_col
+					SfxPlayer.play("ui_move", 0.05, -7.0)
+			elif nav_row == 0 and is_single_slot_nav:
 				p1_id = (p1_id + move_h + r_cnt) % r_cnt
 				SfxPlayer.play("ui_move", 0.05, -7.0)
 				_refresh_labels()
@@ -746,7 +812,28 @@ func _process(dt: float) -> void:
 
 	# Confirm / Advance with Xbox A (or Enter/Space)
 	if Input.is_action_just_pressed("ui_accept"):
-		if nav_row == 0:
+		if _is_online:
+			if nav_row == 0 and NetManager.local_slot == 0:
+				nav_row = 2
+				SfxPlayer.play("ui_confirm", 0.04, -6.0)
+				_refresh_labels()
+			elif nav_row == 1 and NetManager.local_slot == 1:
+				nav_row = 3
+				bottom_col = 0
+				SfxPlayer.play("ui_confirm", 0.04, -6.0)
+				_refresh_labels()
+			elif nav_row == 2:
+				nav_row = 3
+				bottom_col = 0
+				SfxPlayer.play("ui_confirm", 0.04, -6.0)
+				_refresh_labels()
+			elif nav_row == 3:
+				if bottom_col == 0:
+					_confirm_start()
+				else:
+					SfxPlayer.play("ui_move", 0.04, -6.0)
+					back_to_menu.emit()
+		elif nav_row == 0:
 			nav_row = 3 if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL) else (1 if GameState.game_mode != GameState.GameMode.VS_PLAYER else 2)
 			picking_slot = 1 if nav_row == 1 else 0
 			SfxPlayer.play("ui_confirm", 0.04, -6.0)

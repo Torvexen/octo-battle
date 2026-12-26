@@ -77,12 +77,13 @@ func _show_main_menu() -> void:
 
 
 ## Opens the Online 1v1 room lobby, optionally auto-joining a 4-character ?room= code.
-func _show_online_lobby(auto_join_code: String = "") -> void:
+func _show_online_lobby(auto_join_code: String = "", initial_err: String = "") -> void:
 	GameState.replay_playback_active = false
 	GameState.game_mode = GameState.GameMode.VS_ONLINE
 	_transition_to(func() -> Node:
 		var lobby := OnlineLobby.new()
 		lobby.auto_join_code = auto_join_code
+		lobby.initial_error_msg = initial_err
 		lobby.back_to_menu.connect(_show_main_menu)
 		lobby.enter_online_select.connect(_show_char_select)
 		return lobby
@@ -95,6 +96,7 @@ func _show_char_select() -> void:
 	_transition_to(func() -> Node:
 		var cs := CharacterSelect.new()
 		cs.back_to_menu.connect(_show_main_menu)
+		cs.online_peer_disconnected.connect(func(): _show_online_lobby("", GameState.t("online_disconnected_title")))
 		cs.start_battle.connect(func():
 			if GameState.game_mode == GameState.GameMode.ARCADE:
 				_show_arcade_map(ArcadeMapScreen.Mode.MAP)

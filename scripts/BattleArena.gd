@@ -366,6 +366,21 @@ func _start_new_match() -> void:
 		p1._update_body_shader_uniforms()
 		p2._update_body_shader_uniforms()
 		hud.bind_fighters(p1, p2)
+		_rec_meta = {
+			"seed": _replay_seed,
+			"stage_id": active_stage_id,
+			"p1_id": int(cfg.get("p1_id", GameState.p1_fighter_id)),
+			"p2_id": int(cfg.get("p2_id", GameState.p2_fighter_id)),
+			"p1_pal": int(cfg.get("p1_pal", GameState.p1_palette)),
+			"p2_pal": int(cfg.get("p2_pal", GameState.p2_palette)),
+			"p2_is_ai": false,
+			"is_boss": false,
+			"rounds_to_win": rounds_to_win,
+			"p1_max_hp": p1.max_hp,
+			"p2_max_hp": p2.max_hp,
+			"p1_dmg_mult": p1.dmg_deal_mult,
+			"p2_dmg_mult": p2.dmg_deal_mult,
+		}
 		_start_round(true)
 		return
 
@@ -641,6 +656,8 @@ func _on_online_rematch_peer() -> void:
 	if not is_online:
 		return
 	_online_rematch_remote = true
+	if phase == Phase.MATCH_OVER and not _online_rematch_local and hud != null and hud.match_rematch_btn != null:
+		hud.match_rematch_btn.text = GameState.t("online_peer_wants_rematch")
 	OnlineBattleSync.try_host_rematch(self)
 
 
@@ -649,7 +666,7 @@ func _try_host_online_rematch() -> void:
 
 
 func _on_online_rematch_start(_cfg: Dictionary) -> void:
-	if not is_online or phase != Phase.MATCH_OVER:
+	if not is_online or (phase != Phase.MATCH_OVER and phase != Phase.ROUND_OVER):
 		return
 	_start_new_match()
 
@@ -747,7 +764,7 @@ func _process(raw_dt: float) -> void:
 		return
 	if Input.is_action_just_pressed("game_pause"):
 		_toggle_pause()
-	elif paused and Input.is_action_just_pressed("ui_cancel"):
+	elif (paused or (is_online and hud != null and hud.pause_overlay.visible)) and Input.is_action_just_pressed("ui_cancel"):
 		_toggle_pause()
 
 	if paused:
@@ -759,7 +776,7 @@ func _process(raw_dt: float) -> void:
 
 	# Always latch 1-frame edge presses (keyboard/gamepad/touch) before hitstop or fixed-step substeps,
 	# otherwise 120Hz/144Hz monitors or 60Hz browser frame jitter (<16.67ms) drop inputs silently.
-	if phase == Phase.FIGHTING and not is_replay_mode:
+	if phase == Phase.FIGHTING and not is_replay_mode and not (is_online and hud != null and hud.pause_overlay.visible):
 		_latch_human_just_inputs(0, _pending_just_p1)
 		if not is_training and not is_online and ai_ctrl == null:
 			_latch_human_just_inputs(1, _pending_just_p2)
@@ -1086,6 +1103,17 @@ func _present_match_over() -> void:
 
 	var p1_lbl: String = GameState.t("p1_label")
 	var p2_lbl: String = GameState.t("boss_name") if is_boss_fight else (GameState.t("cpu_short") if p2.is_ai else GameState.t("p2_label"))
+	if is_online:
+		var me_tag: String = GameState.t("online_you_tag")
+		var rival_tag: String = GameState.t("online_opponent_tag")
+		if NetManager.local_slot == 0:
+			p1_lbl += " (%s)" % me_tag
+			p2_lbl += " (%s)" % rival_tag
+		else:
+			p1_lbl += " (%s)" % rival_tag
+			p2_lbl += " (%s)" % me_tag
+		if _online_rematch_remote and not _online_rematch_local:
+			rematch_lbl = GameState.t("online_peer_wants_rematch")
 	var st_txt: String = "%s   %d %s  •  %s %d  •  %s %d\n%s   %d %s  •  %s %d  •  %s %d" % [
 		p1_lbl, p1.stat_total_dmg, GameState.t("dmg"),
 		GameState.t("max_combo"), p1.stat_max_combo,
@@ -1094,7 +1122,7 @@ func _present_match_over() -> void:
 		GameState.t("max_combo"), p2.stat_max_combo,
 		GameState.t("stat_parries"), p2.stat_parries,
 	]
-	var can_watch_rep: bool = (not is_arcade) and (_rec_p1.size() > 10)
+	var can_watch_rep: bool = (not is_arcade) and (not is_online) and (_rec_p1.size() > 10)
 	hud.show_match_over(champ, st_txt, show_next, extra, next_lbl, rematch_lbl, allow_rematch, allow_chars, allow_menu, confirm_exit, can_watch_rep)
 
 

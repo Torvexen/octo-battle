@@ -3,8 +3,9 @@ extends Node
 ## for 1v1 online play across Web, desktop, and mobile devices.
 
 const DEFAULT_SERVER_URL: String = "wss://octo-battle-relay.onrender.com"
+const CODE_ALPHABET: String = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const PING_INTERVAL: float = 1.2
-const WAKE_TIMEOUT: float = 25.0
+const WAKE_TIMEOUT: float = 45.0
 
 enum State { OFFLINE, WAKING, CONNECTING, CONNECTED, IN_ROOM, MATCH_ACTIVE }
 
@@ -33,10 +34,14 @@ var match_tick: int = 0
 var input_delay: int = 3
 var last_error: String = ""
 var desync_count: int = 0
+var last_peer_sel: Dictionary = {}
 
 var _ws: WebSocketPeer = null
 var _http_wake: HTTPRequest = null
 var _wake_timer: float = 0.0
+var _ws_retry_pending: bool = false
+var _ws_retry_timer: float = 0.0
+var _had_connected_once: bool = false
 var _ping_accum: float = 0.0
 var _local_buf: Dictionary = {}
 var _remote_buf: Dictionary = {}
@@ -73,6 +78,9 @@ func connect_to_server(custom_url: String = "") -> void:
 	server_url = target
 	_last_connect_url = target
 	last_error = ""
+	_had_connected_once = false
+	_ws_retry_pending = false
+	_ws_retry_timer = 0.0
 	_cleanup_socket()
 
 	var is_local: bool = ("127.0.0.1" in target) or ("localhost" in target)
@@ -143,6 +151,10 @@ func disconnect_session() -> void:
 	rtt_ms = 0
 	match_cfg = {}
 	last_error = ""
+	last_peer_sel.clear()
+	_had_connected_once = false
+	_ws_retry_pending = false
+	_ws_retry_timer = 0.0
 	reset_lockstep_buffers()
 	_set_state(State.OFFLINE)
 
@@ -159,6 +171,13 @@ func reset_lockstep_buffers() -> void:
 
 
 func _process(dt: float) -> void:
+	if _ws_retry_pending:
+		_ws_retry_timer -= dt
+		if _ws_retry_timer <= 0.0:
+			_ws_retry_pending = false
+			_open_websocket(_last_connect_url)
+		return
+
 	if state == State.WAKING:
 		_wake_timer -= dt
 		if _wake_timer <= 0.0:
@@ -172,6 +191,8 @@ func _process(dt: float) -> void:
 	var ws_st: int = _ws.get_ready_state()
 	if ws_st == WebSocketPeer.STATE_OPEN:
 		if state == State.CONNECTING:
+			_had_connected_once = true
+			_ws_retry_pending = false
 			_set_state(State.CONNECTED)
 			_send_ping()
 		while _ws.get_available_packet_count() > 0:
@@ -182,11 +203,19 @@ func _process(dt: float) -> void:
 			_ping_accum = 0.0
 			_send_ping()
 	elif ws_st == WebSocketPeer.STATE_CLOSED:
+		var is_local_url: bool = ("127.0.0.1" in _last_connect_url) or ("localhost" in _last_connect_url)
+		if not _had_connected_once and not _ws_retry_pending and not is_local_url and _last_connect_url != "":
+			_ws = null
+			_ws_retry_pending = true
+			_ws_retry_timer = 2.5
+			_set_state(State.WAKING)
+			return
 		var was_in_room: bool = (state == State.IN_ROOM or state == State.MATCH_ACTIVE) and peer_connected
 		_ws = null
 		room_code = ""
 		local_slot = -1
 		peer_connected = false
+		last_peer_sel.clear()
 		last_error = "offline"
 		_set_state(State.OFFLINE)
 		if was_in_room:
@@ -250,6 +279,7 @@ static func sanitize_match_cfg(raw: Dictionary) -> Dictionary:
 
 
 func send_match_start(cfg: Dictionary) -> void:
+	reset_lockstep_buffers()
 	match_cfg = sanitize_match_cfg(cfg)
 	_set_state(State.MATCH_ACTIVE)
 	_send_json({"t": "start", "cfg": match_cfg})
@@ -275,6 +305,8 @@ func send_rematch() -> void:
 
 
 func send_back_to_select() -> void:
+	reset_lockstep_buffers()
+	last_peer_sel.clear()
 	_send_json({"t": "back_select"})
 
 
@@ -365,27 +397,33 @@ func _handle_packet(raw: String) -> void:
 			room_code = str(msg.get("code", "")).to_upper()
 			local_slot = int(msg.get("slot", 0))
 			peer_connected = false
+			last_peer_sel.clear()
 			_set_state(State.IN_ROOM)
 			room_created.emit(room_code)
 		"joined":
 			room_code = str(msg.get("code", "")).to_upper()
 			local_slot = int(msg.get("slot", 1))
 			peer_connected = true
+			last_peer_sel.clear()
 			_set_state(State.IN_ROOM)
 			room_joined.emit(room_code, local_slot)
 		"peer_joined":
 			peer_connected = true
+			last_peer_sel.clear()
 			peer_joined.emit()
 		"peer_left":
 			peer_connected = false
+			last_peer_sel.clear()
 			peer_left.emit()
 		"error":
 			last_error = str(msg.get("reason", "offline"))
 			room_error.emit(last_error)
 		"sel":
+			last_peer_sel = msg.duplicate(true)
 			peer_selection_updated.emit(msg)
 		"start":
 			if msg.has("cfg") and msg["cfg"] is Dictionary:
+				reset_lockstep_buffers()
 				match_cfg = sanitize_match_cfg(msg["cfg"] as Dictionary)
 				_set_state(State.MATCH_ACTIVE)
 				match_start_received.emit(match_cfg)
@@ -410,16 +448,45 @@ func _handle_packet(raw: String) -> void:
 		"rematch":
 			rematch_requested_by_peer.emit()
 		"back_select":
+			reset_lockstep_buffers()
+			last_peer_sel.clear()
 			back_to_select_by_peer.emit()
 
 
-## Reads the ?room=XXXX query parameter when running in a web browser.
+## Extracts up to 4 uppercase ASCII alphanumeric room-code characters from a raw code or full invite URL.
+static func extract_room_code(raw: String) -> String:
+	var src: String = raw.strip_edges()
+	var low: String = src.to_lower()
+	var r_idx: int = low.find("room=")
+	if r_idx >= 0:
+		src = src.substr(r_idx + 5)
+		var cut_end: int = src.length()
+		for sep in ["&", "#", " ", "\t", "\n", "\r", "/"]:
+			var s_pos: int = src.find(sep)
+			if s_pos >= 0 and s_pos < cut_end:
+				cut_end = s_pos
+		src = src.substr(0, cut_end)
+	src = src.to_upper()
+	var out: String = ""
+	for i in range(src.length()):
+		var ch: int = src.unicode_at(i)
+		var is_digit: bool = (ch >= 48 and ch <= 57)
+		var is_upper: bool = (ch >= 65 and ch <= 90)
+		if is_digit or is_upper:
+			out += src.substr(i, 1)
+			if out.length() >= 4:
+				break
+	return out
+
+
+## Reads the ?room=XXXX query parameter when running in a web browser and clears it from history.
 func get_web_room_param() -> String:
 	if not OS.has_feature("web"):
 		return ""
 	var raw: String = str(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('room') || ''"))
-	var clean: String = raw.strip_edges().to_upper()
+	var clean: String = extract_room_code(raw)
 	if clean.length() == 4:
+		JavaScriptBridge.eval("window.octoClearRoomParam && window.octoClearRoomParam()")
 		return clean
 	return ""
 
@@ -453,12 +520,37 @@ func build_invite_url(code: String) -> String:
 	return "https://torvexen.github.io/octo-battle/?room=%s" % clean
 
 
-## Copies the shareable invite URL to clipboard using the Navigator Clipboard API without eval interpolation.
+## Copies the shareable invite URL to clipboard using the Web helper with execCommand fallback.
 func copy_invite_link(code: String) -> bool:
 	var url: String = build_invite_url(code)
 	DisplayServer.clipboard_set(url)
 	if OS.has_feature("web"):
+		var win: Variant = JavaScriptBridge.get_interface("window")
+		if win != null and win.octoCopyText != null:
+			win.octoCopyText(url)
+			return true
 		var nav: Variant = JavaScriptBridge.get_interface("navigator")
 		if nav != null and nav.clipboard != null:
 			nav.clipboard.writeText(url)
 	return true
+
+
+## Returns true on mobile web browsers that expose the native Web Share API.
+func can_web_share() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var win: Variant = JavaScriptBridge.get_interface("window")
+	if win != null and win.octoCanShare != null:
+		return bool(win.octoCanShare())
+	return false
+
+
+## Opens the native mobile share sheet for an invite link, falling back to clipboard copy on desktop.
+func share_invite_link(code: String) -> void:
+	var url: String = build_invite_url(code)
+	if OS.has_feature("web"):
+		var win: Variant = JavaScriptBridge.get_interface("window")
+		if win != null and win.octoShareInvite != null:
+			win.octoShareInvite(GameState.t("online_title"), code.strip_edges().to_upper(), url)
+			return
+	copy_invite_link(code)

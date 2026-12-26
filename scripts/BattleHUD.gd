@@ -415,6 +415,11 @@ func _apply_pause_mode_buttons() -> void:
 		pause_chars_btn.visible = false
 		pause_menu_btn.visible = true
 		pause_menu_btn.text = GameState.t("quit_arcade_btn")
+	elif mode == GameState.GameMode.VS_ONLINE:
+		pause_rematch_btn.visible = false
+		pause_chars_btn.visible = true
+		pause_menu_btn.visible = true
+		pause_menu_btn.text = GameState.t("online_leave_match")
 	elif mode == GameState.GameMode.TRAINING:
 		pause_rematch_btn.visible = false
 		pause_chars_btn.visible = true
@@ -458,12 +463,13 @@ func show_match_over(
 	allow_char_select: bool = true,
 	allow_main_menu: bool = true,
 	confirm_exit_arcade: bool = false,
-	allow_replay: bool = false
+	allow_replay: bool = false,
+	raw_title: bool = false
 ) -> void:
 	GameState.apply_font(match_winner_label, 34, true)
 	GameState.apply_font(match_extra_label, 21, true)
 	GameState.apply_font(match_stats_label, 16, false)
-	match_winner_label.text = GameState.t("match_winner") + "  " + winner_name
+	match_winner_label.text = winner_name if raw_title else (GameState.t("match_winner") + "  " + winner_name)
 	match_extra_label.visible = (extra_banner != "")
 	match_extra_label.text = extra_banner
 	match_stats_label.visible = (stats_text != "")
@@ -686,7 +692,34 @@ func _refresh_move_lists() -> void:
 	var is_he: bool = (GameState.language == "he")
 	var ctrl1: Array = []
 	var ctrl2: Array = []
-	if GameState.game_mode != GameState.GameMode.VS_PLAYER:
+	if GameState.game_mode == GameState.GameMode.VS_ONLINE:
+		var local_ctrls: Array = []
+		if GameState.is_touch_active():
+			local_ctrls = [
+				{"key": "", "label": "סטיק שמאלי" if is_he else "Left Stick", "col": Color("#94a3b8")},
+				{"key": "LIGHT", "label": "קלה" if is_he else "Light", "col": Color("#38bdf8")},
+				{"key": "HEAVY", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
+				{"key": "SPEC", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
+				{"key": "GRAB", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
+				{"key": "INK", "label": "דיו חכם" if is_he else "Smart Ink", "col": Color("#fbbf24")},
+			]
+		else:
+			local_ctrls = [
+				{"key": "WASD", "label": "תנועה" if is_he else "Move", "col": Color("#94a3b8")},
+				{"key": "J", "label": "קלה" if is_he else "Light", "col": Color("#38bdf8")},
+				{"key": "K", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
+				{"key": "L", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
+				{"key": "I", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
+				{"key": "H", "label": "דיו חכם" if is_he else "Smart Ink", "col": Color("#fbbf24")},
+			]
+		var rival_ctrls: Array = [{"key": "NET", "label": GameState.t("online_rival_controls"), "col": Color("#f43f5e")}]
+		if local_slot == 1:
+			ctrl1 = rival_ctrls
+			ctrl2 = local_ctrls
+		else:
+			ctrl1 = local_ctrls
+			ctrl2 = rival_ctrls
+	elif GameState.game_mode != GameState.GameMode.VS_PLAYER:
 		if GameState.is_touch_active():
 			ctrl1 = [
 				{"key": "", "label": "סטיק שמאלי" if is_he else "Left Stick", "col": Color("#94a3b8")},
@@ -1451,8 +1484,9 @@ class _HudDrawCanvas extends Control:
 			GameState.draw_ocean_card(self, Rect2(tag_x, 7.0, 54.0, 19.0), Color(tag_c.r * 0.22, tag_c.g * 0.22, tag_c.b * 0.22, 0.94), tag_c, 6, 1, 0)
 			GameState.draw_ui_text(self, f_bold, Vector2(tag_x, 21.0), GameState.t("online_you_tag"), HORIZONTAL_ALIGNMENT_CENTER, 54.0, 10, Color.WHITE)
 			if hud.online_syncing:
-				GameState.draw_ocean_card(self, Rect2(560.0, 102.0, 160.0, 26.0), Color(0.06, 0.04, 0.01, 0.92), Color("#fbbf24"), 9, 1, 0)
-				GameState.draw_ui_text(self, f_bold, Vector2(564.0, 119.5), GameState.t("online_syncing"), HORIZONTAL_ALIGNMENT_CENTER, 152.0, 12, Color("#fef08a"))
+				var sy_sync: float = 150.0 if GameState.is_touch_active() else 102.0
+				GameState.draw_ocean_card(self, Rect2(560.0, sy_sync, 160.0, 26.0), Color(0.06, 0.04, 0.01, 0.92), Color("#fbbf24"), 9, 1, 0)
+				GameState.draw_ui_text(self, f_bold, Vector2(564.0, sy_sync + 17.5), GameState.t("online_syncing"), HORIZONTAL_ALIGNMENT_CENTER, 152.0, 12, Color("#fef08a"))
 
 		# --- SF6-STYLE SIDE COMBAT FEED BADGES (outer edges, never occluding fighters) ---
 		_draw_combat_badges(hud.p1_combat_badges, true, f_bold)

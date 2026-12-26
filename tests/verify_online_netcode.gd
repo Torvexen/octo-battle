@@ -208,6 +208,74 @@ func _run() -> void:
 	_chk(saw_left[0], "Host must receive peer_left on guest disconnect")
 	host.disconnect_session()
 
+	# 6. Verify mobile room-code extraction, OnlineLobby keypad, Guest TouchControls, BattleHUD, and CharacterSelect sync
+	_chk(net_cls.extract_room_code("  k7m4 ") == "K7M4", "extract_room_code must trim & uppercase")
+	_chk(net_cls.extract_room_code("https://torvexen.github.io/octo-battle/?room=ab3z&foo=1") == "AB3Z", "extract_room_code must parse ?room= URL")
+	_chk(net_cls.extract_room_code("k-7_m!4@9") == "K7M4", "extract_room_code must strip non-alphanumeric chars and clamp to 4")
+
+	var lobby_cls = load("res://scripts/OnlineLobby.gd")
+	var lobby = lobby_cls.new()
+	lobby.auto_join_code = "https://torvexen.github.io/octo-battle/?room=q8w9"
+	root.add_child(lobby)
+	await process_frame
+	_chk(lobby._code_input != null and not lobby._code_input.virtual_keyboard_enabled, "OnlineLobby code input must disable broken Web virtual keyboard")
+	_chk(lobby._code_input.text == "Q8W9", "OnlineLobby must pre-fill extracted auto_join_code")
+	lobby._open_keypad()
+	_chk(lobby._keypad_overlay.visible, "OnlineLobby keypad must open")
+	lobby._keypad_clear()
+	_chk(lobby._code_input.text == "", "Keypad clear must empty code")
+	lobby._keypad_append("a")
+	lobby._keypad_append("b")
+	lobby._keypad_append("c")
+	lobby._keypad_append("d")
+	lobby._keypad_append("e")
+	_chk(lobby._code_input.text == "ABCD", "Keypad must clamp room code to 4 uppercase chars")
+	lobby._keypad_backspace()
+	_chk(lobby._code_input.text == "ABC", "Keypad backspace must remove last char")
+	lobby._close_keypad()
+	_chk(not lobby._keypad_overlay.visible, "Keypad must close cleanly")
+	lobby.queue_free()
+
+	var tc_cls = load("res://scripts/TouchControls.gd")
+	var tc = tc_cls.new()
+	root.add_child(tc)
+	await process_frame
+	var f_dummy_cls = load("res://scripts/Fighter.gd")
+	var fp1 = f_dummy_cls.new()
+	var fp2 = f_dummy_cls.new()
+	fp1.ex_prime_timer = 0.0
+	fp2.ex_prime_timer = 0.5
+	tc.bind_fighters(fp1, fp2, fp2)
+	_chk(tc.local_fighter == fp2, "TouchControls must bind Guest local_fighter to P2")
+	tc.queue_free()
+	fp1.queue_free()
+	fp2.queue_free()
+
+	var hud_cls = load("res://scripts/BattleHUD.gd")
+	var hud = hud_cls.new()
+	gs.game_mode = gs.GameMode.VS_ONLINE
+	root.add_child(hud)
+	await process_frame
+	hud.is_online = true
+	hud.local_slot = 1
+	hud._apply_pause_mode_buttons()
+	_chk(not hud.pause_rematch_btn.visible and hud.pause_menu_btn.text == gs.t("online_leave_match"), "Online pause menu must hide rematch and show Leave Match")
+	hud.show_match_over("DISCONNECTED TEST", "", false, "", "", "", false, false, true, false, false, true)
+	_chk(hud.match_winner_label.text == "DISCONNECTED TEST", "show_match_over raw_title must omit winner prefix")
+	hud.queue_free()
+
+	var cs_cls = load("res://scripts/CharacterSelect.gd")
+	var nm_auto = root.get_node("/root/NetManager")
+	nm_auto.local_slot = 1
+	nm_auto.last_peer_sel = {"fid": 4, "pal": 1, "stage": 2, "ready": true}
+	var cs = cs_cls.new()
+	root.add_child(cs)
+	await process_frame
+	_chk(cs.p1_id == 4 and cs.stage_id == 2 and cs._remote_ready, "CharacterSelect must consume cached NetManager.last_peer_sel")
+	cs.queue_free()
+	nm_auto.disconnect_session()
+	print("ONLINE_MOBILE_UX_CHECKS_OK")
+
 	a_h.queue_free()
 	a_g.queue_free()
 	host.queue_free()
