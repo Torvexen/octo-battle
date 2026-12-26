@@ -263,8 +263,51 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 				f.spawn_projectile.emit(tent)
 			SfxPlayer.play("grapple", 0.06, -4.0, 0.78)
 			return
-		var proj := Projectile.new()
 		var start_p := f.position + Vector2(float(f.facing) * 68.0, -64.0)
+		# Multi-projectile / custom-spawn specials return early without allocating a base Projectile node.
+		if proj_kind == "bubble_arc":
+			f.spawn_vfx.emit("cast_bubble", start_p, f.data["colors"]["accent"], "")
+			var ba := Projectile.new()
+			ba.setup(f.player_idx, "bubble", start_p, Vector2(float(f.facing) * 440.0, -290.0), dmg, 26.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.0, false)
+			ba.is_free_shot = free_shot
+			f.spawn_projectile.emit(ba)
+			if bool(f.current_move.get("cloud_overpressure", false)):
+				f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -130.0), f.data["colors"]["accent"], GameState.t("call_overpressure"))
+				var ba2 := Projectile.new()
+				ba2.setup(f.player_idx, "bubble", start_p + Vector2(-float(f.facing) * 14.0, -18.0), Vector2(float(f.facing) * 320.0, -370.0), dmg * 0.9, 24.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.1, false)
+				ba2.is_free_shot = free_shot
+				f.spawn_projectile.emit(ba2)
+			SfxPlayer.play("bubble", 0.08, -6.0)
+			return
+		elif proj_kind == "volt_spark_trap":
+			var tr_n: int = clampi(int(f.current_move.get("trap_count", 1)), 1, 2)
+			f.spawn_vfx.emit("cast_electric", f.position + Vector2(float(f.facing) * 52.0, -48.0), f.data["colors"]["accent"], "")
+			for ti in range(tr_n):
+				var tx_off: float = float(f.facing) * (34.0 + float(ti) * 46.0)
+				var vp := Projectile.new()
+				vp.setup(f.player_idx, "volt_mine", f.position + Vector2(tx_off, -48.0 - float(ti) * 28.0), Vector2.ZERO, dmg, 28.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.8, false, true)
+				vp.is_free_shot = free_shot
+				f.spawn_projectile.emit(vp)
+			SfxPlayer.play("clash", 0.08, -7.0, 1.32)
+			return
+		elif proj_kind == "wind_gust":
+			f.spawn_vfx.emit("cast_air", f.position + Vector2(float(f.facing) * 30.0, -52.0), f.data["colors"]["accent"], "")
+			var wg := Projectile.new()
+			wg.setup(f.player_idx, "tornado", f.position + Vector2(float(f.facing) * 36.0, -52.0), Vector2(float(f.facing) * 210.0, 0.0), dmg, 34.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.25, false)
+			wg.is_free_shot = free_shot
+			f.spawn_projectile.emit(wg)
+			SfxPlayer.play("jet_dash", 0.08, -6.0, 1.15)
+			return
+		elif proj_kind == "aqua_wave_small":
+			var aw_pos := Vector2(f.position.x + float(f.facing) * 42.0, Fighter.FLOOR_Y - 40.0)
+			f.spawn_vfx.emit("cast_water", aw_pos, f.data["colors"]["accent"], "")
+			var aw := Projectile.new()
+			aw.setup(f.player_idx, "tidal_wave", aw_pos, Vector2(float(f.facing) * 410.0, 0.0), dmg, 36.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.3, false)
+			aw.is_free_shot = free_shot
+			f.spawn_projectile.emit(aw)
+			SfxPlayer.play("bubble", 0.08, -5.0, 1.12)
+			return
+		var proj := Projectile.new()
 		if proj_kind == "bubble":
 			f.spawn_vfx.emit("cast_bubble", start_p, f.data["colors"]["accent"], "")
 			proj.setup(f.player_idx, "bubble", start_p, Vector2(float(f.facing) * 610.0, 0.0), dmg, 26.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.8, false)
@@ -331,48 +374,6 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 			f.spawn_vfx.emit("cast_water", tw_pos, f.data["colors"]["accent"], "")
 			proj.setup(f.player_idx, "tidal_wave", tw_pos, Vector2(float(f.facing) * 460.0, 0.0), dmg, 46.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 2, 1.8, false)
 			SfxPlayer.play("bubble", 0.08, -5.0)
-		elif proj_kind == "bubble_arc":
-			f.spawn_vfx.emit("cast_bubble", start_p, f.data["colors"]["accent"], "")
-			var ba := Projectile.new()
-			ba.setup(f.player_idx, "bubble", start_p, Vector2(float(f.facing) * 440.0, -290.0), dmg, 26.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.0, false)
-			ba.is_free_shot = free_shot
-			f.spawn_projectile.emit(ba)
-			if bool(f.current_move.get("cloud_overpressure", false)):
-				f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -130.0), f.data["colors"]["accent"], GameState.t("call_overpressure"))
-				var ba2 := Projectile.new()
-				ba2.setup(f.player_idx, "bubble", start_p + Vector2(-float(f.facing) * 14.0, -18.0), Vector2(float(f.facing) * 320.0, -370.0), dmg * 0.9, 24.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.1, false)
-				ba2.is_free_shot = free_shot
-				f.spawn_projectile.emit(ba2)
-			SfxPlayer.play("bubble", 0.08, -6.0)
-			return
-		elif proj_kind == "volt_spark_trap":
-			var tr_n: int = clampi(int(f.current_move.get("trap_count", 1)), 1, 2)
-			f.spawn_vfx.emit("cast_electric", f.position + Vector2(float(f.facing) * 52.0, -48.0), f.data["colors"]["accent"], "")
-			for ti in range(tr_n):
-				var tx_off: float = float(f.facing) * (34.0 + float(ti) * 46.0)
-				var vp := Projectile.new()
-				vp.setup(f.player_idx, "volt_mine", f.position + Vector2(tx_off, -48.0 - float(ti) * 28.0), Vector2.ZERO, dmg, 28.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.8, false, true)
-				vp.is_free_shot = free_shot
-				f.spawn_projectile.emit(vp)
-			SfxPlayer.play("clash", 0.08, -7.0, 1.32)
-			return
-		elif proj_kind == "wind_gust":
-			f.spawn_vfx.emit("cast_air", f.position + Vector2(float(f.facing) * 30.0, -52.0), f.data["colors"]["accent"], "")
-			var wg := Projectile.new()
-			wg.setup(f.player_idx, "tornado", f.position + Vector2(float(f.facing) * 36.0, -52.0), Vector2(float(f.facing) * 210.0, 0.0), dmg, 34.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.25, false)
-			wg.is_free_shot = free_shot
-			f.spawn_projectile.emit(wg)
-			SfxPlayer.play("jet_dash", 0.08, -6.0, 1.15)
-			return
-		elif proj_kind == "aqua_wave_small":
-			var aw_pos := Vector2(f.position.x + float(f.facing) * 42.0, Fighter.FLOOR_Y - 40.0)
-			f.spawn_vfx.emit("cast_water", aw_pos, f.data["colors"]["accent"], "")
-			var aw := Projectile.new()
-			aw.setup(f.player_idx, "tidal_wave", aw_pos, Vector2(float(f.facing) * 410.0, 0.0), dmg, 36.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.3, false)
-			aw.is_free_shot = free_shot
-			f.spawn_projectile.emit(aw)
-			SfxPlayer.play("bubble", 0.08, -5.0, 1.12)
-			return
 		elif proj_kind == "super_wave":
 			f.spawn_vfx.emit("cast_water", start_p, f.data["colors"]["accent"], "")
 			proj.setup(f.player_idx, "super_wave", start_p, Vector2(float(f.facing) * 660.0, 20.0), dmg, 62.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 3, 2.2, true)

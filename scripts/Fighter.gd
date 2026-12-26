@@ -1614,6 +1614,19 @@ func _update_cached_posture(dt: float = 0.0) -> void:
 	_get_renderer().step_visual_springs(self, dt)
 
 
+func _exit_tree() -> void:
+	if _body_canvas != null:
+		_body_canvas.owner_fighter = null
+	if _expr_canvas != null:
+		_expr_canvas.owner_fighter = null
+	if _front_arms_canvas != null:
+		_front_arms_canvas.owner_fighter = null
+	if _overlay_canvas != null:
+		_overlay_canvas.owner_fighter = null
+	grapple_target = null
+	grappled_by = null
+
+
 func _draw() -> void:
 	_get_renderer().draw_base_aura(self)
 

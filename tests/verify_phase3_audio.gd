@@ -124,7 +124,7 @@ func _run() -> void:
 		errors.append("Stage ambience did not stop on menu_title BGM")
 	sfx.stop_bgm()
 
-	# 9. Verify all 15 BGM tracks load cleanly (> 15s) and assets/music/*.wav.import use QOA + loop_mode=2
+	# 9. Verify all 15 BGM tracks load cleanly (> 15s) and assets/music/*.ogg.import use loop=true
 	var checked_bgm: Dictionary = {}
 	for bkey in sfx.BGM_TRACKS.keys():
 		var binfo: Dictionary = sfx.BGM_TRACKS[bkey]
@@ -147,14 +147,16 @@ func _run() -> void:
 		mdir.list_dir_begin()
 		var mf: String = mdir.get_next()
 		while mf != "":
-			if mf.ends_with(".wav.import"):
+			if mf.ends_with(".ogg.import"):
 				m_imp += 1
 				var f2 := FileAccess.open("res://assets/music/" + mf, FileAccess.READ)
 				var t2: String = f2.get_as_text() if f2 != null else ""
-				if t2.find("compress/mode=2") == -1 or t2.find("edit/loop_mode=2") == -1:
-					errors.append("Music import flags invalid: %s" % mf)
+				if t2.find("loop=true") == -1:
+					errors.append("Music import missing loop=true: %s" % mf)
 			mf = mdir.get_next()
 		mdir.list_dir_end()
+	if m_imp != 15:
+		errors.append("Expected 15 .ogg.import music files, got %d" % m_imp)
 	print("Music .import files checked: %d" % m_imp)
 
 	# 10. Verify standalone Climax transition (no simultaneous base+intense layering!) & volume levels

@@ -638,6 +638,18 @@ func _exit_tree() -> void:
 	SfxPlayer.set_combat_intensity(0.0)
 	_disconnect_online_signals()
 	SfxPlayer.stop_stage_ambience()
+	_clear_projectiles()
+	BattleCinematics.reset(self)
+	if stage != null and stage.diorama != null:
+		stage.diorama.cleanup()
+	if cinematic_bg_layer != null:
+		cinematic_bg_layer.arena = null
+	if fg_layer != null:
+		fg_layer.arena = null
+	if lens_fx_node != null:
+		lens_fx_node.arena = null
+	if training_debug_canvas != null:
+		training_debug_canvas.arena = null
 
 
 func _connect_online_signals() -> void:

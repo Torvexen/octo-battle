@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(__dirname, "..", "assets", "music");
-const SR = 24000;
+const SR = 44100;
 const TAU = Math.PI * 2;
 
 // Deterministic PRNG for noise, snare wires, shaker, and hats
@@ -571,9 +571,10 @@ class StudioBus {
       R[i] = this.dlyR[i] + tapL * fb;
     }
 
-    // 2. Algorithmic Stereo Schroeder Reverb on rev + subtle delay spill
-    const combLensL = [733, 907, 1087, 1277];
-    const combLensR = [761, 941, 1117, 1303];
+    // 2. Algorithmic Stereo Schroeder Reverb on rev + subtle delay spill (scaled by SR / 24000)
+    const rScale = SR / 24000;
+    const combLensL = [733, 907, 1087, 1277].map((n) => Math.round(n * rScale));
+    const combLensR = [761, 941, 1117, 1303].map((n) => Math.round(n * rScale));
     const combGain = 0.72;
     const damp = 0.34;
 
@@ -584,7 +585,7 @@ class StudioBus {
     const combIdxL = new Int32Array(4);
     const combIdxR = new Int32Array(4);
 
-    const apLen1 = 167, apLen2 = 57;
+    const apLen1 = Math.round(167 * rScale), apLen2 = Math.round(57 * rScale);
     const apBufL1 = new Float32Array(apLen1), apBufR1 = new Float32Array(apLen1 + 7);
     const apBufL2 = new Float32Array(apLen2), apBufR2 = new Float32Array(apLen2 + 5);
     let apIL1 = 0, apIR1 = 0, apIL2 = 0, apIR2 = 0;

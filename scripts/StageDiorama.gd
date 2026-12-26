@@ -161,6 +161,8 @@ static func _get_stage_config(p_stage_id: int) -> Dictionary:
 func cleanup() -> void:
 	for n in _nodes:
 		if is_instance_valid(n):
+			if n is _DioramaCanvas:
+				(n as _DioramaCanvas).diorama = null
 			n.queue_free()
 	_nodes.clear()
 	_kelp_nodes.clear()
@@ -175,6 +177,7 @@ func cleanup() -> void:
 	_godrays_mat = null
 	_floor_rect = null
 	_floor_mat = null
+	host = null
 	active = false
 
 

@@ -340,6 +340,20 @@ func set_camera_pos(p: Vector2) -> void:
 		diorama.set_camera_pos(p)
 
 
+func _exit_tree() -> void:
+	if diorama != null:
+		diorama.cleanup()
+		diorama = null
+	bg_tex = null
+	wall_tex = null
+	wall_cracked_tex = null
+	prop_vent_tex = null
+	prop_pillar_tex = null
+	prop_pillar_cracked_tex = null
+	prop_stump_tex = null
+	prop_crystal_tex = null
+
+
 ## Records persistent floor scorch, crack, or ink puddle decals on the arena ground plane.
 func add_floor_decal(x_pos: float, kind: String, col: Color) -> void:
 	decals.append({"x": clampf(x_pos, 95.0, 1185.0), "kind": kind, "col": col, "life": 6.0, "age": 0.0, "seed": GameState.vrandf() * 10.0})

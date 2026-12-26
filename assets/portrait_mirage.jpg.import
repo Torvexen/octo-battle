@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/portrait_mirage.jpg-34b3d640a9b5ab8ea421a3c0d
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.8
+compress/lossy_quality=0.72
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

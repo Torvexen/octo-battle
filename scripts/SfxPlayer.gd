@@ -13,17 +13,17 @@ const ANNOUNCER_DB: float = -5.5
 const WEB_BGM_CACHE_MAX: int = 3
 
 const BGM_TRACKS: Dictionary = {
-	"menu": {"base": "res://assets/music/menu_title.wav", "intense": ""},
-	"menu_title": {"base": "res://assets/music/menu_title.wav", "intense": ""},
-	"menu_select": {"base": "res://assets/music/menu_select.wav", "intense": ""},
-	"stage_0": {"base": "res://assets/music/stage_0_base.wav", "intense": "res://assets/music/stage_0_intense.wav"},
-	"stage_1": {"base": "res://assets/music/stage_1_base.wav", "intense": "res://assets/music/stage_1_intense.wav"},
-	"stage_2": {"base": "res://assets/music/stage_2_base.wav", "intense": "res://assets/music/stage_2_intense.wav"},
-	"boss": {"base": "res://assets/music/boss_base.wav", "intense": "res://assets/music/boss_intense.wav"},
-	"arcade_map": {"base": "res://assets/music/arcade_map.wav", "intense": ""},
-	"arcade_rival": {"base": "res://assets/music/arcade_rival_base.wav", "intense": "res://assets/music/arcade_rival_intense.wav"},
-	"arcade_ending": {"base": "res://assets/music/arcade_ending.wav", "intense": ""},
-	"victory": {"base": "res://assets/music/victory.wav", "intense": ""},
+	"menu": {"base": "res://assets/music/menu_title.ogg", "intense": ""},
+	"menu_title": {"base": "res://assets/music/menu_title.ogg", "intense": ""},
+	"menu_select": {"base": "res://assets/music/menu_select.ogg", "intense": ""},
+	"stage_0": {"base": "res://assets/music/stage_0_base.ogg", "intense": "res://assets/music/stage_0_intense.ogg"},
+	"stage_1": {"base": "res://assets/music/stage_1_base.ogg", "intense": "res://assets/music/stage_1_intense.ogg"},
+	"stage_2": {"base": "res://assets/music/stage_2_base.ogg", "intense": "res://assets/music/stage_2_intense.ogg"},
+	"boss": {"base": "res://assets/music/boss_base.ogg", "intense": "res://assets/music/boss_intense.ogg"},
+	"arcade_map": {"base": "res://assets/music/arcade_map.ogg", "intense": ""},
+	"arcade_rival": {"base": "res://assets/music/arcade_rival_base.ogg", "intense": "res://assets/music/arcade_rival_intense.ogg"},
+	"arcade_ending": {"base": "res://assets/music/arcade_ending.ogg", "intense": ""},
+	"victory": {"base": "res://assets/music/victory.ogg", "intense": ""},
 }
 
 const NON_BATTLE_BGM: Array[String] = [
@@ -385,6 +385,11 @@ func _exit_tree() -> void:
 	_vocal_cd.clear()
 	_streams.clear()
 	_music_lpf = null
+	if not _is_web:
+		var m_idx: int = AudioServer.get_bus_index("Music")
+		if m_idx != -1:
+			while AudioServer.get_bus_effect_count(m_idx) > 0:
+				AudioServer.remove_bus_effect(m_idx, 0)
 
 
 func _process(dt: float) -> void:
@@ -435,20 +440,6 @@ func _process(dt: float) -> void:
 	var rate: float = (dt * 2.2) if eff_target >= _intensity_current else (dt * 0.9)
 	_intensity_current = move_toward(_intensity_current, eff_target, rate)
 
-	# Smooth Web dip-and-swap transition into standalone climax / base tracks.
-	if _is_web and _web_swap_pending_path != "":
-		_web_swap_fade = maxf(0.0, _web_swap_fade - dt / 0.22)
-		if _web_swap_fade <= 0.01:
-			var next_st: AudioStream = _load_bgm_stream(_web_swap_pending_path)
-			_web_swap_pending_path = ""
-			if next_st != null and bgm_player != null:
-				bgm_player.stop()
-				bgm_player.stream = next_st
-				bgm_player.pitch_scale = 1.0
-				bgm_player.play(0.0)
-	elif _is_web and _web_swap_fade < 1.0:
-		_web_swap_fade = minf(1.0, _web_swap_fade + dt / 0.22)
-
 	if _xfade_t < 1.0:
 		_xfade_t = minf(1.0, _xfade_t + dt / 0.90)
 
@@ -456,12 +447,11 @@ func _process(dt: float) -> void:
 	var user_mus_db: float = _get_music_vol_db()
 	var in_fade_gain: float = sin(_xfade_t * PI * 0.5)
 	var out_fade_gain: float = cos(_xfade_t * PI * 0.5)
-	var web_gain: float = _web_swap_fade if _is_web else 1.0
 
 	if bgm_player != null and bgm_player.playing:
-		var gain: float = maxf(in_fade_gain * _duck_current * web_gain, 0.0005)
+		var gain: float = maxf(in_fade_gain * _duck_current, 0.0005)
 		var target_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(gain)
-		if (not _is_web) or absf(target_db - bgm_player.volume_db) >= 0.4:
+		if (not _is_web) or absf(target_db - bgm_player.volume_db) >= 0.35:
 			bgm_player.volume_db = target_db
 
 	if _fade_base_player != null and _fade_base_player.playing:
@@ -469,7 +459,9 @@ func _process(dt: float) -> void:
 			_fade_base_player.stop()
 		else:
 			var ob_gain: float = maxf(out_fade_gain * _duck_current, 0.0005)
-			_fade_base_player.volume_db = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(ob_gain)
+			var ob_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(ob_gain)
+			if (not _is_web) or absf(ob_db - _fade_base_player.volume_db) >= 0.35:
+				_fade_base_player.volume_db = ob_db
 
 	if bgm_intense_player != null and bgm_intense_player.playing:
 		bgm_intense_player.stop()
@@ -499,6 +491,8 @@ func _load_bgm_stream(res_path: String) -> AudioStream:
 					var cand: String = _bgm_lru[i]
 					var cand_st: AudioStream = _bgm_streams.get(cand, null)
 					if bgm_player != null and bgm_player.stream == cand_st:
+						continue
+					if _fade_base_player != null and _fade_base_player.stream == cand_st and _fade_base_player.playing:
 						continue
 					_bgm_lru.remove_at(i)
 					_bgm_streams.erase(cand)
@@ -541,21 +535,6 @@ func play_bgm(track_name: String) -> void:
 
 	var base_st: AudioStream = _load_bgm_stream(str(info.get("base", "")))
 	if base_st == null:
-		return
-
-	if _is_web:
-		for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
-			if p != null:
-				p.stop()
-		_xfade_t = 1.0
-		_fade_old_intensity = 0.0
-		_intensity_current = 0.0
-		_web_switch_cd = 0.0
-		bgm_player.stream = base_st
-		bgm_player.pitch_scale = 1.0
-		bgm_player.volume_db = BASE_BGM_DB + _get_music_vol_db() + (-6.5 if _muffled_target else 0.0)
-		bgm_player.play(0.0)
-		bgm_intense_player.stream = null
 		return
 
 	_switch_desktop_bgm_stream(base_st)
@@ -725,12 +704,9 @@ func set_music_climax(active: bool) -> void:
 	if _is_web and not _web_audio_unlocked:
 		return
 	var target_path: String = int_path if want_climax else str(info.get("base", ""))
-	if _is_web:
-		_web_swap_pending_path = target_path
-	else:
-		var next_st: AudioStream = _load_bgm_stream(target_path)
-		if next_st != null:
-			_switch_desktop_bgm_stream(next_st)
+	var next_st: AudioStream = _load_bgm_stream(target_path)
+	if next_st != null:
+		_switch_desktop_bgm_stream(next_st)
 
 
 ## Mutes/muffles BGM subtly (via low-pass filter on Desktop or -6.5 dB attenuation on Web) while paused.
