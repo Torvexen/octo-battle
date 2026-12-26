@@ -181,7 +181,23 @@ func _run() -> void:
 	_chk(host.desync_count == 0 and guest.desync_count == 0, "Checksum mismatch detected h=%d g=%d" % [host.desync_count, guest.desync_count])
 	print("ONLINE_LOCKSTEP_OK ticks=%d pos_err=%.4f hp_err=%.4f ink_err=%.4f desyncs=%d" % [TEST_TICKS, pos_err, hp_err, ink_err, host.desync_count + guest.desync_count])
 
-	# 4. Verify peer_left on disconnect
+	# 4. Security validation checks (sanitization + malformed room codes)
+	var bad_cfg: Dictionary = net_cls.sanitize_match_cfg({"seed": -99, "p1_id": 99, "p2_id": -5, "p1_pal": 9, "p2_pal": -1, "stage_id": 99, "rounds_to_win": 99, "match_length": -3, "delay": 50})
+	_chk(int(bad_cfg["p1_id"]) == 7 and int(bad_cfg["p2_id"]) == 0, "sanitize_match_cfg must clamp fighter IDs")
+	_chk(int(bad_cfg["p1_pal"]) == 2 and int(bad_cfg["p2_pal"]) == 0, "sanitize_match_cfg must clamp palettes")
+	_chk(int(bad_cfg["stage_id"]) == 3 and int(bad_cfg["rounds_to_win"]) == 3, "sanitize_match_cfg must clamp stage and rounds")
+	_chk(int(bad_cfg["match_length"]) == 0 and int(bad_cfg["delay"]) == 8, "sanitize_match_cfg must clamp pace and delay")
+	var bad_err: Array[String] = [""]
+	guest.room_error.connect(func(r: String): bad_err[0] = r)
+	guest.join_room("0000")
+	wait_r = 0
+	while bad_err[0] == "" and wait_r < 120:
+		await _poll_both(host, guest, 1)
+		wait_r += 1
+	_chk(bad_err[0] == "not_found", "Invalid room code '0000' must return not_found (got '%s')" % bad_err[0])
+	print("ONLINE_SECURITY_CHECKS_OK")
+
+	# 5. Verify peer_left on disconnect
 	var saw_left: Array[bool] = [false]
 	host.peer_left.connect(func(): saw_left[0] = true)
 	guest.disconnect_session()

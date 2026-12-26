@@ -313,8 +313,16 @@ func _make_toolbar_btn(txt: String, pos: Vector2, col: Color, w: float = 160.0) 
 	return btn
 
 
+func _exit_tree() -> void:
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.size_changed.is_connected(_sync_viewport_layout):
+		vp.size_changed.disconnect(_sync_viewport_layout)
+	if GameState.safe_area_changed.is_connected(_sync_viewport_layout):
+		GameState.safe_area_changed.disconnect(_sync_viewport_layout)
+
+
 func _build_ink_shader_bars() -> void:
-	var sh = load("res://shaders/ink_meter.gdshader")
+	var sh: Resource = load("res://shaders/ink_meter.gdshader")
 	ink_bar_p1 = ColorRect.new()
 	ink_bar_p1.position = Vector2(44.0, 668.0)
 	ink_bar_p1.size = Vector2(330.0, 24.0)
@@ -434,6 +442,8 @@ func set_paused_ui(is_paused: bool) -> void:
 			_suppress_focus_sfx = true
 			pause_resume_btn.grab_focus()
 			_suppress_focus_sfx = false
+	if hud_canvas != null:
+		hud_canvas.queue_redraw()
 
 
 ## Populates and reveals the Match-Over modal with stats, Arcade progression actions, and optional Replay playback button.
@@ -531,7 +541,10 @@ func _process(dt: float) -> void:
 				bi -= 1
 		if replay_takeover_btn != null:
 			replay_takeover_btn.visible = is_replay_mode
-			replay_takeover_btn.text = GameState.t("replay_takeover_touch" if GameState.is_touch_active() else "replay_takeover")
+			if is_replay_mode:
+				var rep_txt: String = GameState.t("replay_takeover_touch" if GameState.is_touch_active() else "replay_takeover")
+				if replay_takeover_btn.text != rep_txt:
+					replay_takeover_btn.text = rep_txt
 		if cutin_timer > 0.0:
 			cutin_timer = maxf(0.0, cutin_timer - dt)
 		if p1 != null:
@@ -544,7 +557,7 @@ func _process(dt: float) -> void:
 			p2_hp_trail = lerpf(p2_hp_trail, r2, clampf(dt * 4.5, 0.0, 1.0)) if p2_hp_trail > r2 else r2
 			if ink_bar_p2.material is ShaderMaterial:
 				(ink_bar_p2.material as ShaderMaterial).set_shader_parameter("fill_ratio", clampf(p2.ink / Fighter.INK_MAX, 0.0, 1.0))
-	hud_canvas.queue_redraw()
+		hud_canvas.queue_redraw()
 
 
 func _refresh_pause_audio_btns() -> void:

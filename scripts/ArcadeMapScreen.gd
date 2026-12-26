@@ -97,6 +97,14 @@ func _ready() -> void:
 	_sync_viewport_layout()
 
 
+func _exit_tree() -> void:
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.size_changed.is_connected(_sync_viewport_layout):
+		vp.size_changed.disconnect(_sync_viewport_layout)
+	if GameState.safe_area_changed.is_connected(_sync_viewport_layout):
+		GameState.safe_area_changed.disconnect(_sync_viewport_layout)
+
+
 func _build_vs_fighters() -> void:
 	_vs_layer = Node2D.new()
 	add_child(_vs_layer)

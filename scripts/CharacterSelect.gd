@@ -122,6 +122,11 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.size_changed.is_connected(_sync_viewport_layout):
+		vp.size_changed.disconnect(_sync_viewport_layout)
+	if GameState.safe_area_changed.is_connected(_sync_viewport_layout):
+		GameState.safe_area_changed.disconnect(_sync_viewport_layout)
 	if NetManager.peer_selection_updated.is_connected(_on_online_peer_sel):
 		NetManager.peer_selection_updated.disconnect(_on_online_peer_sel)
 	if NetManager.match_start_received.is_connected(_on_online_match_start):

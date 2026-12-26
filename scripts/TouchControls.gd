@@ -44,6 +44,14 @@ func _ready() -> void:
 	_update_layout()
 
 
+func _exit_tree() -> void:
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.size_changed.is_connected(_update_layout):
+		vp.size_changed.disconnect(_update_layout)
+	if GameState.safe_area_changed.is_connected(_update_layout):
+		GameState.safe_area_changed.disconnect(_update_layout)
+
+
 ## Recomputes floating joystick bounds and ergonomic right-thumb action arc positions within viewport safe insets.
 func _update_layout() -> void:
 	var vp: Vector2 = get_viewport_rect().size

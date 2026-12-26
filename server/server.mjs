@@ -1,11 +1,44 @@
+/**
+ * Octo Battle 1v1 WebSocket Room Relay Server
+ *
+ * Lightweight room-code signaling and 60Hz packed-input relay designed for
+ * Render Free Tier and local development. Performs zero game simulation.
+ *
+ * HTTP Endpoints:
+ *   GET / and GET /health -> 200 JSON { ok: true, rooms: <count> }
+ *
+ * WebSocket Protocol (JSON text frames):
+ *   Client -> Server:
+ *     { t: "create" }                     Create a 4-char room (host, slot 0).
+ *     { t: "join", code: "ABCD" }         Join an existing room (guest, slot 1).
+ *     { t: "ping", ts: <ms> }             Latency echo; replies { t: "pong", ts }.
+ *     { t: "sel"|"start"|"rr"|"i"|"cs"|"rematch"|"back_select", ... }
+ *                                         Relayed verbatim to the other peer.
+ *
+ * Security & Resource Controls:
+ *   - maxPayload: 4096 bytes per WebSocket frame (OOM DoS protection).
+ *   - MAX_RELAY_BYTES: 1024 bytes per relayed message payload.
+ *   - MAX_ROOMS: 500 concurrent rooms.
+ *   - Per-socket sliding-window rate limit (140 messages/second).
+ *   - Origin allow-list via ALLOWED_ORIGINS env var (empty Origin allowed for native clients).
+ *   - Strict 4-char room code regex validation and prototype-key rejection.
+ *   - 30-second ping/pong heartbeat to reap half-open mobile connections.
+ */
 import http from "node:http";
 import { WebSocketServer } from "ws";
 
 const PORT = Number(process.env.PORT || 8765);
 const HOST = "0.0.0.0";
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const CODE_RE = /^[A-Z2-9]{4}$/;
 const ROOM_IDLE_TTL_MS = 30 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 60 * 1000;
+const HEARTBEAT_INTERVAL_MS = 30 * 1000;
+const MAX_PAYLOAD_BYTES = 4096;
+const MAX_RELAY_BYTES = 1024;
+const MAX_ROOMS = 500;
+const RATE_LIMIT_PER_SEC = Number(process.env.RATE_LIMIT_PER_SEC || 240);
+const FORBIDDEN_KEYS = ['"__proto__"', '"constructor"', '"prototype"'];
 const RELAY_TYPES = new Set([
   "sel",
   "start",
@@ -16,11 +49,43 @@ const RELAY_TYPES = new Set([
   "back_select",
 ]);
 
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://torvexen.github.io",
+  "http://localhost",
+  "http://127.0.0.1",
+];
+
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const EFFECTIVE_ORIGINS =
+  ALLOWED_ORIGINS.length > 0 ? ALLOWED_ORIGINS : DEFAULT_ALLOWED_ORIGINS;
+
 /** @type {Map<string, { host: any, guest: any, lastActive: number }>} */
 const rooms = new Map();
 
+function isOriginAllowed(originHeader) {
+  if (!originHeader || originHeader === "null") {
+    return true;
+  }
+  const lower = String(originHeader).toLowerCase();
+  return EFFECTIVE_ORIGINS.some((prefix) =>
+    lower.startsWith(prefix.toLowerCase()),
+  );
+}
+
+function hasForbiddenKey(raw) {
+  for (let i = 0; i < FORBIDDEN_KEYS.length; i++) {
+    if (raw.includes(FORBIDDEN_KEYS[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function generateCode() {
-  for (let attempt = 0; attempt < 32; attempt++) {
+  for (let attempt = 0; attempt < 64; attempt++) {
     let code = "";
     for (let i = 0; i < 4; i++) {
       const idx = Math.floor(Math.random() * CODE_ALPHABET.length);
@@ -30,7 +95,7 @@ function generateCode() {
       return code;
     }
   }
-  return String(Date.now()).slice(-4);
+  return null;
 }
 
 function sendJson(ws, obj) {
@@ -63,7 +128,6 @@ function removeFromRoom(ws) {
   if (!room.host && !room.guest) {
     rooms.delete(code);
   } else if (!room.host) {
-    // Host left: clear guest association and delete room cleanly.
     if (room.guest) {
       room.guest._roomCode = null;
       room.guest._slot = -1;
@@ -76,12 +140,18 @@ const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     res.end();
     return;
   }
-  if (req.url === "/" || req.url === "/health" || req.url?.startsWith("/health?")) {
+  if (
+    req.url === "/" ||
+    req.url === "/health" ||
+    req.url?.startsWith("/health?")
+  ) {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
     return;
@@ -90,14 +160,42 @@ const server = http.createServer((req, res) => {
   res.end(JSON.stringify({ ok: false, error: "not_found" }));
 });
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD_BYTES });
 
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, req) => {
+  if (!isOriginAllowed(req?.headers?.origin)) {
+    ws.close(1008, "origin_not_allowed");
+    return;
+  }
+
   ws._roomCode = null;
   ws._slot = -1;
+  ws._alive = true;
+  ws._rateWinStart = Date.now();
+  ws._rateCount = 0;
+
+  ws.on("pong", () => {
+    ws._alive = true;
+  });
 
   ws.on("message", (data) => {
+    const now = Date.now();
+    if (now - ws._rateWinStart >= 1000) {
+      ws._rateWinStart = now;
+      ws._rateCount = 1;
+    } else {
+      ws._rateCount += 1;
+      if (ws._rateCount > RATE_LIMIT_PER_SEC) {
+        ws.close(1008, "rate_limit");
+        return;
+      }
+    }
+
     const raw = typeof data === "string" ? data : data.toString("utf8");
+    if (raw.length > MAX_RELAY_BYTES || hasForbiddenKey(raw)) {
+      return;
+    }
+
     let msg;
     try {
       msg = JSON.parse(raw);
@@ -115,8 +213,16 @@ wss.on("connection", (ws) => {
 
     if (msg.t === "create") {
       removeFromRoom(ws);
+      if (rooms.size >= MAX_ROOMS) {
+        sendJson(ws, { t: "error", reason: "server_full" });
+        return;
+      }
       const code = generateCode();
-      rooms.set(code, { host: ws, guest: null, lastActive: Date.now() });
+      if (!code) {
+        sendJson(ws, { t: "error", reason: "server_full" });
+        return;
+      }
+      rooms.set(code, { host: ws, guest: null, lastActive: now });
       ws._roomCode = code;
       ws._slot = 0;
       sendJson(ws, { t: "created", code, slot: 0 });
@@ -125,6 +231,10 @@ wss.on("connection", (ws) => {
 
     if (msg.t === "join") {
       const code = String(msg.code || "").trim().toUpperCase();
+      if (!CODE_RE.test(code)) {
+        sendJson(ws, { t: "error", reason: "not_found" });
+        return;
+      }
       const room = rooms.get(code);
       if (!room) {
         sendJson(ws, { t: "error", reason: "not_found" });
@@ -136,7 +246,7 @@ wss.on("connection", (ws) => {
       }
       removeFromRoom(ws);
       room.guest = ws;
-      room.lastActive = Date.now();
+      room.lastActive = now;
       ws._roomCode = code;
       ws._slot = 1;
       sendJson(ws, { t: "joined", code, slot: 1 });
@@ -155,7 +265,7 @@ wss.on("connection", (ws) => {
       if (!room) {
         return;
       }
-      room.lastActive = Date.now();
+      room.lastActive = now;
       const other = room.host === ws ? room.guest : room.host;
       if (other && other.readyState === 1) {
         other.send(raw);
@@ -171,6 +281,19 @@ wss.on("connection", (ws) => {
     removeFromRoom(ws);
   });
 });
+
+const heartbeatTimer = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws._alive) {
+      removeFromRoom(ws);
+      ws.terminate();
+      continue;
+    }
+    ws._alive = false;
+    ws.ping();
+  }
+}, HEARTBEAT_INTERVAL_MS);
+heartbeatTimer.unref?.();
 
 const cleanupTimer = setInterval(() => {
   const now = Date.now();

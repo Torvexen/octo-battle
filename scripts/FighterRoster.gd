@@ -15,6 +15,10 @@ extends RefCounted
 
 static var _cached_roster: Array[Dictionary] = []
 
+## Releases cached roster dictionaries during shutdown.
+static func clear_static_cache() -> void:
+	_cached_roster.clear()
+
 ## Returns the cached list of all 8 playable octopus fighter definitions.
 static func get_all() -> Array[Dictionary]:
 	if not _cached_roster.is_empty():

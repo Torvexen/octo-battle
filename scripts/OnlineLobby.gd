@@ -48,6 +48,11 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.size_changed.is_connected(_sync_viewport_layout):
+		vp.size_changed.disconnect(_sync_viewport_layout)
+	if GameState.safe_area_changed.is_connected(_sync_viewport_layout):
+		GameState.safe_area_changed.disconnect(_sync_viewport_layout)
 	if NetManager.state_changed.is_connected(_on_net_state_changed):
 		NetManager.state_changed.disconnect(_on_net_state_changed)
 	if NetManager.room_created.is_connected(_on_room_created):
@@ -341,6 +346,8 @@ func _on_room_error(reason: String) -> void:
 			_set_error(GameState.t("online_err_not_found"))
 		"full":
 			_set_error(GameState.t("online_err_full"))
+		"server_full":
+			_set_error(GameState.t("online_err_server_full"))
 		_:
 			_set_error(GameState.t("online_err_offline"))
 	_refresh_view()

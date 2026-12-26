@@ -123,15 +123,25 @@ static func load_replay(path: String = REPLAY_PATH) -> Dictionary:
 	var f: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return {}
-	var raw = f.get_var(false)
+	var raw: Variant = f.get_var(false)
 	f.close()
 	if not (raw is Dictionary):
 		return {}
 	var d: Dictionary = raw
 	if int(d.get("version", 0)) != REPLAY_VERSION:
 		return {}
-	if not d.has("frames_p1") or not d.has("frames_p2"):
+	if not (d.get("frames_p1", null) is PackedInt32Array) or not (d.get("frames_p2", null) is PackedInt32Array):
 		return {}
+	var f1: PackedInt32Array = d["frames_p1"]
+	var f2: PackedInt32Array = d["frames_p2"]
+	if f1.size() > MAX_REPLAY_FRAMES or f2.size() > MAX_REPLAY_FRAMES:
+		return {}
+	d["p1_id"] = clampi(int(d.get("p1_id", 0)), 0, 7)
+	d["p2_id"] = clampi(int(d.get("p2_id", 1)), 0, 7)
+	d["p1_pal"] = clampi(int(d.get("p1_pal", 0)), 0, 2)
+	d["p2_pal"] = clampi(int(d.get("p2_pal", 0)), 0, 2)
+	d["stage_id"] = clampi(int(d.get("stage_id", 0)), 0, 4)
+	d["rounds_to_win"] = clampi(int(d.get("rounds_to_win", 2)), 1, 3)
 	return d
 
 

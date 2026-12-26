@@ -231,8 +231,26 @@ func send_selection(fid: int, pal: int, stage_id: int, ready: bool) -> void:
 	})
 
 
+## Sanitizes and clamps a received or outgoing online match configuration dictionary.
+static func sanitize_match_cfg(raw: Dictionary) -> Dictionary:
+	var s_val: int = int(raw.get("seed", 1337)) & 0x7FFFFFFF
+	if s_val == 0:
+		s_val = 1337
+	return {
+		"seed": s_val,
+		"p1_id": clampi(int(raw.get("p1_id", 0)), 0, 7),
+		"p2_id": clampi(int(raw.get("p2_id", 1)), 0, 7),
+		"p1_pal": clampi(int(raw.get("p1_pal", 0)), 0, 2),
+		"p2_pal": clampi(int(raw.get("p2_pal", 0)), 0, 2),
+		"stage_id": clampi(int(raw.get("stage_id", 0)), 0, 3),
+		"rounds_to_win": clampi(int(raw.get("rounds_to_win", 2)), 1, 3),
+		"match_length": clampi(int(raw.get("match_length", 1)), 0, 2),
+		"delay": clampi(int(raw.get("delay", 3)), 1, 8),
+	}
+
+
 func send_match_start(cfg: Dictionary) -> void:
-	match_cfg = cfg.duplicate(true)
+	match_cfg = sanitize_match_cfg(cfg)
 	_set_state(State.MATCH_ACTIVE)
 	_send_json({"t": "start", "cfg": match_cfg})
 	match_start_received.emit(match_cfg)
@@ -368,7 +386,7 @@ func _handle_packet(raw: String) -> void:
 			peer_selection_updated.emit(msg)
 		"start":
 			if msg.has("cfg") and msg["cfg"] is Dictionary:
-				match_cfg = (msg["cfg"] as Dictionary).duplicate(true)
+				match_cfg = sanitize_match_cfg(msg["cfg"] as Dictionary)
 				_set_state(State.MATCH_ACTIVE)
 				match_start_received.emit(match_cfg)
 		"rr":
@@ -406,12 +424,23 @@ func get_web_room_param() -> String:
 	return ""
 
 
-## Reads an optional ?server=wss://... override query parameter when running in a web browser.
+## Reads an optional ?server=wss://... override query parameter when running in a web browser,
+## restricted to localhost development endpoints and *.onrender.com relay hosts.
 func get_web_server_param() -> String:
 	if not OS.has_feature("web"):
 		return ""
-	var raw: String = str(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('server') || ''"))
-	return raw.strip_edges()
+	var raw: String = str(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('server') || ''")).strip_edges()
+	if raw == "":
+		return ""
+	var low: String = raw.to_lower()
+	if low.begins_with("ws://127.0.0.1") or low.begins_with("ws://localhost"):
+		return raw
+	if low.begins_with("wss://"):
+		var after_scheme: String = low.substr(6)
+		var host_part: String = after_scheme.split("/")[0].split(":")[0]
+		if host_part.ends_with(".onrender.com") and not ("@" in host_part):
+			return raw
+	return ""
 
 
 ## Builds a shareable invite link containing ?room=CODE.
@@ -424,11 +453,12 @@ func build_invite_url(code: String) -> String:
 	return "https://torvexen.github.io/octo-battle/?room=%s" % clean
 
 
-## Copies the shareable invite URL to clipboard on desktop and web browsers.
+## Copies the shareable invite URL to clipboard using the Navigator Clipboard API without eval interpolation.
 func copy_invite_link(code: String) -> bool:
 	var url: String = build_invite_url(code)
 	DisplayServer.clipboard_set(url)
 	if OS.has_feature("web"):
-		var safe_url: String = url.replace("'", "")
-		JavaScriptBridge.eval("if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText('%s').catch(function(){}); }" % safe_url)
+		var nav: Variant = JavaScriptBridge.get_interface("navigator")
+		if nav != null and nav.clipboard != null:
+			nav.clipboard.writeText(url)
 	return true

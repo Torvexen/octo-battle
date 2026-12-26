@@ -136,12 +136,15 @@ func _exit_tree() -> void:
 	_text_line_keys.clear()
 	VfxTextures.clear_all(self)
 	UITheme.clear_static_cache()
-	var ba_cls = load("res://scripts/BattleArena.gd")
+	var ba_cls: Script = load("res://scripts/BattleArena.gd") as Script
 	if ba_cls != null and ba_cls.has_method("clear_static_cache"):
 		ba_cls.clear_static_cache()
-	var pr_cls = load("res://scripts/Projectile.gd")
+	var pr_cls: Script = load("res://scripts/Projectile.gd") as Script
 	if pr_cls != null and pr_cls.has_method("clear_static_cache"):
 		pr_cls.clear_static_cache()
+	var fr_cls: Script = load("res://scripts/FighterRoster.gd") as Script
+	if fr_cls != null and fr_cls.has_method("clear_static_cache"):
+		fr_cls.clear_static_cache()
 
 
 ## Hermetic visual-only RNG helpers so VFX/stage randomness never perturbs deterministic combat replay state.
@@ -182,14 +185,14 @@ func load_save() -> void:
 		golden_unlocked = bool(cfg.get_value("records", "golden_unlocked", false))
 		arcade_high_score = maxi(0, int(cfg.get_value("records", "arcade_high_score", 0)))
 		survival_best_wave = maxi(0, int(cfg.get_value("records", "survival_best_wave", 0)))
-		var raw_cleared = cfg.get_value("records", "arcade_cleared_ids", [])
+		var raw_cleared: Variant = cfg.get_value("records", "arcade_cleared_ids", [])
 		arcade_cleared_ids.clear()
 		if raw_cleared is Array:
 			for cid in raw_cleared:
 				var id_i: int = int(cid)
 				if id_i >= 0 and id_i < 8 and not (id_i in arcade_cleared_ids):
 					arcade_cleared_ids.append(id_i)
-		var raw_ranks = cfg.get_value("records", "arcade_best_rank", {})
+		var raw_ranks: Variant = cfg.get_value("records", "arcade_best_rank", {})
 		arcade_best_rank.clear()
 		if raw_ranks is Dictionary:
 			for rk_key in raw_ranks.keys():
@@ -197,7 +200,7 @@ func load_save() -> void:
 				var rk_val: String = str(raw_ranks[rk_key])
 				if int(id_s) >= 0 and int(id_s) < 8 and rk_val in ArcadeData.RANK_ORDER:
 					arcade_best_rank[id_s] = rk_val
-		var raw_diffs = cfg.get_value("records", "arcade_cleared_diffs", {})
+		var raw_diffs: Variant = cfg.get_value("records", "arcade_cleared_diffs", {})
 		arcade_cleared_diffs.clear()
 		if raw_diffs is Dictionary:
 			for df_key in raw_diffs.keys():
@@ -205,7 +208,7 @@ func load_save() -> void:
 				var d_val: int = int(raw_diffs[df_key])
 				if int(id_d) >= 0 and int(id_d) < 8 and d_val >= 0 and d_val <= 2:
 					arcade_cleared_diffs[id_d] = d_val
-		var raw_wins = cfg.get_value("records", "fighter_wins", {})
+		var raw_wins: Variant = cfg.get_value("records", "fighter_wins", {})
 		fighter_wins.clear()
 		if raw_wins is Dictionary:
 			for w_key in raw_wins.keys():
@@ -326,7 +329,7 @@ func start_arcade_run(fighter_id: int) -> void:
 
 func _setup_fonts() -> void:
 	if ResourceLoader.exists("res://assets/fonts/ui_regular.ttf"):
-		var f_reg = load("res://assets/fonts/ui_regular.ttf")
+		var f_reg: Resource = load("res://assets/fonts/ui_regular.ttf")
 		if f_reg is Font:
 			ui_font = f_reg
 	if ui_font == null:
@@ -336,7 +339,7 @@ func _setup_fonts() -> void:
 		ui_font = sf
 
 	if ResourceLoader.exists("res://assets/fonts/ui_bold.ttf"):
-		var f_b = load("res://assets/fonts/ui_bold.ttf")
+		var f_b: Resource = load("res://assets/fonts/ui_bold.ttf")
 		if f_b is Font:
 			ui_font_bold = f_b
 	if ui_font_bold == null:
@@ -486,7 +489,8 @@ func get_cover_bg_rect(vp_size: Vector2, origin_offset: Vector2, tex: Texture2D,
 
 func sync_web_language() -> void:
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("window.octoSetLang && window.octoSetLang('%s')" % language)
+		var safe_lang: String = "he" if language == "he" else "en"
+		JavaScriptBridge.eval("window.octoSetLang && window.octoSetLang('%s')" % safe_lang)
 
 
 ## Looks up the localized string for key in the active language, falling back to key if missing.
@@ -556,9 +560,6 @@ func draw_ui_text(
 		if width > 0.0:
 			tl.width = width
 		_text_line_cache[key] = tl
-		_text_line_keys.append(key)
-	else:
-		_text_line_keys.erase(key)
 		_text_line_keys.append(key)
 	tl.draw(canvas.get_canvas_item(), Vector2(pos.x, pos.y - tl.get_line_ascent()), modulate)
 
@@ -722,7 +723,7 @@ func load_texture(res_path: String) -> Texture2D:
 		return _tex_cache[res_path]
 	var tex: Texture2D = null
 	if ResourceLoader.exists(res_path):
-		var loaded = load(res_path)
+		var loaded: Resource = load(res_path)
 		if loaded is Texture2D:
 			tex = loaded
 	if tex == null:

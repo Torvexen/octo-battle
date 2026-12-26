@@ -626,71 +626,26 @@ func _exit_tree() -> void:
 
 
 func _connect_online_signals() -> void:
-	if _online_signals_connected:
-		return
-	_online_signals_connected = true
-	if not NetManager.round_ready_both.is_connected(_on_online_round_ready_both):
-		NetManager.round_ready_both.connect(_on_online_round_ready_both)
-	if not NetManager.rematch_requested_by_peer.is_connected(_on_online_rematch_peer):
-		NetManager.rematch_requested_by_peer.connect(_on_online_rematch_peer)
-	if not NetManager.back_to_select_by_peer.is_connected(_on_online_back_select_peer):
-		NetManager.back_to_select_by_peer.connect(_on_online_back_select_peer)
-	if not NetManager.match_start_received.is_connected(_on_online_rematch_start):
-		NetManager.match_start_received.connect(_on_online_rematch_start)
-	if not NetManager.peer_left.is_connected(_on_online_peer_left):
-		NetManager.peer_left.connect(_on_online_peer_left)
+	OnlineBattleSync.connect_signals(self)
 
 
 func _disconnect_online_signals() -> void:
-	if not _online_signals_connected:
-		return
-	_online_signals_connected = false
-	if NetManager.round_ready_both.is_connected(_on_online_round_ready_both):
-		NetManager.round_ready_both.disconnect(_on_online_round_ready_both)
-	if NetManager.rematch_requested_by_peer.is_connected(_on_online_rematch_peer):
-		NetManager.rematch_requested_by_peer.disconnect(_on_online_rematch_peer)
-	if NetManager.back_to_select_by_peer.is_connected(_on_online_back_select_peer):
-		NetManager.back_to_select_by_peer.disconnect(_on_online_back_select_peer)
-	if NetManager.match_start_received.is_connected(_on_online_rematch_start):
-		NetManager.match_start_received.disconnect(_on_online_rematch_start)
-	if NetManager.peer_left.is_connected(_on_online_peer_left):
-		NetManager.peer_left.disconnect(_on_online_peer_left)
+	OnlineBattleSync.disconnect_signals(self)
 
 
 func _on_online_round_ready_both(r_num: int) -> void:
-	if not is_online or r_num != round_num or phase != Phase.ROUND_INTRO:
-		return
-	_online_waiting_round = false
-	_online_stall_timer = 0.0
-	if hud != null:
-		hud.online_syncing = false
-	var delay_cfg: int = int(NetManager.match_cfg.get("delay", 3))
-	NetManager.begin_round_lockstep(r_num, delay_cfg)
-	p1.finish_round_intro()
-	p2.finish_round_intro()
-	phase = Phase.FIGHTING
-	hud.show_banner(GameState.t("fight"), "", Color("#ffd166"), 0.85)
-	SfxPlayer.play("fight_gong", 0.02, -3.5)
-	SfxPlayer.play("ui_confirm", 0.03, -6.0)
-	SfxPlayer.play_announcer("fight")
+	OnlineBattleSync.on_round_ready_both(self, r_num)
 
 
 func _on_online_rematch_peer() -> void:
 	if not is_online:
 		return
 	_online_rematch_remote = true
-	_try_host_online_rematch()
+	OnlineBattleSync.try_host_rematch(self)
 
 
 func _try_host_online_rematch() -> void:
-	if not is_online or NetManager.local_slot != 0:
-		return
-	if _online_rematch_local and _online_rematch_remote:
-		var new_cfg: Dictionary = NetManager.match_cfg.duplicate(true)
-		var s_val: int = int(Time.get_ticks_usec() & 0x7FFFFFFF)
-		new_cfg["seed"] = s_val if s_val != 0 else 1337
-		new_cfg["delay"] = NetManager.compute_recommended_delay()
-		NetManager.send_match_start(new_cfg)
+	OnlineBattleSync.try_host_rematch(self)
 
 
 func _on_online_rematch_start(_cfg: Dictionary) -> void:
@@ -706,40 +661,11 @@ func _on_online_back_select_peer() -> void:
 
 
 func _on_online_peer_left() -> void:
-	if not is_online or _online_disconnected:
-		return
-	_online_disconnected = true
-	paused = false
-	hud.set_paused_ui(false)
-	hud.show_banner(GameState.t("online_disconnected_title"), GameState.t("online_disconnected_body"), Color("#fb7185"), 2.4, false)
-	hud.show_match_over(
-		GameState.t("online_disconnected_title"),
-		GameState.t("online_disconnected_body"),
-		false,
-		"",
-		"",
-		"",
-		false,
-		false,
-		true,
-		false,
-		false
-	)
+	OnlineBattleSync.on_peer_left(self)
 
 
 func _compute_sync_checksum() -> int:
-	var h: int = 17
-	h = (h * 31 + int(roundf(p1.position.x * 10.0))) & 0x7FFFFFFF
-	h = (h * 31 + int(roundf(p1.position.y * 10.0))) & 0x7FFFFFFF
-	h = (h * 31 + int(roundf(p1.hp))) & 0x7FFFFFFF
-	h = (h * 31 + int(roundf(p1.ink))) & 0x7FFFFFFF
-	h = (h * 31 + int(p1.state)) & 0x7FFFFFFF
-	h = (h * 31 + int(roundf(p2.position.x * 10.0))) & 0x7FFFFFFF
-	h = (h * 31 + int(roundf(p2.position.y * 10.0))) & 0x7FFFFFFF
-	h = (h * 31 + int(roundf(p2.hp))) & 0x7FFFFFFF
-	h = (h * 31 + int(roundf(p2.ink))) & 0x7FFFFFFF
-	h = (h * 31 + int(p2.state)) & 0x7FFFFFFF
-	return h
+	return OnlineBattleSync.compute_sync_checksum(p1, p2)
 
 
 ## Toggles pause across arena, stage, VFX, HUD, and audio bus; clears pending inputs when pausing.
@@ -923,45 +849,10 @@ func _process(raw_dt: float) -> void:
 			var substeps: int = 0
 			while _sim_accum >= FIXED_DT and substeps < 3 and phase == Phase.FIGHTING:
 				if is_online:
-					if _online_disconnected:
+					if not OnlineBattleSync.step_fighting_tick(self):
 						break
-					if not NetManager.has_local_input_for_current_tick():
-						var local_inp: Dictionary = _build_human_tick_input(0, _pending_just_p1)
-						NetManager.submit_local_input(ReplaySystem.pack_input(local_inp))
-					if not NetManager.can_step_tick():
-						_online_stall_timer += FIXED_DT
-						if hud != null:
-							hud.online_syncing = (_online_stall_timer > 0.08)
-						break
-					_online_stall_timer = 0.0
-					if hud != null:
-						hud.online_syncing = false
 					_sim_accum -= FIXED_DT
 					substeps += 1
-					var net_pair: Dictionary = NetManager.pop_tick_inputs()
-					if clash_cooldown > 0.0:
-						clash_cooldown = maxf(0.0, clash_cooldown - FIXED_DT)
-					if hitstop_timer > 0.0:
-						hitstop_timer -= FIXED_DT
-						if _hitstop_defender != null and is_instance_valid(_hitstop_defender):
-							_hitstop_osc_t += FIXED_DT
-							var decay_on: float = clampf(hitstop_timer / 0.12, 0.0, 1.0)
-							_hitstop_defender.hitstop_shake_x = sin(_hitstop_osc_t * 95.0) * _hitstop_shake_amp * maxf(0.45, decay_on)
-							_hitstop_defender._update_body_shader_uniforms()
-							_hitstop_defender._queue_all_redraws()
-						if hitstop_timer <= 0.0:
-							_clear_hitstop_shake()
-					else:
-						if _hitstop_defender != null:
-							_clear_hitstop_shake()
-						var n1_bits: int = int(net_pair["p1"])
-						var n2_bits: int = int(net_pair["p2"])
-						if _rec_p1.size() < ReplaySystem.MAX_REPLAY_FRAMES:
-							_rec_p1.append(n1_bits)
-							_rec_p2.append(n2_bits)
-						_step_fighting_tick(FIXED_DT, ReplaySystem.unpack_input(n1_bits), ReplaySystem.unpack_input(n2_bits))
-					if int(net_pair["tick"]) % 30 == 0:
-						NetManager.send_checksum(int(net_pair["tick"]), _compute_sync_checksum())
 					continue
 				_sim_accum -= FIXED_DT
 				substeps += 1

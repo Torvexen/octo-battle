@@ -88,6 +88,14 @@ func _ready() -> void:
 	SfxPlayer.play_bgm("menu_title")
 
 
+func _exit_tree() -> void:
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.size_changed.is_connected(_sync_viewport_layout):
+		vp.size_changed.disconnect(_sync_viewport_layout)
+	if GameState.safe_area_changed.is_connected(_sync_viewport_layout):
+		GameState.safe_area_changed.disconnect(_sync_viewport_layout)
+
+
 ## Scales and centers MainMenu inside safe insets and aligns modal backdrop overlays across wide/4:3 screens.
 func _sync_viewport_layout() -> void:
 	var vp: Vector2 = get_viewport_rect().size
