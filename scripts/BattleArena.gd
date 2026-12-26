@@ -69,6 +69,11 @@ var trans_target_stage: int = 0
 
 # Training Mode state
 var is_training: bool = false
+var tutorial_step: int = 0
+var tutorial_step_pause: float = 0.0
+var tutorial_attack_cd: float = 0.9
+var tutorial_prev_parries: int = 0
+var tutorial_completed: bool = false
 var dummy_jump_timer: float = 1.2
 var dummy_autoguard_timer: float = 0.0
 var training_debug_canvas: Node2D = null
@@ -238,6 +243,11 @@ func _ready() -> void:
 	hud.cycle_trial_requested.connect(_cycle_trial)
 	hud.toggle_hitboxes_requested.connect(func(): TrainingManager.toggle_hitboxes(self))
 	hud.replay_takeover_requested.connect(_trigger_replay_takeover)
+	hud.tutorial_start_arcade.connect(func():
+		GameState.tutorial_mode = false
+		GameState.game_mode = GameState.GameMode.ARCADE
+		request_char_select.emit()
+	)
 
 	for f in [p1, p2]:
 		f.attack_hit_attempt.connect(_on_attack_hit_attempt)

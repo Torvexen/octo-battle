@@ -159,5 +159,46 @@ func _run() -> void:
 	arena.queue_free()
 	await process_frame
 	print("UI_BATTLEHUD_OK")
+
+	# 6. Verify Mobile Touch Main Menu >= 80px logical height (~44px physical at 852x393)
+	gs.touch_mode = gs.TouchMode.ON
+	gs.onboarding_seen = false
+	var mob_menu = menu_cls.new()
+	get_root().add_child(mob_menu)
+	await process_frame
+	assert(mob_menu._btn_arcade.custom_minimum_size.y >= 82.0, "Mobile Arcade btn must be >= 82px logical")
+	assert(mob_menu._btn_ai.custom_minimum_size.y >= 80.0, "Mobile AI btn must be >= 80px logical")
+	assert(mob_menu._btn_train.custom_minimum_size.y >= 80.0, "Mobile Training btn must be >= 80px logical")
+	mob_menu.queue_free()
+	await process_frame
+	gs.touch_mode = gs.TouchMode.OFF
+	print("UI_MOBILE_TOUCH_GRID_OK")
+
+	# 7. Verify 15s Interactive Tutorial 3-step progression (0 -> 1 -> 2 -> completed)
+	var tm_cls = load("res://scripts/TrainingManager.gd")
+	gs.tutorial_mode = true
+	gs.game_mode = gs.GameMode.TRAINING
+	var tut_ar = arena_cls.new()
+	get_root().add_child(tut_ar)
+	await process_frame
+	await process_frame
+	tut_ar.phase = tut_ar.Phase.FIGHTING
+	tut_ar.p1.combo_hits = 2
+	tm_cls.update_tutorial(tut_ar, 0.016)
+	assert(tut_ar.tutorial_step_pause > 0.0, "Tutorial Step 0 must advance on 2-hit combo")
+	tm_cls.update_tutorial(tut_ar, 0.80)
+	assert(tut_ar.tutorial_step == 1, "Tutorial must enter Step 1")
+	tut_ar.p1.state = tut_ar.p1.State.BLOCKSTUN
+	tm_cls.update_tutorial(tut_ar, 0.016)
+	tm_cls.update_tutorial(tut_ar, 0.80)
+	assert(tut_ar.tutorial_step == 2, "Tutorial must enter Step 2")
+	tut_ar.p1.arm_stance = tut_ar.p1.ArmStance.BARRAGE
+	tm_cls.update_tutorial(tut_ar, 0.016)
+	tm_cls.update_tutorial(tut_ar, 0.80)
+	assert(tut_ar.tutorial_completed, "Tutorial must complete after Step 2")
+	tut_ar.queue_free()
+	await process_frame
+	gs.tutorial_mode = false
+	print("UI_TUTORIAL_15S_OK")
 	print("ALL_UI_OVERHAUL_CHECKS_PASSED")
 	quit(0)

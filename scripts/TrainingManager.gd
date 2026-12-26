@@ -88,6 +88,18 @@ static func sample_dummy_input(a: BattleArena, dt: float) -> Dictionary:
 		"special_just": false, "super_just": false, "block_held": false,
 		"dash_just": false, "tap_dir": 0,
 	}
+	if GameState.tutorial_mode:
+		if a.tutorial_completed:
+			return d_inp
+		if a.tutorial_step == 1 and a.tutorial_step_pause <= 0.0:
+			a.tutorial_attack_cd -= dt
+			var dist_t: float = absf(a.p2.position.x - a.p1.position.x)
+			if dist_t > 142.0:
+				d_inp["move_x"] = signf(a.p1.position.x - a.p2.position.x)
+			elif a.tutorial_attack_cd <= 0.0 and a.p2.state in [Fighter.State.IDLE, Fighter.State.WALK]:
+				d_inp["light_just"] = true
+				a.tutorial_attack_cd = 1.45
+		return d_inp
 	if GameState.training_dummy_mode == GameState.DummyMode.GUARD:
 		d_inp["block_held"] = true
 	elif GameState.training_dummy_mode == GameState.DummyMode.AUTO_GUARD:
@@ -137,7 +149,51 @@ static func update_training_loop(a: BattleArena, dt: float) -> void:
 	if a.training_debug_canvas != null and GameState.training_show_hitboxes:
 		a.training_debug_canvas.visible = true
 		a.training_debug_canvas.queue_redraw()
-	check_training_trial(a)
+	if GameState.tutorial_mode:
+		update_tutorial(a, dt)
+	else:
+		check_training_trial(a)
+
+
+## Drives the 3-step 15-second interactive onboarding tutorial (Combo -> Guard -> Stance/Super).
+static func update_tutorial(a: BattleArena, dt: float) -> void:
+	if a.tutorial_completed:
+		a.hud.tutorial_step = 3
+		a.hud.tutorial_completed = true
+		return
+	a.hud.tutorial_step = a.tutorial_step
+	a.hud.tutorial_completed = false
+	if a.tutorial_step_pause > 0.0:
+		a.tutorial_step_pause = maxf(0.0, a.tutorial_step_pause - dt)
+		if a.tutorial_step_pause <= 0.0:
+			a.tutorial_step += 1
+			a.hud.tutorial_step = a.tutorial_step
+			if a.tutorial_step == 1:
+				a.tutorial_prev_parries = a.p1.stat_parries
+				a.tutorial_attack_cd = 0.55
+			elif a.tutorial_step == 2:
+				a.p1.ink = Fighter.INK_MAX
+			elif a.tutorial_step >= 3:
+				a.tutorial_completed = true
+				a.hud.tutorial_completed = true
+				GameState.onboarding_seen = true
+				GameState.save_progress()
+				SfxPlayer.play("trophy", 0.02, -4.0)
+				SfxPlayer.play_announcer("victory")
+		return
+
+	var cleared: bool = false
+	match a.tutorial_step:
+		0:
+			cleared = (a.p1.combo_hits >= 2)
+		1:
+			cleared = (a.p1.state == Fighter.State.BLOCKSTUN or a.p1.stat_parries > a.tutorial_prev_parries)
+		2:
+			cleared = (a.p1.arm_stance != Fighter.ArmStance.BALANCED or a.super_cine_active or a.p1.ex_prime_timer > 0.0 or a.p1.ink < 85.0)
+	if cleared:
+		a.tutorial_step_pause = 0.65
+		SfxPlayer.play("trophy", 0.03, -5.0)
+		a.vfx.spawn("callout", a.p1.position + Vector2(0.0, -148.0), Color("#4ade80"), GameState.t("tut_step_clear"))
 
 
 ## Appends distinct directional/attack events from P1 input into the rolling Training input display.

@@ -61,6 +61,7 @@ var arcade_cleared_diffs: Dictionary = {}
 var fighter_wins: Dictionary = {}
 var arcade_skip_dialogues: bool = false
 var onboarding_seen: bool = false
+var tutorial_mode: bool = false
 var arcade_high_score: int = 0
 var survival_best_wave: int = 0
 
@@ -494,6 +495,13 @@ func sync_web_language() -> void:
 	if OS.has_feature("web"):
 		var safe_lang: String = "he" if language == "he" else "en"
 		JavaScriptBridge.eval("window.octoSetLang && window.octoSetLang('%s')" % safe_lang)
+
+
+## Updates the visually hidden ARIA live region on Web exports for screen-reader screen announcements.
+func announce_web_screen(msg: String) -> void:
+	if OS.has_feature("web"):
+		var clean: String = msg.replace("\\", "\\\\").replace("'", "\\'")
+		JavaScriptBridge.eval("window.octoAnnounce && window.octoAnnounce('%s')" % clean)
 
 
 ## Looks up the localized string for key in the active language, falling back to key if missing.

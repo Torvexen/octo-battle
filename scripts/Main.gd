@@ -65,6 +65,8 @@ func _transition_to(builder: Callable) -> void:
 ## Instantiates and displays MainMenu, resetting any active replay playback or online session state.
 func _show_main_menu() -> void:
 	GameState.replay_playback_active = false
+	GameState.tutorial_mode = false
+	GameState.announce_web_screen(GameState.t("title"))
 	if NetManager.state != NetManager.State.OFFLINE:
 		NetManager.disconnect_session()
 	_transition_to(func() -> Node:
@@ -72,14 +74,29 @@ func _show_main_menu() -> void:
 		menu.start_character_select.connect(_show_char_select)
 		menu.start_online_lobby.connect(_show_online_lobby)
 		menu.start_replay.connect(_show_replay)
+		menu.start_tutorial.connect(_show_tutorial)
 		return menu
 	)
+
+
+## Launches the 15-second interactive onboarding tutorial in Coral Reef (Titan vs Spark).
+func _show_tutorial() -> void:
+	GameState.replay_playback_active = false
+	GameState.tutorial_mode = true
+	GameState.game_mode = GameState.GameMode.TRAINING
+	GameState.p1_fighter_id = 0
+	GameState.p2_fighter_id = 1
+	GameState.stage_id = GameState.StageId.CORAL_REEF
+	GameState.announce_web_screen(GameState.t("tut_title"))
+	_show_battle()
 
 
 ## Opens the Online 1v1 room lobby, optionally auto-joining a 4-character ?room= code.
 func _show_online_lobby(auto_join_code: String = "", initial_err: String = "") -> void:
 	GameState.replay_playback_active = false
+	GameState.tutorial_mode = false
 	GameState.game_mode = GameState.GameMode.VS_ONLINE
+	GameState.announce_web_screen(GameState.t("online_title"))
 	_transition_to(func() -> Node:
 		var lobby := OnlineLobby.new()
 		lobby.auto_join_code = auto_join_code
@@ -93,6 +110,8 @@ func _show_online_lobby(auto_join_code: String = "", initial_err: String = "") -
 ## Navigates to CharacterSelect and routes match start to ArcadeMapScreen or BattleArena.
 func _show_char_select() -> void:
 	GameState.replay_playback_active = false
+	GameState.tutorial_mode = false
+	GameState.announce_web_screen(GameState.t("select_title"))
 	_transition_to(func() -> Node:
 		var cs := CharacterSelect.new()
 		cs.back_to_menu.connect(_show_main_menu)
@@ -109,6 +128,8 @@ func _show_char_select() -> void:
 
 ## Navigates to the ArcadeMapScreen hub in the specified display mode (map, dialogue, relic, or ending).
 func _show_arcade_map(initial_mode: int = ArcadeMapScreen.Mode.MAP) -> void:
+	GameState.tutorial_mode = false
+	GameState.announce_web_screen(GameState.t("arcade_banner"))
 	_transition_to(func() -> Node:
 		var arc := ArcadeMapScreen.new()
 		arc.initial_mode = initial_mode
@@ -121,6 +142,8 @@ func _show_arcade_map(initial_mode: int = ArcadeMapScreen.Mode.MAP) -> void:
 
 ## Launches BattleArena for the active mode, connecting screen-transition signals back to the router.
 func _show_battle() -> void:
+	if not GameState.tutorial_mode:
+		GameState.announce_web_screen("Battle Arena")
 	_transition_to(func() -> Node:
 		var arena := BattleArena.new()
 		arena.request_char_select.connect(_show_char_select)
@@ -135,6 +158,7 @@ func _show_replay() -> void:
 	var rep: Dictionary = ReplaySystem.load_replay()
 	if rep.is_empty():
 		return
+	GameState.tutorial_mode = false
 	GameState.pending_replay_data = rep
 	GameState.replay_playback_active = true
 	_show_battle()

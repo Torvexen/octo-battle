@@ -16,6 +16,7 @@ signal cycle_trial_requested
 signal watch_replay_requested
 signal toggle_hitboxes_requested
 signal replay_takeover_requested
+signal tutorial_start_arcade
 
 var p1: Fighter
 var p2: Fighter
@@ -55,6 +56,10 @@ var show_vs_splash: bool = false
 
 # Cinematic Anime Super Cut-In state!
 var super_cine_active: bool = false
+var tutorial_step: int = 0
+var tutorial_completed: bool = false
+var _tutorial_done_card: PanelContainer = null
+var _tutorial_skip_btn: Button = null
 var cutin_timer: float = 0.0
 var cutin_duration: float = 0.46
 var cutin_portrait: Texture2D = null
@@ -196,8 +201,10 @@ func _ready() -> void:
 	_build_pause_overlay()
 	_build_match_over_overlay()
 	_build_confirm_overlay()
-	if GameState.game_mode == GameState.GameMode.TRAINING:
+	if GameState.game_mode == GameState.GameMode.TRAINING and not GameState.tutorial_mode:
 		_build_training_tip_card()
+	if GameState.tutorial_mode:
+		_build_tutorial_ui()
 	_layout_for_touch(GameState.is_touch_active())
 	if not get_viewport().size_changed.is_connected(_sync_viewport_layout):
 		get_viewport().size_changed.connect(_sync_viewport_layout)
@@ -524,11 +531,15 @@ func _process(dt: float) -> void:
 	if touch_now != _last_touch_layout:
 		_layout_for_touch(touch_now)
 	if _training_tip_card != null and not _training_tip_dismissed:
-		if true in trials_cleared or training_last_dmg > 0:
+		if true in trials_cleared or training_last_dmg > 0 or GameState.tutorial_mode:
 			_training_tip_dismissed = true
 			_training_tip_card.visible = false
 		else:
 			_training_tip_card.visible = (GameState.game_mode == GameState.GameMode.TRAINING and not super_cine_active and cutin_timer <= 0.0 and not paused)
+	if _tutorial_done_card != null:
+		_tutorial_done_card.visible = (GameState.tutorial_mode and tutorial_completed and not paused)
+	if _tutorial_skip_btn != null:
+		_tutorial_skip_btn.visible = (GameState.tutorial_mode and not tutorial_completed and not paused)
 	if not paused:
 		hud_time += dt
 		_pad_poll_timer -= dt
@@ -769,6 +780,71 @@ func _refresh_move_lists() -> void:
 		_p2_moves_card.size_flags_stretch_ratio = 1.0
 	_populate_move_cards(_p1_moves_box, p1, ctrl1, Color("#38bdf8"), is_he)
 	_populate_move_cards(_p2_moves_box, p2, ctrl2, Color("#f43f5e"), is_he)
+
+
+func _build_tutorial_ui() -> void:
+	if hud_root == null:
+		return
+	for tb in [train_dummy_btn, train_reset_btn, train_trial_btn, train_hitbox_btn]:
+		if tb != null:
+			tb.visible = false
+
+	_tutorial_skip_btn = _make_toolbar_btn(GameState.t("tut_skip"), Vector2(586.0, 678.0), Color("#475569"), 108.0)
+	_tutorial_skip_btn.pressed.connect(func():
+		GameState.onboarding_seen = true
+		GameState.save_progress()
+		main_menu_requested.emit()
+	)
+	hud_root.add_child(_tutorial_skip_btn)
+
+	_tutorial_done_card = PanelContainer.new()
+	_tutorial_done_card.position = Vector2(360.0, 232.0)
+	_tutorial_done_card.custom_minimum_size = Vector2(560.0, 0.0)
+	_tutorial_done_card.visible = false
+	_tutorial_done_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#4ade80"), 20, 22, Color(0.014, 0.050, 0.125, 0.95)))
+	hud_root.add_child(_tutorial_done_card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	_tutorial_done_card.add_child(vbox)
+
+	var hdr := Label.new()
+	hdr.text = GameState.t("tut_done_title")
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	GameState.apply_font(hdr, 34, true)
+	hdr.add_theme_color_override("font_color", Color("#ffd166"))
+	vbox.add_child(hdr)
+
+	var sub := Label.new()
+	sub.text = GameState.t("tut_done_sub")
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.custom_minimum_size = Vector2(500.0, 0.0)
+	GameState.apply_font(sub, 16, false)
+	sub.add_theme_color_override("font_color", Color("#e0f2fe"))
+	vbox.add_child(sub)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	GameState.apply_row_dir(row)
+	vbox.add_child(row)
+
+	var go_btn := Button.new()
+	go_btn.text = GameState.t("tut_go_arcade")
+	go_btn.custom_minimum_size = Vector2(210.0, 50.0)
+	GameState.apply_font(go_btn, 18, true)
+	GameState.style_ocean_button(go_btn, Color("#059669"), 12, true, Color("#fef9c3"), 14, 6)
+	go_btn.pressed.connect(func(): tutorial_start_arcade.emit())
+	row.add_child(go_btn)
+
+	var menu_btn := Button.new()
+	menu_btn.text = GameState.t("main_menu")
+	menu_btn.custom_minimum_size = Vector2(180.0, 50.0)
+	GameState.apply_font(menu_btn, 17, true)
+	GameState.style_ocean_button(menu_btn, Color("#334155"), 12, false, Color("#f0f9ff"), 14, 6)
+	menu_btn.pressed.connect(func(): main_menu_requested.emit())
+	row.add_child(menu_btn)
 
 
 func _build_training_tip_card() -> void:
@@ -1563,9 +1639,11 @@ class _HudDrawCanvas extends Control:
 			var c2_y: float = 204.0 if touch_on_hud else 168.0
 			_draw_combo_badge(Vector2(1016.0, c2_y), hud.p2.combo_hits, hud.p2.combo_damage, Color("#f43f5e"), f_bold, false)
 
-		# --- TRAINING MODE LIVE INFO & MOVE GUIDE (auto-hidden during cinematic Supers) ---
-		if GameState.game_mode == GameState.GameMode.TRAINING and not hud.super_cine_active and hud.cutin_timer <= 0.0:
+		# --- TRAINING MODE LIVE INFO & MOVE GUIDE (auto-hidden during cinematic Supers & Tutorial) ---
+		if GameState.game_mode == GameState.GameMode.TRAINING and not GameState.tutorial_mode and not hud.super_cine_active and hud.cutin_timer <= 0.0:
 			_draw_training_panel(hud, f_bold, f_reg)
+		elif GameState.tutorial_mode and not hud.tutorial_completed and not hud.super_cine_active and hud.cutin_timer <= 0.0:
+			_draw_tutorial_card(hud, f_bold)
 
 		# --- CINEMATIC ANIME 8-ARM SUPER CUT-IN SLASH! ---
 		if hud.cutin_timer > 0.0:
@@ -1607,6 +1685,29 @@ class _HudDrawCanvas extends Control:
 			GameState.draw_ui_text(self, f_bold, Vector2(0.0, b_yoff), hud.banner_text, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, b_fsz, Color(hud.banner_color.r, hud.banner_color.g, hud.banner_color.b, alpha))
 			if hud.banner_subtext != "":
 				GameState.draw_ui_text(self, f_bold, Vector2(0.0, 390.0), hud.banner_subtext, HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 25, Color(1.0, 1.0, 1.0, alpha))
+
+
+	func _draw_tutorial_card(hud: BattleHUD, f_bold: Font) -> void:
+		var card_r := Rect2(290.0, 108.0, 700.0, 62.0)
+		GameState.draw_ocean_card(self, card_r, Color(0.014, 0.052, 0.130, 0.92), Color("#38bdf8"), 14, 2, 8)
+		# 3 progress pips centered along top edge
+		var pip_y: float = card_r.position.y + 16.0
+		for pi in range(3):
+			var px: float = card_r.get_center().x + float(pi - 1) * 34.0
+			var is_done: bool = (pi < hud.tutorial_step)
+			var is_cur: bool = (pi == hud.tutorial_step)
+			var pcol: Color = Color("#4ade80") if is_done else (Color("#ffd166") if is_cur else Color("#334155"))
+			draw_circle(Vector2(px, pip_y), 7.5 if is_cur else 6.0, pcol)
+			draw_arc(Vector2(px, pip_y), 7.5 if is_cur else 6.0, 0.0, TAU, 14, Color.WHITE, 1.5, true)
+		var is_t: bool = GameState.is_touch_active()
+		var key_name: String = "tut_step_1_touch" if is_t else "tut_step_1_kb"
+		if hud.tutorial_step == 1:
+			key_name = "tut_step_2_touch" if is_t else "tut_step_2_kb"
+		elif hud.tutorial_step >= 2:
+			key_name = "tut_step_3_touch" if is_t else "tut_step_3_kb"
+		var msg: String = GameState.t(key_name)
+		GameState.draw_ui_text(self, f_bold, Vector2(card_r.position.x + 17.0, card_r.position.y + 50.0), msg, HORIZONTAL_ALIGNMENT_CENTER, card_r.size.x - 32.0, 18, Color(0.0, 0.0, 0.0, 0.90))
+		GameState.draw_ui_text(self, f_bold, Vector2(card_r.position.x + 16.0, card_r.position.y + 49.0), msg, HORIZONTAL_ALIGNMENT_CENTER, card_r.size.x - 32.0, 18, Color("#fef08a"))
 
 
 	func _draw_training_panel(hud: BattleHUD, f_bold: Font, f_reg: Font) -> void:

@@ -6,6 +6,7 @@ extends Control
 signal start_character_select
 signal start_online_lobby
 signal start_replay
+signal start_tutorial
 
 var anim_t: float = 0.0
 var _intro_t: float = 0.0
@@ -216,8 +217,8 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	# 2. Airy Center Play Card (Title + crisp mode buttons, zero explanatory clutter)
 	var show_2p: bool = not _last_touch_layout
 	var is_touch_menu: bool = _last_touch_layout
-	var card_w: float = 500.0 if is_touch_menu else 460.0
-	var card_y: float = 176.0 if is_touch_menu else 198.0
+	var card_w: float = 680.0 if is_touch_menu else 460.0
+	var card_y: float = 204.0 if is_touch_menu else 198.0
 	_menu_card = PanelContainer.new()
 	_menu_card.position = Vector2((1280.0 - card_w) * 0.5, card_y)
 	_menu_card.custom_minimum_size = Vector2(card_w, 0.0)
@@ -233,15 +234,15 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 
 	var center := VBoxContainer.new()
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 10 if is_touch_menu else 8)
+	center.add_theme_constant_override("separation", 12 if is_touch_menu else 8)
 	_menu_card.add_child(center)
 
-	var prim_h: float = 58.0 if is_touch_menu else 50.0
-	var sec_h: float = 52.0 if is_touch_menu else 44.0
-	var trn_h: float = 52.0 if is_touch_menu else 48.0
-	var sec_fsz: int = 20 if is_touch_menu else 18
+	var prim_h: float = 84.0 if is_touch_menu else 50.0
+	var sec_h: float = 82.0 if is_touch_menu else 44.0
+	var trn_h: float = 82.0 if is_touch_menu else 48.0
+	var sec_fsz: int = 21 if is_touch_menu else 18
 
-	_btn_arcade = _make_icon_btn(GameState.t("play_arcade"), "crown", Color("#d97706"), 0.0, prim_h, 22 if is_touch_menu else 21, true, -1, is_he)
+	_btn_arcade = _make_icon_btn(GameState.t("play_arcade"), "crown", Color("#d97706"), 0.0, prim_h, 24 if is_touch_menu else 21, true, -1, is_he)
 	_btn_arcade.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.ARCADE
@@ -256,7 +257,6 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		GameState.game_mode = GameState.GameMode.VS_ONLINE
 		start_online_lobby.emit()
 	)
-	center.add_child(_btn_online)
 	_focus_map["online"] = _btn_online
 
 	var _btn_survival := _make_icon_btn(GameState.t("play_survival"), "power", Color("#0f766e"), 0.0, sec_h, sec_fsz, false, -1, is_he)
@@ -265,7 +265,6 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		GameState.game_mode = GameState.GameMode.SURVIVAL
 		start_character_select.emit()
 	)
-	center.add_child(_btn_survival)
 	_focus_map["survival"] = _btn_survival
 
 	_btn_ai = _make_icon_btn(GameState.t("play_ai"), "sword", Color("#0ea5e9"), 0.0, sec_h, sec_fsz, false, -1, is_he)
@@ -274,7 +273,6 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		GameState.game_mode = GameState.GameMode.VS_AI
 		start_character_select.emit()
 	)
-	center.add_child(_btn_ai)
 	_focus_map["ai"] = _btn_ai
 
 	_btn_2p = _make_icon_btn(GameState.t("play_2p"), "players", Color("#f43f5e"), 0.0, sec_h, sec_fsz, false, -1, is_he)
@@ -284,25 +282,55 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		GameState.game_mode = GameState.GameMode.VS_PLAYER
 		start_character_select.emit()
 	)
-	center.add_child(_btn_2p)
 	_focus_map["2p"] = _btn_2p
 
-	_btn_train = _make_icon_btn(GameState.t("play_training"), "target", Color("#8b5cf6"), 0.0, trn_h, 20 if is_touch_menu else 19, false, -1, is_he)
+	_btn_train = _make_icon_btn(GameState.t("play_training"), "target", Color("#8b5cf6"), 0.0, trn_h, 21 if is_touch_menu else 19, false, -1, is_he)
 	_btn_train.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.TRAINING
 		start_character_select.emit()
 	)
-	center.add_child(_btn_train)
 	_focus_map["training"] = _btn_train
+
+	if is_touch_menu:
+		# 2x2 ergonomic mobile touch grid (>= 82px logical -> >= 45px physical CSS at 852x393)
+		var row1 := HBoxContainer.new()
+		row1.add_theme_constant_override("separation", 12)
+		GameState.apply_row_dir(row1)
+		_btn_online.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_btn_survival.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row1.add_child(_btn_online)
+		row1.add_child(_btn_survival)
+		center.add_child(row1)
+
+		var row2 := HBoxContainer.new()
+		row2.add_theme_constant_override("separation", 12)
+		GameState.apply_row_dir(row2)
+		_btn_ai.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_btn_train.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row2.add_child(_btn_ai)
+		row2.add_child(_btn_train)
+		center.add_child(row2)
+		center.add_child(_btn_2p)
+	else:
+		center.add_child(_btn_online)
+		center.add_child(_btn_survival)
+		center.add_child(_btn_ai)
+		center.add_child(_btn_2p)
+		center.add_child(_btn_train)
 
 	# First-time non-blocking onboarding strip docked cleanly at bottom of screen
 	_onboard_card = PanelContainer.new()
-	_onboard_card.position = Vector2(180.0, 636.0)
-	_onboard_card.custom_minimum_size = Vector2(920.0, 52.0)
-	_onboard_card.size = Vector2(920.0, 52.0)
+	if is_touch_menu:
+		_onboard_card.position = Vector2(90.0, 588.0)
+		_onboard_card.custom_minimum_size = Vector2(1100.0, 106.0)
+		_onboard_card.size = Vector2(1100.0, 106.0)
+	else:
+		_onboard_card.position = Vector2(140.0, 636.0)
+		_onboard_card.custom_minimum_size = Vector2(1000.0, 54.0)
+		_onboard_card.size = Vector2(1000.0, 54.0)
 	_onboard_card.visible = not GameState.onboarding_seen
-	_onboard_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#fbbf24"), 14, 8, Color(0.014, 0.050, 0.120, 0.92)))
+	_onboard_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#fbbf24"), 14, 10 if is_touch_menu else 8, Color(0.014, 0.050, 0.120, 0.92)))
 	add_child(_onboard_card)
 
 	var ob_row := HBoxContainer.new()
@@ -314,18 +342,38 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	var ob_lbl := Label.new()
 	ob_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ob_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ob_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ob_lbl.text = GameState.t("onboard_bar_touch" if is_touch_menu else "onboard_bar")
-	GameState.apply_font(ob_lbl, 15 if is_touch_menu else 14, true)
+	GameState.apply_font(ob_lbl, 17 if is_touch_menu else 14, true)
 	GameState.apply_body_align(ob_lbl)
 	ob_lbl.add_theme_color_override("font_color", Color("#fef08a"))
 	ob_row.add_child(ob_lbl)
 
+	var ob_btn_h: float = 80.0 if is_touch_menu else 36.0
+	var ob_btn_fsz: int = 18 if is_touch_menu else 13
+
+	var ob_tut := Button.new()
+	ob_tut.text = GameState.t("onboard_tut_btn")
+	ob_tut.focus_mode = Control.FOCUS_NONE
+	ob_tut.custom_minimum_size = Vector2(174.0 if is_touch_menu else 130.0, ob_btn_h)
+	GameState.apply_font(ob_tut, ob_btn_fsz, true)
+	GameState.style_ocean_button(ob_tut, Color("#059669"), 10, true, Color("#fef9c3"), 12, 4)
+	ob_tut.pressed.connect(func():
+		SfxPlayer.play("ui_confirm", 0.04, -5.0)
+		GameState.onboarding_seen = true
+		GameState.save_progress()
+		if _onboard_card != null:
+			_onboard_card.visible = false
+		start_tutorial.emit()
+	)
+	ob_row.add_child(ob_tut)
+
 	var ob_guide := Button.new()
 	ob_guide.text = GameState.t("onboard_guide_btn")
 	ob_guide.focus_mode = Control.FOCUS_NONE
-	ob_guide.custom_minimum_size = Vector2(118.0, 34.0)
-	GameState.apply_font(ob_guide, 13, true)
-	GameState.style_ocean_button(ob_guide, Color("#0284c7"), 9, true, Color("#f0f9ff"), 10, 4)
+	ob_guide.custom_minimum_size = Vector2(160.0 if is_touch_menu else 118.0, ob_btn_h)
+	GameState.apply_font(ob_guide, ob_btn_fsz, true)
+	GameState.style_ocean_button(ob_guide, Color("#0284c7"), 10, true, Color("#f0f9ff"), 10, 4)
 	ob_guide.pressed.connect(func():
 		GameState.onboarding_seen = true
 		GameState.save_progress()
@@ -339,9 +387,9 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	var ob_ok := Button.new()
 	ob_ok.text = GameState.t("onboard_dismiss")
 	ob_ok.focus_mode = Control.FOCUS_NONE
-	ob_ok.custom_minimum_size = Vector2(88.0, 34.0)
-	GameState.apply_font(ob_ok, 13, true)
-	GameState.style_ocean_button(ob_ok, Color("#475569"), 9, false, Color("#f0f9ff"), 10, 4)
+	ob_ok.custom_minimum_size = Vector2(118.0 if is_touch_menu else 88.0, ob_btn_h)
+	GameState.apply_font(ob_ok, ob_btn_fsz, true)
+	GameState.style_ocean_button(ob_ok, Color("#475569"), 10, false, Color("#f0f9ff"), 10, 4)
 	ob_ok.pressed.connect(func():
 		SfxPlayer.play("ui_move", 0.04, -6.0)
 		GameState.onboarding_seen = true
@@ -857,11 +905,24 @@ func _build_guide_modal() -> void:
 	_guide_canvas.set_meta("menu", self)
 	vbox.add_child(_guide_canvas)
 
+	var g_foot := HBoxContainer.new()
+	g_foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	g_foot.add_theme_constant_override("separation", 14)
+	GameState.apply_row_dir(g_foot)
+	vbox.add_child(g_foot)
+
+	var g_tut := _make_menu_btn(GameState.t("onboard_tut_btn"), Color("#0284c7"), 48.0, true, 17)
+	g_tut.custom_minimum_size = Vector2(210.0, 48.0)
+	g_tut.pressed.connect(func():
+		SfxPlayer.play("ui_confirm", 0.04, -5.0)
+		start_tutorial.emit()
+	)
+	g_foot.add_child(g_tut)
+
 	_btn_guide_close = _make_menu_btn(GameState.t("close"), Color("#059669"), 48.0, true, 18)
-	_btn_guide_close.custom_minimum_size = Vector2(240.0, 48.0)
-	_btn_guide_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_btn_guide_close.custom_minimum_size = Vector2(200.0, 48.0)
 	_btn_guide_close.pressed.connect(_close_modal)
-	vbox.add_child(_btn_guide_close)
+	g_foot.add_child(_btn_guide_close)
 
 
 func _refresh_guide_tabs() -> void:
@@ -956,7 +1017,7 @@ func _process(dt: float) -> void:
 	if _intro_t < 1.0:
 		_intro_t = minf(1.0, _intro_t + dt / 0.34)
 		var ease_i: float = 1.0 - pow(1.0 - _intro_t, 3.0)
-		var base_y: float = 226.0 if not touch_now else 252.0
+		var base_y: float = 198.0 if not touch_now else 204.0
 		if _menu_card != null:
 			_menu_card.modulate.a = ease_i
 			_menu_card.position.y = base_y + (1.0 - ease_i) * 14.0
