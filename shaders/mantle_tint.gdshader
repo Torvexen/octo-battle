@@ -46,37 +46,39 @@ vec3 hsv2rgb(vec3 c) {
 
 void fragment() {
 	vec2 uv = UV;
-	// Lock lower neck collar completely so arms and webbing never separate during breathing or impact.
+	// Lock lower neck collar completely so arms and webbing never separate during breathing or impact,
+	// and taper UV displacement smoothly near the sprite quad edges so tall wave crests, crowns, and ribbons never clip.
 	float dome_w = smoothstep(0.86, 0.42, uv.y);
+	float edge_guard = smoothstep(0.015, 0.16, uv.y) * smoothstep(0.015, 0.14, uv.x) * smoothstep(0.985, 0.86, uv.x);
 	float flare = clamp(crest_flare, 0.0, 1.0);
 
 	// Hydrostatic dome breathing pulse + Super/Rage crest puff + anticipation shear + impact jelly wobble.
-	float b_wave = (sin(breath_phase) * breath_amp + flare * 0.020) * dome_w;
+	float b_wave = (sin(breath_phase) * breath_amp + flare * 0.014) * dome_w * edge_guard;
 	uv -= (uv - vec2(0.52, 0.50)) * b_wave;
-	uv.x -= shear_x * dome_w;
-	uv.x += wobble_amt * 0.018 * sin(uv.y * 16.0 - sway_time * 34.0) * dome_w;
+	uv.x -= shear_x * dome_w * edge_guard;
+	uv.x += wobble_amt * 0.018 * sin(uv.y * 16.0 - sway_time * 34.0) * dome_w * edge_guard;
 
 	// Species-specific secondary accessory motion (0=tails, 1=crest/flames, 2=ears, 3=electric, 4=rigid).
 	int mode = int(sway_zone.w + 0.5);
-	float amp = sway_zone.z * (1.0 + flare * 0.85);
+	float amp = sway_zone.z * (1.0 + flare * 0.70);
 	if (mode == 0) {
-		float left_w = smoothstep(sway_zone.x, 0.08, uv.x) * smoothstep(0.92, 0.50, uv.y);
-		uv.y += left_w * (amp * sin(uv.x * 18.0 + sway_time * 7.5) - flare * 0.016);
-		uv.x += left_w * (sway_vel * 0.014 + amp * 0.40 * cos(uv.y * 14.0 - sway_time * 6.0) + flare * 0.018);
+		float left_w = smoothstep(sway_zone.x, 0.10, uv.x) * smoothstep(0.92, 0.50, uv.y) * edge_guard;
+		uv.y += left_w * (amp * sin(uv.x * 18.0 + sway_time * 7.5) - flare * 0.012);
+		uv.x += left_w * (sway_vel * 0.014 + amp * 0.40 * cos(uv.y * 14.0 - sway_time * 6.0) + flare * 0.014);
 	} else if (mode == 1) {
-		float crest_w = max(smoothstep(sway_zone.y, 0.08, uv.y), smoothstep(sway_zone.x, 0.10, uv.x) * smoothstep(0.84, 0.40, uv.y));
+		float crest_w = max(smoothstep(sway_zone.y, 0.10, uv.y), smoothstep(sway_zone.x, 0.12, uv.x) * smoothstep(0.84, 0.40, uv.y)) * edge_guard;
 		uv.x += crest_w * (amp * 0.85 * sin(uv.y * 16.0 + sway_time * 9.0) + sway_vel * 0.012);
-		uv.y += crest_w * (amp * 0.65 * cos(uv.x * 15.0 - sway_time * 8.0) + flare * 0.024);
+		uv.y += crest_w * (amp * 0.60 * cos(uv.x * 15.0 - sway_time * 8.0) + flare * 0.016);
 	} else if (mode == 2) {
-		float ear_w = (smoothstep(0.34, 0.10, uv.x) + smoothstep(0.76, 0.94, uv.x)) * smoothstep(0.76, 0.30, uv.y);
-		uv.y += ear_w * (amp * sin(sway_time * 6.2 + uv.x * 8.0) + flare * 0.026);
-		uv.x -= (uv.x - 0.50) * ear_w * flare * 0.045;
+		float ear_w = (smoothstep(0.34, 0.12, uv.x) + smoothstep(0.76, 0.92, uv.x)) * smoothstep(0.76, 0.30, uv.y) * edge_guard;
+		uv.y += ear_w * (amp * sin(sway_time * 6.2 + uv.x * 8.0) + flare * 0.022);
+		uv.x -= (uv.x - 0.50) * ear_w * flare * 0.036;
 	} else if (mode == 3) {
-		float spark_w = smoothstep(0.34, 0.10, uv.y);
-		uv.y += spark_w * (amp * sin(uv.x * 28.0 + sway_time * 28.0) + flare * 0.022);
+		float spark_w = smoothstep(0.34, 0.12, uv.y) * edge_guard;
+		uv.y += spark_w * (amp * sin(uv.x * 28.0 + sway_time * 28.0) + flare * 0.016);
 	} else if (mode == 4 && flare > 0.02) {
-		float crown_w = smoothstep(0.45, 0.08, uv.y);
-		uv.y += crown_w * flare * 0.020;
+		float crown_w = smoothstep(0.45, 0.12, uv.y) * edge_guard;
+		uv.y += crown_w * flare * 0.014;
 		uv.x += crown_w * flare * 0.008 * sin(sway_time * 26.0 + uv.y * 14.0);
 	}
 

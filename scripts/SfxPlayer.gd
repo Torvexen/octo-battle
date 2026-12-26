@@ -426,7 +426,7 @@ func _process(dt: float) -> void:
 			var amb_duck_db: float = -3.0 if _duck_timer > 0.0 else 0.0
 			var amb_muf_db: float = lerpf(0.0, -6.5, _muffle_amount) if _is_web else 0.0
 			var amb_tgt_db: float = BASE_AMBIENCE_DB + _get_sfx_vol_db() + amb_duck_db + amb_muf_db
-			if absf(amb_tgt_db - _ambience_player.volume_db) >= 0.25:
+			if absf(amb_tgt_db - _ambience_player.volume_db) >= 0.15:
 				_ambience_player.volume_db = amb_tgt_db
 
 	# Smooth live underwater low-pass sweep for pause screens & dossier/guide modals
@@ -454,7 +454,7 @@ func _process(dt: float) -> void:
 	if bgm_player != null and bgm_player.playing:
 		var gain: float = maxf(in_fade_gain * _duck_current, 0.0005)
 		var target_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(gain)
-		if (not _is_web) or absf(target_db - bgm_player.volume_db) >= 0.25:
+		if (not _is_web) or absf(target_db - bgm_player.volume_db) >= 0.15:
 			bgm_player.volume_db = target_db
 
 	if _fade_base_player != null and _fade_base_player.playing:
@@ -463,7 +463,7 @@ func _process(dt: float) -> void:
 		else:
 			var ob_gain: float = maxf(out_fade_gain * _duck_current, 0.0005)
 			var ob_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(ob_gain)
-			if (not _is_web) or absf(ob_db - _fade_base_player.volume_db) >= 0.25:
+			if (not _is_web) or absf(ob_db - _fade_base_player.volume_db) >= 0.15:
 				_fade_base_player.volume_db = ob_db
 
 	if bgm_intense_player != null and bgm_intense_player.playing:
@@ -589,7 +589,7 @@ func play_stage_ambience(stage_id: int) -> void:
 	_current_ambience_stage = sid
 	if _is_web and not _web_audio_unlocked:
 		return
-	if not GameState.sound_enabled or _ambience_player == null:
+	if not _is_sfx_audible() or _ambience_player == null:
 		return
 	var st: AudioStream = null
 	if _ambience_streams.has(sid):
@@ -706,7 +706,7 @@ func set_music_climax(active: bool) -> void:
 		_switch_desktop_bgm_stream(next_st)
 
 
-## Mutes/muffles BGM subtly (via low-pass filter on Desktop or -6.5 dB attenuation on Web) while paused.
+## Mutes/muffles BGM subtly (via low-pass filter on Desktop or smooth -7.5 dB BGM / -6.5 dB ambience ramp on Web) while paused.
 func set_music_muffled(muffled: bool) -> void:
 	_muffled_target = muffled
 

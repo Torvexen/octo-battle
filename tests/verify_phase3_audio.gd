@@ -204,6 +204,31 @@ func _run() -> void:
 	if absf(float(sfx._muffle_amount)) > 0.01:
 		errors.append("Smooth pause attenuation did not recover to 0.0 (got %.3f)" % float(sfx._muffle_amount))
 
+	# 12. Verify zero-volume guard on play_stage_ambience and Web pause volume attenuation ramp
+	gs.sound_volume = 0.0
+	sfx.stop_stage_ambience()
+	sfx.play_stage_ambience(0)
+	if sfx._ambience_player.playing:
+		errors.append("play_stage_ambience should not start when sound_volume == 0.0")
+	gs.sound_volume = 0.70
+
+	var prev_web: bool = bool(sfx._is_web)
+	var prev_unlock: bool = bool(sfx._web_audio_unlocked)
+	sfx._is_web = true
+	sfx._web_audio_unlocked = true
+	sfx.set_music_muffled(false)
+	sfx._process(0.35)
+	var web_unmuf_db: float = sfx.bgm_player.volume_db
+	sfx.set_music_muffled(true)
+	sfx._process(0.35)
+	var web_muf_db: float = sfx.bgm_player.volume_db
+	if (web_unmuf_db - web_muf_db) < 6.5:
+		errors.append("Web pause muffle did not attenuate BGM smoothly (unmuf=%.2f muf=%.2f)" % [web_unmuf_db, web_muf_db])
+	sfx.set_music_muffled(false)
+	sfx._process(0.35)
+	sfx._is_web = prev_web
+	sfx._web_audio_unlocked = prev_unlock
+
 	sfx.stop_bgm()
 	gs.music_volume = 0.85
 	gs.sound_volume = 0.85

@@ -830,31 +830,28 @@ func draw_painted_expressions(f: Fighter, canvas: CanvasItem) -> void:
 			var ec := Vector2(ea.x - 128.0 - collar_cx, ea.y - 128.0 + collar_off_y)
 			var rx: float = ea.z
 			var ry: float = ea.w
-			var wave_y: float = sin(f.anim_time * 28.0 + ea.x * 0.1) * 3.5
-			var lift_y: float = -ry * 0.65
-			var t_w: float = ry * (0.64 if is_sup_now else 0.46)
-			# Sweeping translucent flame eye-trail halo + inner ribbon streaming back-and-up from the outer corner
-			var halo_poly := PackedVector2Array([
-				ec + Vector2(rx * 0.20, -t_w * 0.55),
-				ec + Vector2(-rx * 0.40, -t_w * 0.88),
-				ec + Vector2(-trail_len * 1.12, lift_y - t_w * 0.35 + wave_y),
-				ec + Vector2(-trail_len * 0.78, lift_y + t_w * 0.45 + wave_y * 0.7),
-				ec + Vector2(-rx * 0.35, t_w * 0.58),
-			])
+			if ek == "third":
+				# Kraken's vertical forehead mystic third eye flares upward into the crown instead of horizontally.
+				var v_len: float = trail_len * 0.72
+				var v_wave: float = sin(f.anim_time * 24.0) * 2.2
+				var v_halo: PackedVector2Array = _build_vertical_eye_flare_poly(ec, maxf(rx * 0.92, 4.0), v_len * 1.12, v_wave)
+				var v_mid: PackedVector2Array = _build_vertical_eye_flare_poly(ec, maxf(rx * 0.56, 2.6), v_len * 0.92, v_wave * 0.85)
+				var v_core: PackedVector2Array = _build_vertical_eye_flare_poly(ec, maxf(rx * 0.28, 1.5), v_len * 0.62, v_wave * 0.65)
+				canvas.draw_colored_polygon(v_halo, glow_halo)
+				canvas.draw_colored_polygon(v_mid, glow_outer)
+				canvas.draw_colored_polygon(v_core, glow_core)
+				canvas.draw_colored_polygon(_build_ellipse_poly(ec, rx * 0.96, ry * 0.92), glow_outer)
+				canvas.draw_colored_polygon(_build_ellipse_poly(ec, rx * 0.48, ry * 0.68), glow_core)
+				continue
+			var wave_y: float = sin(f.anim_time * 28.0 + ea.x * 0.1) * 3.0
+			var tip_y: float = -ry * 0.62 + wave_y
+			var t_w: float = maxf(ry * (0.64 if is_sup_now else 0.46), 3.0)
+			# Strictly convex tapered flame eye-trail halo + inner ribbon streaming back-and-up from the outer corner.
+			var halo_poly: PackedVector2Array = _build_eye_trail_poly(ec, rx, t_w * 0.82, trail_len * 1.12, tip_y)
+			var trail_poly: PackedVector2Array = _build_eye_trail_poly(ec, rx, t_w * 0.50, trail_len * 0.92, tip_y)
+			var core_poly: PackedVector2Array = _build_eye_trail_poly(ec, rx * 0.85, t_w * 0.24, trail_len * 0.62, tip_y * 0.78)
 			canvas.draw_colored_polygon(halo_poly, glow_halo)
-			var trail_poly := PackedVector2Array([
-				ec + Vector2(rx * 0.22, -t_w * 0.34),
-				ec + Vector2(-rx * 0.30, -t_w * 0.54),
-				ec + Vector2(-trail_len * 0.92, lift_y - t_w * 0.14 + wave_y),
-				ec + Vector2(-trail_len * 0.62, lift_y + t_w * 0.22 + wave_y * 0.65),
-				ec + Vector2(-rx * 0.25, t_w * 0.38),
-			])
 			canvas.draw_colored_polygon(trail_poly, glow_outer)
-			var core_poly := PackedVector2Array([
-				ec + Vector2(rx * 0.22, -t_w * 0.16),
-				ec + Vector2(-trail_len * 0.62, lift_y * 0.75 + wave_y * 0.5),
-				ec + Vector2(-rx * 0.18, t_w * 0.18),
-			])
 			canvas.draw_colored_polygon(core_poly, glow_core)
 			# Bright glowing overdrive sclera + white-hot battle pupil
 			var eye_fill: PackedVector2Array = _build_ellipse_poly(ec, rx * 0.94, ry * 0.78)
@@ -869,7 +866,8 @@ func draw_painted_expressions(f: Fighter, canvas: CanvasItem) -> void:
 			if brow_pts.size() >= 3:
 				canvas.draw_colored_polygon(brow_pts, lid_col)
 				canvas.draw_line(brow_pts[0], brow_pts[brow_pts.size() - 1], ink_col, 4.0, aa)
-			canvas.draw_line(ec + Vector2(-rx * 0.75, ry * 0.78), ec + Vector2(rx * 0.75, ry * 0.68), ink_col, 2.2, aa)
+			var far_r: float = 0.48 if ek == "far" else 0.75
+			canvas.draw_line(ec + Vector2(-rx * 0.72, ry * 0.78), ec + Vector2(rx * far_r, ry * 0.68), ink_col, 2.2, aa)
 		if is_sup_now:
 			# Crisp anime battle-roar energy ticks near the brow during Super activation
 			var ne_s: Vector4 = anchors["near"]
@@ -897,8 +895,9 @@ func draw_painted_expressions(f: Fighter, canvas: CanvasItem) -> void:
 				canvas.draw_colored_polygon(top_lid, lid_col)
 			if bot_lid.size() >= 3:
 				canvas.draw_colored_polygon(bot_lid, lid_col)
-			# Focused braced gleam peeking cleanly inside the defensive slit
-			canvas.draw_line(ec + Vector2(-rx * 0.42, 0.0), ec + Vector2(rx * 0.58, 0.0), Color(1.0, 0.97, 0.86, 0.78 * alpha_m), 2.2, aa)
+			# Focused braced gleam peeking cleanly inside the defensive slit (clamped on far silhouette eyes)
+			var gleam_r: float = 0.36 if ek == "far" else 0.58
+			canvas.draw_line(ec + Vector2(-rx * 0.42, 0.0), ec + Vector2(rx * gleam_r, 0.0), Color(1.0, 0.97, 0.86, 0.78 * alpha_m), 2.2, aa)
 			if top_lid.size() >= 3:
 				canvas.draw_line(top_lid[0], top_lid[top_lid.size() - 1], ink_col, 3.6, aa)
 			if bot_lid.size() >= 3:
@@ -916,6 +915,12 @@ func draw_painted_expressions(f: Fighter, canvas: CanvasItem) -> void:
 			var ec := Vector2(ea.x - 128.0 - collar_cx, ea.y - 128.0 + collar_off_y)
 			var rx: float = ea.z
 			var ry: float = ea.w
+			if ek == "third":
+				# Kraken's vertical third eye pulses with a focused mystic slit during attacks rather than a horizontal lid.
+				var glow_a := Color(acc_col.r, acc_col.g, acc_col.b, (0.72 if is_act else 0.48) * alpha_m)
+				canvas.draw_colored_polygon(_build_ellipse_poly(ec, rx * 0.84, ry * 0.88), glow_a)
+				canvas.draw_line(ec + Vector2(0.0, -ry * 0.70), ec + Vector2(0.0, ry * 0.70), Color(1.0, 0.97, 0.82, 0.90 * alpha_m), 2.6, aa)
+				continue
 			var slope_a: float = -1.0 if ek == "far" else 1.0
 			var drop_in: float = 0.02 if is_act else 0.14
 			var drop_out: float = 0.56 if is_act else 0.66
@@ -925,7 +930,8 @@ func draw_painted_expressions(f: Fighter, canvas: CanvasItem) -> void:
 			if glare_lid.size() >= 3:
 				canvas.draw_colored_polygon(glare_lid, lid_col)
 				canvas.draw_line(glare_lid[0], glare_lid[glare_lid.size() - 1], ink_col, 3.8 if is_act else 3.2, aa)
-			canvas.draw_line(ec + Vector2(-rx * 0.72, ry * 0.80), ec + Vector2(rx * 0.72, ry * 0.68), ink_col, 2.2, aa)
+			var far_ra: float = 0.46 if ek == "far" else 0.72
+			canvas.draw_line(ec + Vector2(-rx * 0.72, ry * 0.80), ec + Vector2(rx * far_ra, ry * 0.68), ink_col, 2.2, aa)
 	elif f.blink_duration > 0.0:
 		for ek in eye_keys:
 			if ek == "third":
@@ -1001,6 +1007,36 @@ func _build_lower_lid_poly(center: Vector2, rx: float, ry: float, cut_y: float) 
 		var a: float = lerpf(a0, a1, float(i) / float(steps))
 		pts[i] = center + Vector2(cos(a) * rx, sin(a) * ry)
 	return pts
+
+
+## Builds a guaranteed simple, non-self-intersecting tapered flame ribbon streaming backward from an eye corner.
+func _build_eye_trail_poly(ec: Vector2, rx: float, half_w: float, trail_len: float, tip_y: float) -> PackedVector2Array:
+	var hw: float = maxf(half_w, 1.2)
+	var mid_x: float = -maxf(rx * 0.45, trail_len * 0.36)
+	var mid_y: float = tip_y * 0.42
+	var len_eff: float = maxf(trail_len, absf(mid_x) + 4.0)
+	return PackedVector2Array([
+		ec + Vector2(rx * 0.22, -hw * 0.45),
+		ec + Vector2(mid_x, mid_y - hw),
+		ec + Vector2(-len_eff, tip_y),
+		ec + Vector2(mid_x, mid_y + hw),
+		ec + Vector2(rx * 0.22, hw * 0.45),
+	])
+
+
+## Builds a guaranteed simple upward mystic flame spire for Kraken's vertical forehead third eye.
+func _build_vertical_eye_flare_poly(ec: Vector2, half_w: float, spire_h: float, tip_x: float) -> PackedVector2Array:
+	var hw: float = maxf(half_w, 1.2)
+	var h_eff: float = maxf(spire_h, 10.0)
+	var mid_y: float = -h_eff * 0.38
+	var mid_x: float = tip_x * 0.45
+	return PackedVector2Array([
+		ec + Vector2(-hw * 0.55, 2.0),
+		ec + Vector2(mid_x - hw, mid_y),
+		ec + Vector2(tip_x, -h_eff),
+		ec + Vector2(mid_x + hw, mid_y),
+		ec + Vector2(hw * 0.55, 2.0),
+	])
 
 
 ## Renders foreground attacking/guarding/grappling arms and suction-cup/elemental overlays in front of the mantle.

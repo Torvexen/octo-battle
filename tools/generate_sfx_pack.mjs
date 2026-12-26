@@ -41,6 +41,13 @@ function softClip(x, drive = 1.0) {
 }
 
 function normalize(buf, targetPeak = PEAK_TARGET) {
+  // Remove any residual DC offset before peak normalization to prevent QOA start/end clicks.
+  let dc = 0;
+  for (let i = 0; i < buf.length; i++) dc += buf[i];
+  dc /= Math.max(1, buf.length);
+  if (Math.abs(dc) > 1e-5) {
+    for (let i = 0; i < buf.length; i++) buf[i] -= dc;
+  }
   let maxAbs = 1e-6;
   for (let i = 0; i < buf.length; i++) {
     const a = Math.abs(buf[i]);
