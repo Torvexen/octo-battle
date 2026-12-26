@@ -1249,7 +1249,7 @@ class _GuideCanvas extends Control:
 			GameState.draw_vector_icon(self, "burst_ring", Vector2(burst_r.position.x + 24.0, burst_r.get_center().y), 11.0, Color("#f0abfc"), aa)
 			GameState.draw_ui_text(self, f_bold, Vector2(burst_r.position.x + 42.0, burst_r.position.y + 28.0), "BURST (1/Rnd)" if not is_he else "חילוץ (פעם בסיבוב)", HORIZONTAL_ALIGNMENT_LEFT, 106.0, 12, Color.WHITE)
 
-			var ink_sub: String = "לחץ INK לפני מיוחד ל-EX (25), בזמן פגיעה לביטול Surge (50), וב-100 לסופר. בזמן ספיגה לחץ לחילוץ." if is_he else "Tap INK before a Special for EX (25), on hit to cancel with Surge (50), or at 100 for Super. Press during hitstun to Burst."
+			var ink_sub: String = "לחץ דיו לפני מיוחד ל-EX (25), בזמן פגיעה לביטול זינוק דיו (50), וב-100 לסופר. בזמן ספיגה לחץ לחילוץ." if is_he else "Tap INK before a Special for EX (25), on hit to cancel with Surge (50), or at 100 for Super. Press during hitstun to Burst."
 			GameState.draw_ui_text(self, f_reg, Vector2(24.0, 168.0), ink_sub, HORIZONTAL_ALIGNMENT_CENTER, 824.0, 14, Color("#e0f2fe"))
 
 			# Bottom Card: 8-Arm Real-Time Economy + Diegetic Guard Gauge

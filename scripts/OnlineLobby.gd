@@ -215,7 +215,7 @@ func _build_ui() -> void:
 	)
 	code_row.add_child(_code_input)
 
-	_btn_keypad = _make_btn("A-Z", Color("#0369a1"), false, 16)
+	_btn_keypad = _make_btn(GameState.t("online_keypad_btn"), Color("#0369a1"), false, 16)
 	_btn_keypad.custom_minimum_size = Vector2(64.0, 52.0)
 	_btn_keypad.pressed.connect(func():
 		SfxPlayer.play("ui_move", 0.04, -6.0)

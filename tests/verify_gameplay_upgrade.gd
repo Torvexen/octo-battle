@@ -51,8 +51,8 @@ func _run() -> void:
 	var titan_data: Dictionary = roster_cls.get_by_id(0)
 	var spark_data: Dictionary = roster_cls.get_by_id(1)
 	var boss_data: Dictionary = roster_cls.get_boss_kraken()
-	_chk(int(titan_data["max_hp"]) == 1400, "Titan base HP calibrated to 1400")
-	_chk(int(spark_data["max_hp"]) == 1140, "Spark base HP calibrated to 1140")
+	_chk(int(titan_data["max_hp"]) == 1435, "Titan base HP calibrated to 1435")
+	_chk(int(spark_data["max_hp"]) == 1100, "Spark base HP calibrated to 1100")
 	_chk(int(boss_data["max_hp"]) == 1780, "Boss Abyssos base HP calibrated to 1780")
 
 	gs.game_mode = gs.GameMode.VS_AI

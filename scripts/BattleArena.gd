@@ -146,7 +146,7 @@ var _hitstop_shake_amp: float = 0.0
 var _hitstop_osc_t: float = 0.0
 var _is_match_ko_slowmo: bool = false
 
-const JUST_INPUT_ACTIONS: Array[String] = ["up", "light", "heavy", "grapple", "special", "super", "dash", "burst", "ink_act", "taunt"]
+const JUST_INPUT_ACTIONS: Array[String] = ["up", "light", "heavy", "grapple", "special", "super", "dash", "burst", "ink_act", "taunt", "stance"]
 
 
 ## Initializes stage, fighters, camera, HUD layers, signal wiring, and starts the match.
@@ -770,6 +770,8 @@ func _on_rematch() -> void:
 
 ## Handles pause toggles, pre-substep edge-input latching, hitstop/slow-mo scaling, and fixed-step simulation ticks.
 func _process(raw_dt: float) -> void:
+	if hud != null:
+		hud.super_cine_active = super_cine_active
 	if hud != null and hud.is_confirm_open():
 		if Input.is_action_just_pressed("ui_cancel") or Input.is_action_just_pressed("game_pause"):
 			hud.close_confirm()

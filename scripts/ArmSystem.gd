@@ -173,7 +173,8 @@ func update_arms(
 	is_wall_clinging: bool = false,
 	wall_cling_side: int = 0,
 	collar_half_w: float = 18.0,
-	neck_height: float = 35.0
+	neck_height: float = 35.0,
+	arm_stance: int = 0
 ) -> void:
 	anim_time += dt
 	step_dust_events.clear()
@@ -225,6 +226,10 @@ func update_arms(
 		desired_ground = 2
 	elif is_anchored or is_guarding:
 		desired_ground = 6 if is_anchored else 4
+	elif arm_stance == 1: # BARRAGE: 2 move / 6 combat-ready arms raised
+		desired_ground = 1 if hover_mode else 2
+	elif arm_stance == 2: # ANCHOR: 6 seafloor anchor arms / 2 free
+		desired_ground = 4 if hover_mode else 6
 	else:
 		desired_ground = 4
 

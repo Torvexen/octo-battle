@@ -359,71 +359,139 @@ func _run() -> void:
 	_chk(drain_low >= drain_full * 1.20, "Guarding with <3 guard+free arms must drain >=1.20x guard_hp (low=%.1f full=%.1f)" % [drain_low, drain_full])
 	print("EIGHT_ARM_MECHANICS_OK drain_full=%.1f drain_low=%.1f norm_vx=%.1f ent_vx=%.1f" % [drain_full, drain_low, norm_vx, ent_vx])
 
+	# 4b. Active 8-Arm Stance mechanics & ReplaySystem 18-bit round-trip
+	var rep_cls = load("res://scripts/ReplaySystem.gd")
+	var packed_st: int = rep_cls.pack_input({"stance_just": true, "light_just": true})
+	var unpacked_st: Dictionary = rep_cls.unpack_input(packed_st)
+	_chk(bool(unpacked_st.get("stance_just", false)) and bool(unpacked_st.get("light_just", false)), "ReplaySystem BIT_STANCE round-trip failed")
+
+	ar.p1.setup(0, 0, false, 520.0, 1, 0, false)
+	ar.p1.finish_round_intro()
+	_chk(ar.p1.arm_stance == ar.p1.ArmStance.BALANCED, "Initial stance must be BALANCED")
+	ar.p1.step_fighter(1.0 / 60.0, {"stance_just": true}, ar.p2, true)
+	_chk(ar.p1.arm_stance == ar.p1.ArmStance.BARRAGE, "First stance press must enter BARRAGE")
+	_chk(ar.p1.arm_system.count_move == 2 and ar.p1.arm_system.count_free == 6, "BARRAGE must allocate 2 move / 6 free (got %d/%d)" % [ar.p1.arm_system.count_move, ar.p1.arm_system.count_free])
+	var bar_mv: Dictionary = {"tag": "light", "arms_used": 2, "startup": 0.12, "active": 0.08, "recovery": 0.20, "damage": 100.0, "ink_gain": 10.0}
+	fc_cls.begin_move(ar.p1, bar_mv)
+	var bar_dmg: float = float(ar.p1.current_move["damage"])
+	_chk(bar_dmg >= 113.0, "BARRAGE must boost strike damage by +14%% (got %.1f)" % bar_dmg)
+	ar.p1.stance_cooldown = 0.0
+	ar.p1.state = ar.p1.State.IDLE
+	ar.p1.step_fighter(1.0 / 60.0, {"stance_just": true}, ar.p2, true)
+	_chk(ar.p1.arm_stance == ar.p1.ArmStance.ANCHOR, "Second stance press must enter ANCHOR")
+	_chk(ar.p1.arm_system.count_move == 6 and ar.p1.arm_system.count_free == 2, "ANCHOR must allocate 6 move / 2 free (got %d/%d)" % [ar.p1.arm_system.count_move, ar.p1.arm_system.count_free])
+	ar.p1.prev_block_held = false
+	ar.p1.parry_cooldown = 0.0
+	ar.p1.step_fighter(1.0 / 60.0, {"block_held": true}, ar.p2, true)
+	_chk(ar.p1.parry_window >= 0.17, "ANCHOR must widen parry window (got %.3f)" % ar.p1.parry_window)
+	ar.p1.stance_cooldown = 0.0
+	ar.p1.state = ar.p1.State.IDLE
+	ar.p1.step_fighter(1.0 / 60.0, {"stance_just": true}, ar.p2, true)
+	_chk(ar.p1.arm_stance == ar.p1.ArmStance.BALANCED, "Third stance press must wrap back to BALANCED")
+	print("STANCE_SYSTEM_OK bar_dmg=%.1f" % bar_dmg)
+
 	ar.queue_free()
 	await process_frame
 
-	# 5. Full 56-round Medium 8x8 Round-Robin + 16-round Light-Spam Bot check (with proper hitstop_timer decrement!)
+	# 5. Strict 3-Seed x 2-Difficulty (MEDIUM + HARD) = 336-round 8x8 Round-Robin + Stage Transition
 	gs.game_mode = gs.GameMode.VS_AI
 	gs.stage_id = gs.StageId.CORAL_REEF
 	gs.touch_mode = gs.TouchMode.OFF
-	gs.ai_difficulty = gs.AIDifficulty.MEDIUM
 	var sim_ar = arena_cls.new()
 	root.add_child(sim_ar)
 	await process_frame
 
 	var dt_s: float = 1.0 / 60.0
-	var wins_rr: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0]
-	var games_rr: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0]
-	var ko_cnt: int = 0
-	var total_dur: float = 0.0
-	seed(202612)
-	for i in range(8):
-		for j in range(8):
-			if i == j:
-				continue
-			sim_ar.round_num = 1
-			sim_ar.p1_wins = 0
-			sim_ar.p2_wins = 0
-			sim_ar.round_clock = 99.0
-			sim_ar.hitstop_timer = 0.0
-			sim_ar.super_cine_active = false
-			sim_ar.clash_cooldown = 0.0
-			sim_ar._clear_projectiles()
-			sim_ar.p1.setup(0, i, true, 360.0, 1, 0, false)
-			sim_ar.p2.setup(1, j, true, 920.0, -1, 1, false)
-			sim_ar.p1.finish_round_intro()
-			sim_ar.p2.finish_round_intro()
-			sim_ar.phase = sim_ar.Phase.FIGHTING
-			var ai1 = ai_cls.new(gs.AIDifficulty.MEDIUM, false)
-			var ai2 = ai_cls.new(gs.AIDifficulty.MEDIUM, false)
-			var t_sim: float = 0.0
-			while t_sim < 99.0 and sim_ar.phase == sim_ar.Phase.FIGHTING:
-				if sim_ar.hitstop_timer > 0.0:
-					sim_ar.hitstop_timer = maxf(0.0, sim_ar.hitstop_timer - dt_s)
-					t_sim += dt_s
-					continue
-				var i1: Dictionary = ai1.compute_input(dt_s, sim_ar.p1, sim_ar.p2, sim_ar.projectiles, sim_ar.stage_props)
-				var i2: Dictionary = ai2.compute_input(dt_s, sim_ar.p2, sim_ar.p1, sim_ar.projectiles, sim_ar.stage_props)
-				sim_ar._step_fighting_tick(dt_s, i1, i2)
-				t_sim += dt_s
-			if sim_ar.p1.hp <= 0.0 or sim_ar.p2.hp <= 0.0:
-				ko_cnt += 1
-			total_dur += t_sim
-			games_rr[i] += 1
-			games_rr[j] += 1
-			var p1_pct: float = sim_ar.p1.hp / maxf(sim_ar.p1.max_hp, 1.0)
-			var p2_pct: float = sim_ar.p2.hp / maxf(sim_ar.p2.max_hp, 1.0)
-			if p1_pct >= p2_pct:
-				wins_rr[i] += 1
+	var seeds: Array[int] = [202612, 202613, 202614]
+	var fnames: Array[String] = ["titan", "spark", "mirage", "cloud", "zephyr", "terra", "blaze", "aqua"]
+	var comb_wins: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+	var comb_games: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+	var med_wrs: Array[float] = []
+	var hard_wrs: Array[float] = []
+	med_wrs.resize(8)
+	hard_wrs.resize(8)
+
+	for diff_idx in [gs.AIDifficulty.MEDIUM, gs.AIDifficulty.HARD]:
+		var d_name: String = "MEDIUM" if diff_idx == gs.AIDifficulty.MEDIUM else "HARD"
+		var wins_rr: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+		var games_rr: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+		var ko_cnt: int = 0
+		var wb_cnt: int = 0
+		var total_dur: float = 0.0
+		var total_rounds: int = 0
+		for sd in seeds:
+			for i in range(8):
+				for j in range(8):
+					if i == j:
+						continue
+					seed(sd * 100 + i * 10 + j + diff_idx * 1000)
+					total_rounds += 1
+					sim_ar.round_num = 1
+					sim_ar.p1_wins = 0
+					sim_ar.p2_wins = 0
+					sim_ar.round_clock = 99.0
+					sim_ar.hitstop_timer = 0.0
+					sim_ar.super_cine_active = false
+					sim_ar.clash_cooldown = 0.0
+					sim_ar._clear_projectiles()
+					sim_ar.p1.setup(0, i, true, 360.0, 1, 0, false)
+					sim_ar.p2.setup(1, j, true, 920.0, -1, 1, false)
+					sim_ar.p1.finish_round_intro()
+					sim_ar.p2.finish_round_intro()
+					sim_ar.phase = sim_ar.Phase.FIGHTING
+					var ai1 = ai_cls.new(diff_idx, false)
+					var ai2 = ai_cls.new(diff_idx, false)
+					var t_sim: float = 0.0
+					var saw_wb: bool = false
+					while t_sim < 99.0 and (sim_ar.phase == sim_ar.Phase.FIGHTING or sim_ar.phase == sim_ar.Phase.STAGE_TRANSITION):
+						if sim_ar.phase == sim_ar.Phase.STAGE_TRANSITION:
+							saw_wb = true
+							sim_ar._step_stage_transition(dt_s)
+							t_sim += dt_s
+							continue
+						if sim_ar.hitstop_timer > 0.0:
+							sim_ar.hitstop_timer = maxf(0.0, sim_ar.hitstop_timer - dt_s)
+							t_sim += dt_s
+							continue
+						var i1: Dictionary = ai1.compute_input(dt_s, sim_ar.p1, sim_ar.p2, sim_ar.projectiles, sim_ar.stage_props)
+						var i2: Dictionary = ai2.compute_input(dt_s, sim_ar.p2, sim_ar.p1, sim_ar.projectiles, sim_ar.stage_props)
+						sim_ar._step_fighting_tick(dt_s, i1, i2)
+						t_sim += dt_s
+					if saw_wb:
+						wb_cnt += 1
+					if sim_ar.p1.hp <= 0.0 or sim_ar.p2.hp <= 0.0:
+						ko_cnt += 1
+					total_dur += t_sim
+					games_rr[i] += 1
+					games_rr[j] += 1
+					comb_games[i] += 1
+					comb_games[j] += 1
+					var p1_pct: float = sim_ar.p1.hp / maxf(sim_ar.p1.max_hp, 1.0)
+					var p2_pct: float = sim_ar.p2.hp / maxf(sim_ar.p2.max_hp, 1.0)
+					if p1_pct >= p2_pct:
+						wins_rr[i] += 1
+						comb_wins[i] += 1
+					else:
+						wins_rr[j] += 1
+						comb_wins[j] += 1
+		var avg_dur: float = total_dur / maxf(1.0, float(total_rounds))
+		_chk(ko_cnt >= 160, "%s KO rate too low: %d/%d" % [d_name, ko_cnt, total_rounds])
+		_chk(avg_dur >= 16.0 and avg_dur <= 27.0, "%s avg_dur out of range: %.1fs" % [d_name, avg_dur])
+		print("=== %s (ko=%d/%d, wb=%d, avg_dur=%.1fs) ===" % [d_name, ko_cnt, total_rounds, wb_cnt, avg_dur])
+		for k in range(8):
+			var wr: float = float(wins_rr[k]) / maxf(1.0, float(games_rr[k]))
+			if diff_idx == gs.AIDifficulty.MEDIUM:
+				med_wrs[k] = wr * 100.0
 			else:
-				wins_rr[j] += 1
-	var avg_dur: float = total_dur / 56.0
-	_chk(ko_cnt >= 40, "Medium 8x8 KO rate too low: %d/56" % ko_cnt)
-	_chk(avg_dur >= 12.0 and avg_dur <= 60.0, "Medium 8x8 avg_dur out of range: %.1fs" % avg_dur)
+				hard_wrs[k] = wr * 100.0
+			print("  %-8s: %5.1f%% (%d-%d)" % [fnames[k], wr * 100.0, wins_rr[k], games_rr[k] - wins_rr[k]])
+			_chk(wr >= 0.30 and wr <= 0.70, "%s %s WR %.1f%% outside [30%%, 70%%]" % [d_name, fnames[k], wr * 100.0])
+
+	print("=== COMBINED 336 ROUNDS ===")
 	for k in range(8):
-		var wr: float = float(wins_rr[k]) / maxf(1.0, float(games_rr[k]))
-		_chk(wr >= 0.20 and wr <= 0.80, "Fighter %d WR %.1f%% outside [20%%, 80%%]" % [k, wr * 100.0])
-	print("BALANCE_RR_MEDIUM_OK ko=%d/56 avg_dur=%.1fs" % [ko_cnt, avg_dur])
+		var cwr: float = float(comb_wins[k]) / maxf(1.0, float(comb_games[k]))
+		print("  %-8s: %5.1f%% (M=%.1f%% H=%.1f%%)" % [fnames[k], cwr * 100.0, med_wrs[k], hard_wrs[k]])
+		_chk(cwr >= 0.38 and cwr <= 0.62, "COMBINED %s WR %.1f%% outside [38%%, 62%%]" % [fnames[k], cwr * 100.0])
 	sim_ar.queue_free()
 	await process_frame
 

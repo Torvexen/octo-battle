@@ -324,7 +324,7 @@ func _build_ui() -> void:
 
 	# Clean Center Row: P1 Slot + Random Pick + P2 Slot
 	p1_btn = _make_pill_btn("", Color("#0284c7"), false, 16)
-	p1_btn.position = Vector2(170.0, 478.0)
+	p1_btn.position = Vector2(170.0, 470.0)
 	p1_btn.size = Vector2(360.0, 44.0)
 	p1_btn.pressed.connect(func():
 		if _is_online and NetManager.local_slot != 0:
@@ -336,7 +336,7 @@ func _build_ui() -> void:
 	add_child(p1_btn)
 
 	btn_random = _make_pill_btn(GameState.t("random_btn"), Color("#7c3aed"), false, 15)
-	btn_random.position = Vector2(550.0, 478.0)
+	btn_random.position = Vector2(550.0, 470.0)
 	btn_random.size = Vector2(180.0, 44.0)
 	btn_random.pressed.connect(_pick_random_for_active_slot)
 	add_child(btn_random)
@@ -362,7 +362,7 @@ func _build_ui() -> void:
 		var st_start_x: float = (1280.0 - (4.0 * st_w + 3.0 * st_gap)) * 0.5
 		for s_idx in range(4):
 			var slot_i: int = (3 - s_idx) if is_he else s_idx
-			stage_rects.append(Rect2(st_start_x + float(slot_i) * (st_w + st_gap), 534.0, st_w, st_h))
+			stage_rects.append(Rect2(st_start_x + float(slot_i) * (st_w + st_gap), 538.0, st_w, st_h))
 
 	# Bottom Back + Start Fight buttons (raised cleanly in Arcade where no stage row is shown)
 	var is_arc_mode: bool = ((GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL))
@@ -454,16 +454,16 @@ func _refresh_labels(pose_on_change: bool = false) -> void:
 	p2_pal_btn.visible = not is_arc
 	p2_info_btn.visible = not is_arc
 	if is_arc:
-		p1_btn.position = Vector2(350.0, 478.0)
+		p1_btn.position = Vector2(350.0, 470.0)
 		p1_btn.size = Vector2(380.0, 44.0)
 		if btn_random != null:
-			btn_random.position = Vector2(748.0, 478.0)
+			btn_random.position = Vector2(748.0, 470.0)
 			btn_random.size = Vector2(182.0, 44.0)
 	else:
-		p1_btn.position = Vector2(170.0, 478.0)
+		p1_btn.position = Vector2(170.0, 470.0)
 		p1_btn.size = Vector2(360.0, 44.0)
 		if btn_random != null:
-			btn_random.position = Vector2(550.0, 478.0)
+			btn_random.position = Vector2(550.0, 470.0)
 			btn_random.size = Vector2(180.0, 44.0)
 	var k_name: String = "name_he" if is_he else "name_en"
 	var arrow: String = "◄ " if is_he else "► "
@@ -1034,7 +1034,11 @@ func _draw() -> void:
 			GameState.draw_ocean_card(self, Rect2(1172.0, 90.0, 74.0, 22.0), Color("#065f46"), Color("#4ade80"), 7, 1, 0)
 			GameState.draw_ui_text(self, f_bold, Vector2(1172.0, 105.0), GameState.t("online_peer_ready"), HORIZONTAL_ALIGNMENT_CENTER, 74.0, 11, Color("#4ade80"))
 		if NetManager.local_slot == 1:
-			GameState.draw_ui_text(self, f_bold, Vector2(440.0, 529.0), GameState.t("online_host_stage_hint"), HORIZONTAL_ALIGNMENT_CENTER, 400.0, 12, Color("#fde68a"))
+			var h_hint: String = GameState.t("online_host_stage_hint")
+			var h_w: float = clampf(ceilf(f_bold.get_string_size(h_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 22.0, 140.0, 320.0)
+			var h_pill := Rect2(640.0 - h_w * 0.5, 517.0, h_w, 18.0)
+			GameState.draw_ocean_card(self, h_pill, Color(0.015, 0.048, 0.115, 0.86), Color(0.99, 0.90, 0.54, 0.55), 8, 1, 2)
+			GameState.draw_ui_text(self, f_bold, Vector2(h_pill.position.x, 530.5), h_hint, HORIZONTAL_ALIGNMENT_CENTER, h_w, 12, Color("#fde68a"))
 
 	if not GameState.is_touch_active():
 		var has_pad: bool = not Input.get_connected_joypads().is_empty()

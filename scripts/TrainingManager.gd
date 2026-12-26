@@ -156,11 +156,14 @@ static func record_input_history(a: BattleArena, inp: Dictionary) -> void:
 	var act: String = ""
 	var col: Color = Color("#94a3b8")
 	if bool(inp.get("super_just", false)):
-		act = "SUPER"
+		act = "SUPER" if not GameState.is_rtl() else "סופר"
 		col = Color("#ffd166")
 	elif bool(inp.get("burst_just", false)):
-		act = "BURST"
+		act = "BURST" if not GameState.is_rtl() else "חילוץ"
 		col = Color("#e879f9")
+	elif bool(inp.get("stance_just", false)):
+		act = "STANCE" if not GameState.is_rtl() else "עמידה"
+		col = Color("#38bdf8")
 	elif bool(inp.get("special_just", false)):
 		act = dir_lbl + ("SP" if not GameState.is_rtl() else "מיוחד")
 		col = Color("#c084fc")

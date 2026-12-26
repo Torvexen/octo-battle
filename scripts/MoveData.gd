@@ -659,7 +659,7 @@ static func build_air_s(codename: String, spd: float, pwr: float, is_ex: bool) -
 		"cloud":
 			m = {
 				"tag": "spec_air_cast", "arms_used": 5, "startup": 0.13 / spd, "active": 0.12, "recovery": 0.26 / spd,
-				"damage": 0.0, "spawn_proj": "bubble_spread", "is_free_special": not is_ex, "cloud_overpressure": is_ex, "proj_dmg": 38.0 * pwr * dm,
+				"damage": 0.0, "spawn_proj": "bubble_spread", "is_free_special": not is_ex, "cloud_overpressure": is_ex, "proj_dmg": 44.0 * pwr * dm,
 				"rise_vel": -240.0, "dash_speed": -210.0, "sfx": "bubble",
 			}
 			cd = 0.30 if is_ex else 1.25

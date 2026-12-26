@@ -1225,32 +1225,27 @@ func _draw_arena_walls(aa: bool) -> void:
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		if side_idx == 0:
-			var left_ext_edge: float = x_sh - draw_w + 8.0
+			var left_ext_edge: float = x_sh - draw_w + 18.0
 			if left_ext_edge > outer_left:
 				var ext_w_l: float = left_ext_edge - outer_left
-				draw_rect(Rect2(outer_left, y_top - 40.0, ext_w_l, draw_h + 40.0), outer_rock_col)
-				if wall_tex != null:
-					var core_src_w_l: float = float(wall_tex.get_width()) * 0.28
-					var core_src_l := Rect2(0.0, 0.0, core_src_w_l, float(wall_tex.get_height()))
-					var seg_w_l: float = maxf(64.0, draw_w * 0.34)
-					var tx_l: float = left_ext_edge
-					var step_l: int = 0
-					while tx_l > outer_left:
-						var seg_x_l: float = tx_l - seg_w_l
-						if step_l % 2 == 0:
-							draw_set_transform(Vector2(tx_l, 0.0), 0.0, Vector2(-1.0, 1.0))
-							draw_texture_rect_region(wall_tex, Rect2(0.0, y_top, seg_w_l, draw_h), core_src_l, Color.WHITE)
-							draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-						else:
-							draw_texture_rect_region(wall_tex, Rect2(seg_x_l, y_top, seg_w_l, draw_h), core_src_l, Color.WHITE)
-						tx_l = seg_x_l
-						step_l += 1
-				# Smooth 3-step outward cavern shadow gradient (zero hard vertical seam!)
-				var g_alphas: Array[float] = [0.20, 0.44, 0.68]
-				var band_w_l: float = ext_w_l / 3.0
-				for bi in range(3):
+				var ext_top_l: float = y_top - 40.0
+				var body_bottom_l: float = Fighter.FLOOR_Y - 34.0
+				var body_h_l: float = maxf(0.0, body_bottom_l - ext_top_l)
+				# Solid deep cavern rock extension (zero pixel stretching, zero coral mirror stripes!)
+				draw_rect(Rect2(outer_left, ext_top_l, ext_w_l, body_h_l), outer_rock_col.darkened(0.18))
+				# Smooth 6-step horizontal cavern vignette feathering seamlessly into the main wall silhouette
+				var g_alphas: Array[float] = [0.16, 0.30, 0.45, 0.60, 0.74, 0.86]
+				var band_w_l: float = ext_w_l / 6.0
+				for bi in range(6):
 					var bx_l: float = left_ext_edge - band_w_l * float(bi + 1)
-					draw_rect(Rect2(bx_l, y_top - 40.0, band_w_l + 1.0, draw_h + 40.0), Color(outer_rock_col.r, outer_rock_col.g, outer_rock_col.b, g_alphas[bi]))
+					draw_rect(Rect2(bx_l, ext_top_l, band_w_l + 1.5, body_h_l), Color(outer_rock_col.r * 0.62, outer_rock_col.g * 0.66, outer_rock_col.b * 0.74, g_alphas[bi]))
+				# Soft 4-step vertical bottom fade into the seabed contact shadow
+				var f_alphas_l: Array[float] = [0.68, 0.44, 0.22, 0.08]
+				var f_col_l: Color = outer_rock_col.darkened(0.28)
+				for fi in range(4):
+					draw_rect(Rect2(outer_left, body_bottom_l + float(fi) * 10.0, ext_w_l, 10.5), Color(f_col_l.r, f_col_l.g, f_col_l.b, f_alphas_l[fi]))
+				if GameState.tex_glow != null:
+					draw_texture_rect(GameState.tex_glow, Rect2(outer_left - 20.0, Fighter.FLOOR_Y - 18.0, ext_w_l + 90.0, 56.0), false, Color(0.0, 0.02, 0.05, 0.56))
 			var w_rect_l := Rect2(x_sh - draw_w, y_top, draw_w, draw_h)
 			if wall_tex != null:
 				draw_texture_rect(wall_tex, w_rect_l, false)
@@ -1259,30 +1254,24 @@ func _draw_arena_walls(aa: bool) -> void:
 				if imp_f > 0.01:
 					draw_texture_rect(wall_cracked_tex, w_rect_l, false, Color(1.0, 0.96, 0.85, imp_f * 0.42))
 		else:
-			var right_start: float = x_sh + draw_w - 8.0
+			var right_start: float = x_sh + draw_w - 18.0
 			if right_start < outer_right:
 				var ext_w_r: float = outer_right - right_start
-				draw_rect(Rect2(right_start, y_top - 40.0, ext_w_r, draw_h + 40.0), outer_rock_col)
-				if wall_tex != null:
-					var core_src_w_r: float = float(wall_tex.get_width()) * 0.28
-					var core_src_r := Rect2(0.0, 0.0, core_src_w_r, float(wall_tex.get_height()))
-					var seg_w_r: float = maxf(64.0, draw_w * 0.34)
-					var tx_r: float = right_start
-					var step_r: int = 0
-					while tx_r < outer_right:
-						if step_r % 2 == 0:
-							draw_texture_rect_region(wall_tex, Rect2(tx_r, y_top, seg_w_r, draw_h), core_src_r, Color.WHITE)
-						else:
-							draw_set_transform(Vector2(tx_r + seg_w_r, 0.0), 0.0, Vector2(-1.0, 1.0))
-							draw_texture_rect_region(wall_tex, Rect2(0.0, y_top, seg_w_r, draw_h), core_src_r, Color.WHITE)
-							draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-						tx_r += seg_w_r
-						step_r += 1
-				var g_alphas_r: Array[float] = [0.20, 0.44, 0.68]
-				var band_w_r: float = ext_w_r / 3.0
-				for bi in range(3):
+				var ext_top_r: float = y_top - 40.0
+				var body_bottom_r: float = Fighter.FLOOR_Y - 34.0
+				var body_h_r: float = maxf(0.0, body_bottom_r - ext_top_r)
+				draw_rect(Rect2(right_start, ext_top_r, ext_w_r, body_h_r), outer_rock_col.darkened(0.18))
+				var g_alphas_r: Array[float] = [0.16, 0.30, 0.45, 0.60, 0.74, 0.86]
+				var band_w_r: float = ext_w_r / 6.0
+				for bi in range(6):
 					var bx_r: float = right_start + band_w_r * float(bi)
-					draw_rect(Rect2(bx_r, y_top - 40.0, band_w_r + 1.0, draw_h + 40.0), Color(outer_rock_col.r, outer_rock_col.g, outer_rock_col.b, g_alphas_r[bi]))
+					draw_rect(Rect2(bx_r, ext_top_r, band_w_r + 1.5, body_h_r), Color(outer_rock_col.r * 0.62, outer_rock_col.g * 0.66, outer_rock_col.b * 0.74, g_alphas_r[bi]))
+				var f_alphas_r: Array[float] = [0.68, 0.44, 0.22, 0.08]
+				var f_col_r: Color = outer_rock_col.darkened(0.28)
+				for fi in range(4):
+					draw_rect(Rect2(right_start, body_bottom_r + float(fi) * 10.0, ext_w_r, 10.5), Color(f_col_r.r, f_col_r.g, f_col_r.b, f_alphas_r[fi]))
+				if GameState.tex_glow != null:
+					draw_texture_rect(GameState.tex_glow, Rect2(right_start - 70.0, Fighter.FLOOR_Y - 18.0, ext_w_r + 90.0, 56.0), false, Color(0.0, 0.02, 0.05, 0.56))
 			var w_rect_r := Rect2(-draw_w, y_top, draw_w, draw_h)
 			draw_set_transform(Vector2(x_sh, 0.0), 0.0, Vector2(-1.0, 1.0))
 			if wall_tex != null:

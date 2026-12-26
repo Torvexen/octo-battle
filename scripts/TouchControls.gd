@@ -7,7 +7,7 @@ extends Control
 const STICK_DEADZONE: float = 0.24
 const TOUCH_ACTIONS: Array[String] = [
 	"left", "right", "up", "down",
-	"dash", "light", "heavy", "special", "grapple", "block", "ink_act",
+	"dash", "stance", "light", "heavy", "special", "grapple", "block", "ink_act",
 ]
 
 var battle_active: bool = false
@@ -81,6 +81,7 @@ func _update_layout() -> void:
 
 	_buttons = [
 		{"act": "dash", "side": "left", "pos": Vector2(left_pad + 224.0 * sc, by - 68.0 * sc), "r": 40.0 * sc, "col": Color("#06b6d4"), "lbl": "t_dash", "contextual": false},
+		{"act": "stance", "side": "left", "pos": Vector2(left_pad + 224.0 * sc, by - 148.0 * sc), "r": 32.0 * sc, "col": Color("#38bdf8"), "lbl": "t_stance", "contextual": false},
 		{"act": "light", "side": "right", "pos": Vector2(rx - 168.0 * sc, by - 84.0 * sc), "r": 52.0 * sc, "col": Color("#38bdf8"), "lbl": "t_light", "contextual": false},
 		{"act": "heavy", "side": "right", "pos": Vector2(rx - 66.0 * sc, by - 146.0 * sc), "r": 50.0 * sc, "col": Color("#f59e0b"), "lbl": "t_heavy", "contextual": false},
 		{"act": "special", "side": "right", "pos": Vector2(rx - 66.0 * sc, by - 56.0 * sc), "r": 46.0 * sc, "col": Color("#a855f7"), "lbl": "t_special", "contextual": false},
@@ -378,6 +379,17 @@ func _draw() -> void:
 				avail_alpha = 0.46
 			if bool(ink_m["pulse"]):
 				halo_pulse = 0.45 + 0.55 * sin(_anim_t * 10.0)
+		elif act == "stance":
+			var lf_st: Fighter = local_fighter if local_fighter != null else p1
+			if lf_st != null:
+				if lf_st.arm_stance == Fighter.ArmStance.BARRAGE:
+					col = Color("#f97316")
+					halo_pulse = 0.25
+				elif lf_st.arm_stance == Fighter.ArmStance.ANCHOR:
+					col = Color("#2dd4bf")
+					halo_pulse = 0.25
+				else:
+					col = Color("#38bdf8")
 		elif act == "special":
 			var lf_sp: Fighter = local_fighter if local_fighter != null else p1
 			if lf_sp != null:

@@ -165,9 +165,9 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			rings.append({"pos": pos, "r": 10.0, "max_r": 52.0, "col": Color("#fb7185"), "life": 0.24, "age": 0.0, "w": 4.5})
 			_spawn_streaks(pos, Color("#fb7185"), 5, 195.0)
 		"super_ring":
-			rings.append({"pos": pos, "r": 20.0, "max_r": 235.0, "col": col, "life": 0.44, "age": 0.0, "w": 9.0})
-			rings.append({"pos": pos, "r": 14.0, "max_r": 155.0, "col": Color.WHITE, "life": 0.30, "age": 0.0, "w": 5.0})
-			starbursts.append({"pos": pos, "r": 95.0, "col": col, "life": 0.28, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 10})
+			rings.append({"pos": pos, "r": 20.0, "max_r": 150.0, "col": col, "life": 0.36, "age": 0.0, "w": 6.5})
+			rings.append({"pos": pos, "r": 14.0, "max_r": 110.0, "col": Color.WHITE, "life": 0.24, "age": 0.0, "w": 4.0})
+			starbursts.append({"pos": pos, "r": 76.0, "col": col, "life": 0.24, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 10})
 			_spawn_streaks(pos, col, 22, 600.0)
 		"ink_burst":
 			for i in range(16):
@@ -460,6 +460,10 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 func _trim_particles() -> void:
 	if particles.size() > MAX_PARTICLES:
 		particles = particles.slice(particles.size() - MAX_PARTICLES)
+	if rings.size() > 6:
+		rings = rings.slice(rings.size() - 6)
+	if starbursts.size() > 4:
+		starbursts = starbursts.slice(starbursts.size() - 4)
 
 
 func _spawn_streaks(pos: Vector2, col: Color, count: int, max_spd: float) -> void:
@@ -719,14 +723,14 @@ func _draw() -> void:
 		var col: Color = sb["col"]
 		var rot: float = float(sb["rot"])
 		if GameState.tex_glow != null:
-			var gr_sb: float = max_r * 1.15
-			draw_texture_rect(GameState.tex_glow, Rect2(pos.x - gr_sb, pos.y - gr_sb, gr_sb * 2.0, gr_sb * 2.0), false, Color(col.r, col.g, col.b, alpha * 0.46))
+			var gr_sb: float = max_r * 1.05
+			draw_texture_rect(GameState.tex_glow, Rect2(pos.x - gr_sb, pos.y - gr_sb, gr_sb * 2.0, gr_sb * 2.0), false, Color(col.r, col.g, col.b, alpha * 0.22))
 		if GameState.tex_spark_star != null:
 			draw_set_transform(pos, rot, Vector2.ONE)
-			draw_texture_rect(GameState.tex_spark_star, Rect2(-max_r, -max_r, max_r * 2.0, max_r * 2.0), false, Color(col.r, col.g, col.b, alpha * 0.92))
-			var ir: float = max_r * 0.72
+			draw_texture_rect(GameState.tex_spark_star, Rect2(-max_r, -max_r, max_r * 2.0, max_r * 2.0), false, Color(col.r, col.g, col.b, alpha * 0.72))
+			var ir: float = max_r * 0.66
 			draw_set_transform(pos, rot + 0.42, Vector2.ONE)
-			draw_texture_rect(GameState.tex_spark_star, Rect2(-ir, -ir, ir * 2.0, ir * 2.0), false, Color(1.0, 1.0, 1.0, alpha * 0.96))
+			draw_texture_rect(GameState.tex_spark_star, Rect2(-ir, -ir, ir * 2.0, ir * 2.0), false, Color(1.0, 1.0, 1.0, alpha * 0.66))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		else:
 			var n_pts: int = int(sb["pts"])
@@ -737,10 +741,10 @@ func _draw() -> void:
 		var t: float = clampf(float(r["age"]) / float(r["life"]), 0.0, 1.0)
 		var rad: float = lerpf(float(r["r"]), float(r["max_r"]), pow(t, 0.46))
 		var c: Color = r["col"]
-		var a_r: float = (1.0 - pow(t, 1.25)) * 0.92
+		var a_r: float = (1.0 - pow(t, 1.25)) * 0.54
 		var rp := Vector2(r["pos"])
 		if GameState.tex_shock_ring != null:
-			var dr: float = rad * 1.28
+			var dr: float = minf(rad * 1.12, 160.0)
 			draw_set_transform(rp, t * 0.9, Vector2.ONE)
 			draw_texture_rect(GameState.tex_shock_ring, Rect2(-dr, -dr, dr * 2.0, dr * 2.0), false, Color(c.r, c.g, c.b, a_r))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

@@ -19,6 +19,7 @@ signal projectile_shield_triggered(fighter: Fighter, radius: float)
 signal reversal_triggered(fighter: Fighter)
 
 enum HitHeight { MID, HIGH, LOW, OVERHEAD }
+enum ArmStance { BALANCED, BARRAGE, ANCHOR }
 
 enum State {
 	IDLE,
@@ -59,6 +60,8 @@ var boss_tentacle_telegraph: float = 0.72
 var training_dummy_immortal: bool = false
 var data: Dictionary = {}
 var arm_system: ArmSystem = ArmSystem.new()
+var arm_stance: int = ArmStance.BALANCED
+var stance_cooldown: float = 0.0
 
 # Arcade Relic & Stage Modifier Multipliers
 var dmg_deal_mult: float = 1.0
@@ -458,6 +461,8 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	combo_starter_scale = 1.0
 	post_surge_scale = 1.0
 	overwhelm_timer = 0.0
+	arm_stance = ArmStance.BALANCED
+	stance_cooldown = 0.0
 	throw_dir_choice = 0
 	buf_forward = false
 	_cached_bob_y = 0.0
@@ -623,6 +628,17 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		reversal_window = maxf(0.0, reversal_window - dt)
 	if grapple_tech_timer > 0.0:
 		grapple_tech_timer = maxf(0.0, grapple_tech_timer - dt)
+	if stance_cooldown > 0.0:
+		stance_cooldown = maxf(0.0, stance_cooldown - dt)
+	if can_control and bool(inp.get("stance_just", false)) and stance_cooldown <= 0.0 and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR, State.AIRBORNE]:
+		arm_stance = (arm_stance + 1) % 3
+		stance_cooldown = 0.35
+		var st_col: Color = Color("#f97316") if arm_stance == ArmStance.BARRAGE else (Color("#2dd4bf") if arm_stance == ArmStance.ANCHOR else Color("#38bdf8"))
+		var st_key: String = "stance_barrage" if arm_stance == ArmStance.BARRAGE else ("stance_anchor" if arm_stance == ArmStance.ANCHOR else "stance_balanced")
+		var st_pitch: float = 1.22 if arm_stance == ArmStance.BARRAGE else (0.84 if arm_stance == ArmStance.ANCHOR else 1.0)
+		SfxPlayer.play("ui_move", 0.03, -5.0, st_pitch, position.x)
+		spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -52.0), st_col, "")
+		spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), st_col, GameState.t(st_key))
 	if bool(inp.get("light_just", false)):
 		light_buf_timer = 0.065
 	if bool(inp.get("heavy_just", false)):
@@ -777,12 +793,14 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		guard_switch_grace = 0.10
 	prev_crouch_guard = now_cg
 	if not is_guarding() and guard_regen_delay <= 0.0:
-		guard_hp = minf(100.0, guard_hp + 24.0 * dt)
+		var gr_mult: float = 1.35 if arm_stance == ArmStance.ANCHOR else 1.0
+		guard_hp = minf(100.0, guard_hp + 24.0 * gr_mult * dt)
 
 	# Rising edge of Guard opens a crisp Perfect Parry window (Aqua has an extended hydro-parry window!)
 	if block_held and not prev_block_held and parry_cooldown <= 0.0 and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR]:
 		if not is_ai or bool(inp.get("ai_allow_parry", false)):
-			parry_window = (0.22 if codename == "aqua" else 0.13) + parry_bonus_window
+			var st_parry_adj: float = 0.065 if arm_stance == ArmStance.ANCHOR else (-0.03 if arm_stance == ArmStance.BARRAGE else 0.0)
+			parry_window = maxf(0.08, (0.22 if codename == "aqua" else 0.13) + parry_bonus_window + st_parry_adj)
 			parry_cooldown = 0.36
 	prev_block_held = block_held
 
@@ -1072,7 +1090,8 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		state == State.WALL_CLING,
 		wall_cling_side,
 		FighterRenderer.get_collar_half_width(data),
-		FighterRenderer.get_neck_height(data)
+		FighterRenderer.get_neck_height(data),
+		arm_stance
 	)
 	for step_pos in arm_system.step_dust_events:
 		spawn_vfx.emit("foot_dust", step_pos, data["colors"]["accent"], "")
@@ -1146,8 +1165,10 @@ func _handle_neutral_state(
 ) -> void:
 	var spd: float = float(data["move_speed"]) * move_speed_bonus * (0.62 if ink_slow_timer > 0.0 else 1.0)
 	if arm_system != null:
-		if arm_system.count_move >= 4 and entangled_arms == 0:
-			spd *= 1.08
+		if arm_stance == ArmStance.BARRAGE:
+			spd *= 0.86
+		elif arm_system.count_move >= 4 and entangled_arms == 0:
+			spd *= 1.06
 		elif entangled_arms == 1:
 			spd *= 0.92
 		elif entangled_arms >= 2:

@@ -14,6 +14,7 @@ static func setup_input_map() -> void:
 	_bind_action("solo_ink_act", [KEY_H], -2)
 	_bind_action("solo_burst", [KEY_B], -2)
 	_bind_action("solo_taunt", [KEY_V], -2)
+	_bind_action("solo_stance", [KEY_N], -2)
 	_bind_action("solo_dash", [], -2)
 	_bind_key_with_location("solo_dash", KEY_SHIFT, KEY_LOCATION_RIGHT)
 
@@ -34,6 +35,7 @@ static func setup_input_map() -> void:
 	_bind_action("p1_ink_act", [KEY_Q], 0, [], JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_bind_action("p1_burst", [KEY_B], 0, [JOY_BUTTON_LEFT_STICK])
 	_bind_action("p1_taunt", [KEY_V], 0, [JOY_BUTTON_BACK])
+	_bind_action("p1_stance", [KEY_E], 0, [JOY_BUTTON_RIGHT_STICK])
 
 	# --- Player 2: Right-Half 2x2 Block (J K / U I) + Numpad (1 2 / 4 5) + Arrows + Gamepad 1 ---
 	_bind_action("p2_left", [KEY_LEFT], 1, [JOY_BUTTON_DPAD_LEFT], JOY_AXIS_LEFT_X, -1.0)
@@ -52,6 +54,7 @@ static func setup_input_map() -> void:
 	_bind_action("p2_ink_act", [KEY_P, KEY_KP_9], 1, [], JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_bind_action("p2_burst", [KEY_N, KEY_KP_PERIOD], 1, [JOY_BUTTON_LEFT_STICK])
 	_bind_action("p2_taunt", [KEY_SLASH, KEY_KP_SUBTRACT], 1, [JOY_BUTTON_BACK])
+	_bind_action("p2_stance", [KEY_SEMICOLON, KEY_KP_7], 1, [JOY_BUTTON_RIGHT_STICK])
 
 	# Pause / Menu (Any keyboard ESC/Tab or any controller Start)
 	_bind_action("game_pause", [KEY_ESCAPE, KEY_TAB], -1, [JOY_BUTTON_START])

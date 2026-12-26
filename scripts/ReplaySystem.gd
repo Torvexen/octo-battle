@@ -18,7 +18,7 @@ const REPLAY_PATH: String = "user://octo_replay.dat"
 const REPLAY_VERSION: int = 1
 const MAX_REPLAY_FRAMES: int = 60 * 60 * 6 # 6 minutes max cap per match
 
-# 17-bit packed input bitmask layout (bits 0..16 fit cleanly inside signed 32-bit ints)
+# 18-bit packed input bitmask layout (bits 0..17 fit cleanly inside signed 32-bit ints)
 
 const BIT_LEFT: int       = 1 << 0
 const BIT_RIGHT: int      = 1 << 1
@@ -37,6 +37,7 @@ const BIT_INK_ACT: int    = 1 << 13
 const BIT_TAUNT: int      = 1 << 14
 const BIT_TAP_LEFT: int   = 1 << 15
 const BIT_TAP_RIGHT: int  = 1 << 16
+const BIT_STANCE: int     = 1 << 17
 
 
 ## Encodes a single-tick fighter input dictionary into a compact 17-bit integer mask.
@@ -73,6 +74,8 @@ static func pack_input(inp: Dictionary) -> int:
 		bits |= BIT_INK_ACT
 	if bool(inp.get("taunt_just", false)):
 		bits |= BIT_TAUNT
+	if bool(inp.get("stance_just", false)):
+		bits |= BIT_STANCE
 	var tap: int = int(inp.get("tap_dir", 0))
 	if tap < 0:
 		bits |= BIT_TAP_LEFT
@@ -100,6 +103,7 @@ static func unpack_input(bits: int) -> Dictionary:
 		"burst_just": (bits & BIT_BURST) != 0,
 		"ink_act_just": (bits & BIT_INK_ACT) != 0,
 		"taunt_just": (bits & BIT_TAUNT) != 0,
+		"stance_just": (bits & BIT_STANCE) != 0,
 		"tap_dir": tap,
 	}
 

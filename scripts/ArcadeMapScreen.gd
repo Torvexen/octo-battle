@@ -943,7 +943,8 @@ func _draw_map_view(is_he: bool, f_bold: Font, f_reg: Font) -> void:
 		var h_fid: int = int(hnd.get("fighter_id", 0))
 		var h_fd: Dictionary = _get_fighter_info(h_fid)
 		var h_nm: String = (("אביסוס" if is_he else "ABYSSOS") if h_fid == 99 else GameState.get_short_fighter_name(str(h_fd.get("codename", "")), is_he)) if h_rev else GameState.t("arcade_unknown_foe")
-		var h_sub: String = "#%d • %s • %s" % [_hovered_node + 1, str(hnd.get("depth_m", "")), GameState.t("arcade_next_up") if _hovered_node == cur_d + 1 else (str(hnd.get("title_he" if is_he else "title_en", "")) if h_rev else "???")]
+		var h_depth: String = ("\u2066%s\u2069" % str(hnd.get("depth_m", ""))) if is_he else str(hnd.get("depth_m", ""))
+		var h_sub: String = "#%d • %s • %s" % [_hovered_node + 1, h_depth, GameState.t("arcade_next_up") if _hovered_node == cur_d + 1 else (str(hnd.get("title_he" if is_he else "title_en", "")) if h_rev else "???")]
 		var tw: float = 290.0
 		var tx: float = clampf(hnc.x - tw * 0.5, 28.0, 1252.0 - tw)
 		var tr := Rect2(tx, 108.0, tw, 54.0)

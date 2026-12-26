@@ -491,7 +491,7 @@ static func get_prefight_dialogue(player_id: int, node: Dictionary) -> Array[Dic
 		})
 	lines.append({
 		"speaker": "p2",
-		"text_he": "הגעת לעומק %s, אבל כאן המים שייכים לי!" % str(node.get("depth_m", "")),
+		"text_he": "הגעת לעומק \u2066%s\u2069, אבל כאן המים שייכים לי!" % str(node.get("depth_m", "")),
 		"text_en": "You've reached %s, challenger. These waters are mine." % str(node.get("depth_m", "")),
 	})
 	lines.append({

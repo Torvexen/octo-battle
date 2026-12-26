@@ -46,6 +46,21 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 			if float(m.get("proj_dmg", 0.0)) > 0.0:
 				m["proj_dmg"] = float(m["proj_dmg"]) * 1.06
 
+	# Active 8-Arm Stance Tradeoffs (Barrage: offense; Anchor: defense/parry stability)
+	if not bool(m.get("is_super", false)):
+		if f.arm_stance == Fighter.ArmStance.BARRAGE:
+			if float(m.get("damage", 0.0)) > 0.0:
+				m["damage"] = float(m["damage"]) * 1.14
+			if float(m.get("proj_dmg", 0.0)) > 0.0:
+				m["proj_dmg"] = float(m["proj_dmg"]) * 1.14
+			m["recovery"] = maxf(0.08, float(m.get("recovery", 0.20)) * 0.88)
+			m["ink_gain"] = float(m.get("ink_gain", 0.0)) * 1.10
+		elif f.arm_stance == Fighter.ArmStance.ANCHOR:
+			if float(m.get("damage", 0.0)) > 0.0:
+				m["damage"] = float(m["damage"]) * 0.90
+			if float(m.get("proj_dmg", 0.0)) > 0.0:
+				m["proj_dmg"] = float(m["proj_dmg"]) * 0.90
+
 	# Entangle Friction: each tied arm adds +0.03s startup penalty to committed 3+ arm attacks.
 	if f.entangled_arms >= 1 and int(m.get("arms_used", 1)) >= 3:
 		m["startup"] = float(m.get("startup", 0.12)) + 0.03 * float(f.entangled_arms)
@@ -61,7 +76,7 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 			m["knockback"] = Vector2(okb.x * 1.15, okb.y)
 		f.spawn_vfx.emit("bubble_pop", f.position + Vector2(float(f.facing) * 24.0, -56.0), Color("#38bdf8"), "")
 
-	if bool(m.get("is_special", false)):
+	if bool(f.current_move.get("is_special", false)):
 		f.special_cooldown = float(m.get("spec_cd", 0.90))
 		f.special_cooldown_max = maxf(0.1, f.special_cooldown)
 
@@ -268,7 +283,7 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 		if proj_kind == "bubble_arc":
 			f.spawn_vfx.emit("cast_bubble", start_p, f.data["colors"]["accent"], "")
 			var ba := Projectile.new()
-			ba.setup(f.player_idx, "bubble", start_p, Vector2(float(f.facing) * 440.0, -290.0), dmg, 26.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.0, false)
+			ba.setup(f.player_idx, "bubble", start_p, Vector2(float(f.facing) * 500.0, -290.0), dmg, 26.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 2.0, false)
 			ba.is_free_shot = free_shot
 			f.spawn_projectile.emit(ba)
 			if bool(f.current_move.get("cloud_overpressure", false)):
@@ -310,7 +325,7 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 		var proj := Projectile.new()
 		if proj_kind == "bubble":
 			f.spawn_vfx.emit("cast_bubble", start_p, f.data["colors"]["accent"], "")
-			proj.setup(f.player_idx, "bubble", start_p, Vector2(float(f.facing) * 610.0, 0.0), dmg, 26.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.8, false)
+			proj.setup(f.player_idx, "bubble", start_p, Vector2(float(f.facing) * 680.0, 0.0), dmg, 26.0, f.data["colors"]["accent"], f.data["colors"]["ink"], 1, 1.8, false)
 			if bool(f.current_move.get("cloud_overpressure", false)):
 				f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -130.0), f.data["colors"]["accent"], GameState.t("call_overpressure"))
 				var b2 := Projectile.new()
@@ -695,6 +710,10 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 			var guard_drain: float = (24.0 if is_super else (16.0 if is_heavy else 7.5)) + (4.0 if f.entangled_arms > 0 else 0.0)
 			if f.arm_system != null and (f.arm_system.count_grd + f.arm_system.count_free) < 3:
 				guard_drain *= 1.25
+			if f.arm_stance == Fighter.ArmStance.BARRAGE:
+				guard_drain *= 1.22
+			elif f.arm_stance == Fighter.ArmStance.ANCHOR:
+				guard_drain *= 0.78
 			f.guard_hp = maxf(0.0, f.guard_hp - guard_drain)
 			f.guard_regen_delay = 0.55
 			var chip_ratio: float = (0.20 if is_super else (0.14 if is_heavy else 0.0)) + (0.05 * float(f.entangled_arms) if f.entangled_arms > 0 else 0.0)
@@ -715,7 +734,8 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 				return {"result": "hit", "damage": chip}
 			f.state = Fighter.State.BLOCKSTUN
 			f.state_timer = blockstun_dur
-			f.velocity.x = kb_dir_x * kb_vec.x * (0.28 if f.is_anchored() else 0.45) / float(f.data["weight"])
+			var blk_kb_mult: float = 0.60 if f.arm_stance == Fighter.ArmStance.ANCHOR else 1.0
+			f.velocity.x = kb_dir_x * kb_vec.x * (0.28 if f.is_anchored() else 0.45) * blk_kb_mult / float(f.data["weight"])
 			f.squash = Vector2(0.88, 1.12)
 			f._vis_wobble = maxf(f._vis_wobble, 0.45)
 			f.flash_timer = 0.08
@@ -784,10 +804,10 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 		if f.venom_stacks >= 3 and f.hp > 0.0:
 			f.venom_stacks = 0
 			triggered_venom_burst = true
-			final_dmg += 65
-			f.hp = maxf(0.0, f.hp - 65.0)
+			final_dmg += 48
+			f.hp = maxf(0.0, f.hp - 48.0)
 			if attacker != null:
-				attacker.register_combo_hit(65)
+				attacker.register_combo_hit(48)
 			SfxPlayer.play("clash", 0.04, -3.0, 1.3)
 			f.spawn_vfx.emit("super_ring", f.position + Vector2(0.0, -56.0), Color("#00e5ff"), "")
 			f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -134.0), Color("#00e5ff"), GameState.t("venom_burst"))
@@ -806,6 +826,8 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 	# Compute knockback
 	var w_scale: float = float(f.data["weight"])
 	var kb_applied := Vector2(kb_dir_x * kb_vec.x / w_scale, kb_vec.y / w_scale)
+	if f.arm_stance == Fighter.ArmStance.ANCHOR and not is_super:
+		kb_applied.x *= 0.75
 	# Extra combo pushback prevents infinite loops
 	if attacker != null and attacker.combo_hits >= 3:
 		kb_applied.x *= 1.28

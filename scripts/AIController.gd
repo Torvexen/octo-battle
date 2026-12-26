@@ -24,6 +24,7 @@ var _prev_opp_state: int = Fighter.State.IDLE
 var _seen_proj_ids: Dictionary = {}
 var _proj_sense_cd: float = 0.0
 var _grapple_tech_rolled: bool = false
+var _stance_cd: float = 0.0
 
 
 ## Creates an AI controller tuned for the given AIDifficulty and boss flag.
@@ -52,6 +53,7 @@ func reset_for_round() -> void:
 	_seen_proj_ids.clear()
 	_proj_sense_cd = 0.0
 	_grapple_tech_rolled = false
+	_stance_cd = 0.0
 
 
 ## Evaluates spacing, projectile/stage hazards, habit reads, and species doctrine to produce one tick of AI input.
@@ -71,6 +73,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		"burst_just": false,
 		"ink_act_just": false,
 		"taunt_just": false,
+		"stance_just": false,
 		"tap_dir": 0,
 		"ai_allow_parry": false,
 	}
@@ -715,6 +718,20 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 
 	inp["move_x"] = move_hold
 
+	# Medium/Hard AI actively uses 8-Arm Stances (Barrage on pressure, Anchor when defending, Balanced neutral)
+	if _stance_cd > 0.0:
+		_stance_cd = maxf(0.0, _stance_cd - dt)
+	elif difficulty >= GameState.AIDifficulty.MEDIUM and me.stance_cooldown <= 0.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
+		var d_st: float = absf(opp.position.x - me.position.x)
+		var want_st: int = Fighter.ArmStance.BALANCED
+		if (me.hp / maxf(me.max_hp, 1.0) < 0.42) or _opp_mash_pressure > 0.40 or (d_st < 210.0 and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]):
+			want_st = Fighter.ArmStance.ANCHOR
+		elif d_st < 245.0 and (opp.guard_hp < 55.0 or me.ink > 62.0):
+			want_st = Fighter.ArmStance.BARRAGE
+		if want_st != me.arm_stance:
+			inp["stance_just"] = true
+			_stance_cd = 2.6
+
 	# Immediate post-hitstun defense when opponent keeps rushing in
 	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
 		inp["block_held"] = true
@@ -725,7 +742,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 func _with_parry_intent(inp: Dictionary, me: Fighter) -> Dictionary:
 	if bool(inp.get("block_held", false)) and not me.prev_block_held and me.parry_cooldown <= 0.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
 		var hard_parry: bool = (difficulty == GameState.AIDifficulty.HARD and randf() < 0.22)
-		var med_parry_ch: float = 0.60 if _opp_mash_pressure > 0.55 else 0.42
+		var med_parry_ch: float = 0.72 if _opp_mash_pressure > 0.55 else 0.48
 		var med_antimash_parry: bool = (difficulty == GameState.AIDifficulty.MEDIUM and _opp_mash_pressure > 0.36 and randf() < med_parry_ch)
 		inp["ai_allow_parry"] = hard_parry or med_antimash_parry
 	return inp
