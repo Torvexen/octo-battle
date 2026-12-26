@@ -80,14 +80,25 @@ func _run() -> void:
 			errors.append("Invalid stinger stream: %s" % sk)
 	print("STINGER_CLIPS checked: 3")
 
-	# 6. Verify all .wav.import files in assets/sfx use QOA (compress/mode=2) and ambience uses edit/loop_mode=2
+	# 6. Verify all 72 .wav files in assets/sfx are 44,100 Hz studio quality, QOA compressed (compress/mode=2), and ambience loops
 	var dir := DirAccess.open("res://assets/sfx")
 	var imp_count: int = 0
+	var wav_count: int = 0
+	var sr_44100_count: int = 0
 	if dir != null:
 		dir.list_dir_begin()
 		var fname: String = dir.get_next()
 		while fname != "":
-			if fname.ends_with(".wav.import"):
+			if fname.ends_with(".wav"):
+				wav_count += 1
+				var w_st := load("res://assets/sfx/" + fname) as AudioStreamWAV
+				if w_st == null:
+					errors.append("Failed to load WAV stream: %s" % fname)
+				elif w_st.mix_rate != 44100:
+					errors.append("WAV mix_rate != 44100 (%d): %s" % [w_st.mix_rate, fname])
+				else:
+					sr_44100_count += 1
+			elif fname.ends_with(".wav.import"):
 				imp_count += 1
 				var f := FileAccess.open("res://assets/sfx/" + fname, FileAccess.READ)
 				var txt: String = f.get_as_text() if f != null else ""
@@ -97,7 +108,9 @@ func _run() -> void:
 					errors.append("Ambience missing loop_mode=2: %s" % fname)
 			fname = dir.get_next()
 		dir.list_dir_end()
-	print("WAV .import files checked: %d" % imp_count)
+	if wav_count != 72:
+		errors.append("Expected 72 WAV files in assets/sfx, got %d" % wav_count)
+	print("WAV files checked: %d (44100 Hz: %d, .import QOA: %d)" % [wav_count, sr_44100_count, imp_count])
 
 	# 7. Verify RNG isolation (audio calls must NOT perturb global randi())
 	seed(12345)
@@ -174,6 +187,23 @@ func _run() -> void:
 	if sfx.bgm_intense_player != null and sfx.bgm_intense_player.playing:
 		errors.append("bgm_intense_player should NOT play simultaneously with standalone climax track")
 	sfx.refresh_audio_levels()
+
+	# 11. Verify spatial 2D stereo panning pool & smooth pause muffle ramp
+	if sfx._players_2d.size() != 8:
+		errors.append("Expected 8 spatial AudioStreamPlayer2D channels, got %d" % sfx._players_2d.size())
+	sfx.set_music_muffled(true)
+	sfx._process(0.08)
+	var mid_muf: float = float(sfx._muffle_amount)
+	if mid_muf <= 0.05 or mid_muf >= 0.99:
+		errors.append("Smooth pause attenuation did not ramp gradually (mid_muf=%.3f)" % mid_muf)
+	sfx._process(0.30)
+	if absf(float(sfx._muffle_amount) - 1.0) > 0.01:
+		errors.append("Smooth pause attenuation did not settle at 1.0 (got %.3f)" % float(sfx._muffle_amount))
+	sfx.set_music_muffled(false)
+	sfx._process(0.35)
+	if absf(float(sfx._muffle_amount)) > 0.01:
+		errors.append("Smooth pause attenuation did not recover to 0.0 (got %.3f)" % float(sfx._muffle_amount))
+
 	sfx.stop_bgm()
 	gs.music_volume = 0.85
 	gs.sound_volume = 0.85

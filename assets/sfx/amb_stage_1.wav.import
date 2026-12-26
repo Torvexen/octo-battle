@@ -14,8 +14,8 @@ dest_files=["res://.godot/imported/amb_stage_1.wav-6801f83e9e6f95237dd1f7348fbc5
 
 force/8_bit=false
 force/mono=true
-force/max_rate=true
-force/max_rate_hz=16000
+force/max_rate=false
+force/max_rate_hz=44100
 edit/trim=false
 edit/normalize=false
 edit/loop_mode=2

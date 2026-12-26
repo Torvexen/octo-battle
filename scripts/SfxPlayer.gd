@@ -187,6 +187,7 @@ var _climax_active: bool = false
 var _intensity_target: float = 0.0
 var _intensity_current: float = 0.0
 var _muffled_target: bool = false
+var _muffle_amount: float = 0.0
 var _xfade_t: float = 1.0
 var _fade_old_intensity: float = 0.0
 var _duck_timer: float = 0.0
@@ -304,16 +305,18 @@ func _ready() -> void:
 		add_child(p)
 		_players.append(p)
 
-	if not _is_web:
-		for i in range(8):
-			var p2 := AudioStreamPlayer2D.new()
-			p2.bus = &"Master"
-			p2.max_distance = 2200.0
-			p2.attenuation = 0.22
-			p2.panning_strength = 1.15
-			p2.volume_db = -6.0
-			add_child(p2)
-			_players_2d.append(p2)
+	for i in range(8):
+		var p2 := AudioStreamPlayer2D.new()
+		p2.bus = &"Master"
+		if _is_web:
+			# Godot 4.7 WebAudio SampleNodeBus handles per-channel L/R stereo gains natively on hardware WebAudio.
+			p2.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
+		p2.max_distance = 2200.0
+		p2.attenuation = 0.22
+		p2.panning_strength = 1.15
+		p2.volume_db = -6.0
+		add_child(p2)
+		_players_2d.append(p2)
 
 	bgm_player = _make_music_player("BgmBase")
 	bgm_intense_player = _make_music_player("BgmIntense")
@@ -407,6 +410,10 @@ func _process(dt: float) -> void:
 		for ek in expired:
 			_vocal_cd.erase(ek)
 
+	# Smooth pause/modal attenuation envelope (drives Web volume ramp smoothly without step clicks).
+	var muf_tgt: float = 1.0 if _muffled_target else 0.0
+	_muffle_amount = move_toward(_muffle_amount, muf_tgt, clampf(dt * 5.5, 0.0, 1.0))
+
 	# Keep underwater ambience synced with sound mute/volume and duck/muffle state.
 	if _ambience_player != null and _current_ambience_stage >= 0:
 		if not _is_sfx_audible():
@@ -417,9 +424,9 @@ func _process(dt: float) -> void:
 				_ambience_player.stream = _ambience_streams[_current_ambience_stage]
 				_ambience_player.play(0.0)
 			var amb_duck_db: float = -3.0 if _duck_timer > 0.0 else 0.0
-			var amb_muf_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
+			var amb_muf_db: float = lerpf(0.0, -6.5, _muffle_amount) if _is_web else 0.0
 			var amb_tgt_db: float = BASE_AMBIENCE_DB + _get_sfx_vol_db() + amb_duck_db + amb_muf_db
-			if absf(amb_tgt_db - _ambience_player.volume_db) >= 0.4:
+			if absf(amb_tgt_db - _ambience_player.volume_db) >= 0.25:
 				_ambience_player.volume_db = amb_tgt_db
 
 	# Smooth live underwater low-pass sweep for pause screens & dossier/guide modals
@@ -439,7 +446,7 @@ func _process(dt: float) -> void:
 	if _xfade_t < 1.0:
 		_xfade_t = minf(1.0, _xfade_t + dt / 0.90)
 
-	var muffle_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
+	var muffle_db: float = lerpf(0.0, -7.5, _muffle_amount) if _is_web else 0.0
 	var user_mus_db: float = _get_music_vol_db()
 	var in_fade_gain: float = sin(_xfade_t * PI * 0.5)
 	var out_fade_gain: float = cos(_xfade_t * PI * 0.5)
@@ -447,7 +454,7 @@ func _process(dt: float) -> void:
 	if bgm_player != null and bgm_player.playing:
 		var gain: float = maxf(in_fade_gain * _duck_current, 0.0005)
 		var target_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(gain)
-		if (not _is_web) or absf(target_db - bgm_player.volume_db) >= 0.35:
+		if (not _is_web) or absf(target_db - bgm_player.volume_db) >= 0.25:
 			bgm_player.volume_db = target_db
 
 	if _fade_base_player != null and _fade_base_player.playing:
@@ -456,7 +463,7 @@ func _process(dt: float) -> void:
 		else:
 			var ob_gain: float = maxf(out_fade_gain * _duck_current, 0.0005)
 			var ob_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(ob_gain)
-			if (not _is_web) or absf(ob_db - _fade_base_player.volume_db) >= 0.35:
+			if (not _is_web) or absf(ob_db - _fade_base_player.volume_db) >= 0.25:
 				_fade_base_player.volume_db = ob_db
 
 	if bgm_intense_player != null and bgm_intense_player.playing:
@@ -555,7 +562,7 @@ func _switch_desktop_bgm_stream(next_st: AudioStream) -> void:
 		bgm_intense_player.stream = null
 	bgm_player.stream = next_st
 	bgm_player.pitch_scale = 1.0
-	var muf_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
+	var muf_db: float = lerpf(0.0, -7.5, _muffle_amount) if _is_web else 0.0
 	bgm_player.volume_db = (BASE_BGM_DB + _get_music_vol_db() + muf_db) if _xfade_t >= 1.0 else -60.0
 	bgm_player.play(0.0)
 
@@ -568,6 +575,7 @@ func stop_bgm() -> void:
 	_intensity_target = 0.0
 	_intensity_current = 0.0
 	_muffled_target = false
+	_muffle_amount = 0.0
 	for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
 		if p != null:
 			p.stop()
@@ -596,7 +604,7 @@ func play_stage_ambience(stage_id: int) -> void:
 		return
 	_ambience_player.stop()
 	_ambience_player.stream = st
-	_ambience_player.volume_db = BASE_AMBIENCE_DB + _get_sfx_vol_db() + (-6.5 if (_is_web and _muffled_target) else 0.0)
+	_ambience_player.volume_db = BASE_AMBIENCE_DB + _get_sfx_vol_db() + (lerpf(0.0, -6.5, _muffle_amount) if _is_web else 0.0)
 	_ambience_player.play(0.0)
 
 
@@ -641,7 +649,7 @@ func refresh_audio_levels() -> void:
 			if not _ambience_player.playing and _ambience_streams.has(_current_ambience_stage):
 				_ambience_player.stream = _ambience_streams[_current_ambience_stage]
 				_ambience_player.play(0.0)
-			_ambience_player.volume_db = BASE_AMBIENCE_DB + _get_sfx_vol_db() + (-6.5 if (_is_web and _muffled_target) else 0.0)
+			_ambience_player.volume_db = BASE_AMBIENCE_DB + _get_sfx_vol_db() + (lerpf(0.0, -6.5, _muffle_amount) if _is_web else 0.0)
 
 
 ## Applies GameState.music_enabled and music_volume immediately, resuming or halting BGM playback cleanly.
@@ -649,7 +657,7 @@ func refresh_bgm_mute() -> void:
 	if bgm_player == null:
 		return
 	if _is_music_audible():
-		var muffle_db: float = -6.5 if (_is_web and _muffled_target) else 0.0
+		var muffle_db: float = lerpf(0.0, -7.5, _muffle_amount) if _is_web else 0.0
 		var tgt_db: float = BASE_BGM_DB + _get_music_vol_db() + muffle_db
 		if bgm_player.playing:
 			bgm_player.volume_db = tgt_db
@@ -822,7 +830,7 @@ func _resolve_sfx_stream(sfx_name: String) -> AudioStream:
 	return _streams.get(sfx_name, null) as AudioStream
 
 
-## Plays a pre-baked Foley SFX (or UI tone) with variant rotation, optional pitch override, and Desktop 2D stereo panning.
+## Plays a pre-baked Foley SFX (or UI tone) with variant rotation, optional pitch override, and Desktop/Web 2D stereo panning.
 func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0, world_x: float = -1.0) -> void:
 	if _is_web and not _web_audio_unlocked:
 		return
@@ -834,7 +842,7 @@ func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pi
 	var final_db: float = vol_db + SFX_MASTER_TRIM_DB + _get_sfx_vol_db()
 	var chosen_pitch: float = pitch_override if pitch_override > 0.0 else _sfx_rng.randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
 
-	if (not _is_web) and world_x >= 0.0 and not _players_2d.is_empty():
+	if world_x >= 0.0 and not _players_2d.is_empty():
 		var chosen_2d: int = _next_player_2d
 		for offset in range(_players_2d.size()):
 			var cand: int = (_next_player_2d + offset) % _players_2d.size()

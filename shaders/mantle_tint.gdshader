@@ -17,6 +17,7 @@ uniform float body_alpha = 1.0;
 uniform vec4 rim_color : source_color = vec4(0.75, 0.94, 1.0, 1.0);
 uniform float rim_strength = 0.0;
 uniform float outline_strength = 0.0;
+uniform vec4 outline_color : source_color = vec4(0.08, 0.04, 0.14, 1.0);
 
 // Living tissue & secondary accessory animation uniforms (collar at UV.y >= 0.86 remains locked)
 uniform float breath_phase = 0.0;
@@ -25,6 +26,7 @@ uniform float shear_x = 0.0;
 uniform float wobble_amt = 0.0;
 uniform float sway_time = 0.0;
 uniform float sway_vel = 0.0;
+uniform float crest_flare = 0.0;
 uniform vec4 sway_zone = vec4(0.36, 0.42, 0.016, 0.0); // x=left cutoff, y=top cutoff, z=amp, w=mode
 
 vec3 rgb2hsv(vec3 c) {
@@ -46,30 +48,36 @@ void fragment() {
 	vec2 uv = UV;
 	// Lock lower neck collar completely so arms and webbing never separate during breathing or impact.
 	float dome_w = smoothstep(0.86, 0.42, uv.y);
+	float flare = clamp(crest_flare, 0.0, 1.0);
 
-	// Hydrostatic dome breathing pulse + anticipation shear + impact jelly wobble.
-	float b_wave = sin(breath_phase) * breath_amp * dome_w;
+	// Hydrostatic dome breathing pulse + Super/Rage crest puff + anticipation shear + impact jelly wobble.
+	float b_wave = (sin(breath_phase) * breath_amp + flare * 0.020) * dome_w;
 	uv -= (uv - vec2(0.52, 0.50)) * b_wave;
 	uv.x -= shear_x * dome_w;
-	uv.x += wobble_amt * 0.016 * sin(uv.y * 16.0 - sway_time * 34.0) * dome_w;
+	uv.x += wobble_amt * 0.018 * sin(uv.y * 16.0 - sway_time * 34.0) * dome_w;
 
 	// Species-specific secondary accessory motion (0=tails, 1=crest/flames, 2=ears, 3=electric, 4=rigid).
 	int mode = int(sway_zone.w + 0.5);
-	float amp = sway_zone.z;
+	float amp = sway_zone.z * (1.0 + flare * 0.85);
 	if (mode == 0) {
 		float left_w = smoothstep(sway_zone.x, 0.08, uv.x) * smoothstep(0.92, 0.50, uv.y);
-		uv.y += left_w * amp * sin(uv.x * 18.0 + sway_time * 7.5);
-		uv.x += left_w * (sway_vel * 0.014 + amp * 0.40 * cos(uv.y * 14.0 - sway_time * 6.0));
+		uv.y += left_w * (amp * sin(uv.x * 18.0 + sway_time * 7.5) - flare * 0.016);
+		uv.x += left_w * (sway_vel * 0.014 + amp * 0.40 * cos(uv.y * 14.0 - sway_time * 6.0) + flare * 0.018);
 	} else if (mode == 1) {
 		float crest_w = max(smoothstep(sway_zone.y, 0.08, uv.y), smoothstep(sway_zone.x, 0.10, uv.x) * smoothstep(0.84, 0.40, uv.y));
 		uv.x += crest_w * (amp * 0.85 * sin(uv.y * 16.0 + sway_time * 9.0) + sway_vel * 0.012);
-		uv.y += crest_w * amp * 0.65 * cos(uv.x * 15.0 - sway_time * 8.0);
+		uv.y += crest_w * (amp * 0.65 * cos(uv.x * 15.0 - sway_time * 8.0) + flare * 0.024);
 	} else if (mode == 2) {
 		float ear_w = (smoothstep(0.34, 0.10, uv.x) + smoothstep(0.76, 0.94, uv.x)) * smoothstep(0.76, 0.30, uv.y);
-		uv.y += ear_w * amp * sin(sway_time * 6.2 + uv.x * 8.0);
+		uv.y += ear_w * (amp * sin(sway_time * 6.2 + uv.x * 8.0) + flare * 0.026);
+		uv.x -= (uv.x - 0.50) * ear_w * flare * 0.045;
 	} else if (mode == 3) {
 		float spark_w = smoothstep(0.34, 0.10, uv.y);
-		uv.y += spark_w * amp * sin(uv.x * 28.0 + sway_time * 28.0);
+		uv.y += spark_w * (amp * sin(uv.x * 28.0 + sway_time * 28.0) + flare * 0.022);
+	} else if (mode == 4 && flare > 0.02) {
+		float crown_w = smoothstep(0.45, 0.08, uv.y);
+		uv.y += crown_w * flare * 0.020;
+		uv.x += crown_w * flare * 0.008 * sin(sway_time * 26.0 + uv.y * 14.0);
 	}
 
 	if (uv.x < 0.004 || uv.x > 0.996 || uv.y < 0.004 || uv.y > 0.996) {
@@ -113,22 +121,28 @@ void fragment() {
 		rgb = mix(rgb, flash_color.rgb, clamp(flash_amount, 0.0, 0.90));
 	}
 
-	// Crisp silhouette contour (Web fast-render replacement for CanvasGroup) + rim-light figure-ground pop.
-	if (rim_strength > 0.01 || outline_strength > 0.01) {
-		vec2 px = TEXTURE_PIXEL_SIZE * 2.6;
+	// Subtle cohesive aquatic volume shading (upper dome specular lift + lower collar shadow depth).
+	float dome_hi = smoothstep(0.56, 0.18, uv.y) * smoothstep(0.14, 0.36, hsv.z) * 0.055;
+	float collar_sh = smoothstep(0.68, 0.94, uv.y) * 0.12;
+	rgb = rgb * (1.0 - collar_sh) + vec3(dome_hi);
+
+	// Crisp unified comic contour outline + underwater rim-light figure-ground pop (Desktop & Web).
+	float eff_rim_str = rim_strength + flare * 0.24;
+	if (eff_rim_str > 0.01 || outline_strength > 0.01) {
+		vec2 px = TEXTURE_PIXEL_SIZE * 2.5;
 		float a_l = texture(TEXTURE, uv + vec2(-px.x, 0.0)).a;
 		float a_r = texture(TEXTURE, uv + vec2(px.x, 0.0)).a;
 		float a_u = texture(TEXTURE, uv + vec2(0.0, -px.y)).a;
 		float a_d = texture(TEXTURE, uv + vec2(0.0, px.y)).a;
 		float min_a = min(min(a_l, a_r), min(a_u, a_d));
-		float outer_contour = smoothstep(0.58, 0.08, min_a);
+		float outer_contour = smoothstep(0.62, 0.08, min_a) * smoothstep(0.95, 0.78, uv.y);
 		if (outline_strength > 0.01) {
-			rgb = mix(rgb, rgb * 0.24, outer_contour * outline_strength);
+			rgb = mix(rgb, outline_color.rgb, outer_contour * outline_strength);
 		}
-		if (rim_strength > 0.01) {
+		if (eff_rim_str > 0.01) {
 			float upper_bias = smoothstep(0.88, 0.16, uv.y);
 			float inner_rim = smoothstep(0.06, 0.82, clamp(1.0 - min_a, 0.0, 1.0)) * (0.45 + 0.55 * upper_bias);
-			rgb += rim_color.rgb * inner_rim * rim_strength;
+			rgb += rim_color.rgb * inner_rim * eff_rim_str;
 		}
 	}
 

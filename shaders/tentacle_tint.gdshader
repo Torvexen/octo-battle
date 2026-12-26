@@ -19,6 +19,7 @@ uniform float ao_min = 0.64;    // Minimum brightness multiplier at torso joint 
 uniform vec4 rim_color : source_color = vec4(0.75, 0.94, 1.0, 1.0);
 uniform float rim_strength = 0.0;
 uniform float outline_strength = 0.0;
+uniform vec4 outline_color : source_color = vec4(0.08, 0.04, 0.14, 1.0);
 
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -75,8 +76,8 @@ void fragment() {
 		float ventral_sh = smoothstep(0.56, 0.92, UV.y) * 0.14;
 		rgb = rgb * (1.0 - ventral_sh) + vec3(dorsal_hi);
 		if (outline_strength > 0.01) {
-			float edge_dark = smoothstep(0.42, 0.50, abs(UV.y - 0.5));
-			rgb = mix(rgb, rgb * 0.28, edge_dark * outline_strength);
+			float edge_dark = smoothstep(0.41, 0.50, abs(UV.y - 0.5));
+			rgb = mix(rgb, outline_color.rgb, edge_dark * outline_strength);
 		}
 		if (rim_strength > 0.01) {
 			float dorsal_rim = smoothstep(0.24, 0.06, UV.y);
