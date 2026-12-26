@@ -5,11 +5,15 @@
     Refreshes Godot project imports headlessly, builds the HTML5/WebAssembly release
     bundle into docs/index.html, and ensures .gdignore and .nojekyll marker files remain
     present so Godot ignores docs/ during local scans and GitHub Pages serves .wasm/.pck files.
+    Pass -Deploy to publish the exported build as a single-commit gh-pages deployment.
 .PARAMETER GodotExe
     Path to the Godot 4.7+ console executable used for headless resource refresh and export.
+.PARAMETER Deploy
+    When specified, deploys docs/ to the orphan gh-pages branch via tools/deploy_pages.ps1.
 #>
 param(
-    [string]$GodotExe = "C:\Users\Ilann\Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe"
+    [string]$GodotExe = "C:\Users\Ilann\Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe",
+    [switch]$Deploy
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,3 +39,7 @@ New-Item -ItemType File -Force -Path (Join-Path $DocsDir ".nojekyll") | Out-Null
 
 Write-Host "=== Exported files in docs/ ==="
 Get-ChildItem $DocsDir -Force | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB, 2)}} | Format-Table -AutoSize
+
+if ($Deploy) {
+    & (Join-Path $PSScriptRoot "deploy_pages.ps1")
+}

@@ -80,12 +80,19 @@ https://torvexen.github.io/octo-battle/
 2. Import `project.godot`.
 3. Press `F5` to run.
 
-### Updating the Web Export
+### Updating & Deploying the Web Export
 
-Export a Release build for `Web` targeting `docs/index.html` (or run the helper script from PowerShell):
+`docs/` is git-ignored on `main` so historical Web binaries never bloat the repository. Export locally to `docs/` and deploy the latest build as a single-commit orphan branch to `gh-pages`:
 
 ```powershell
+# Export locally only
 powershell -ExecutionPolicy Bypass -File .\tools\export_web.ps1
+
+# Export and deploy to GitHub Pages (gh-pages branch)
+powershell -ExecutionPolicy Bypass -File .\tools\export_web.ps1 -Deploy
+
+# Or deploy an existing local docs/ export
+powershell -ExecutionPolicy Bypass -File .\tools\deploy_pages.ps1
 ```
 
 ### Running Tests
@@ -115,5 +122,5 @@ The lightweight Node.js WebSocket relay server lives in `server/` (`server.mjs` 
 - `tests/` - Automated headless regression test scripts (excluded from Web exports).
 - `shaders/` - GLSL shaders for fighter silhouettes (`fighter_unified.gdshader`), painted mantle palette tinting (`mantle_tint.gdshader`), UV-skinned tentacle palette tinting (`tentacle_tint.gdshader`), liquid ink meters (`ink_meter.gdshader`), and underwater caustics (`underwater_caustics.gdshader`).
 - `assets/` - Painted stage backgrounds, fighter portraits, fighter mantle and tentacle sprites (`assets/fighters/`), stage props and cracked walls (`assets/props/`), painterly VFX textures (`assets/vfx/`), layered Foley SFX, ambience loops, vocalizations, stingers, and announcer voice cues (`assets/sfx/`), UI fonts (`assets/fonts/`), and soundtrack WAV tracks (`assets/music/`).
-- `tools/` - Test runner (`run_tests.ps1`), soundtrack synthesis script (`generate_soundtrack.mjs`), Foley SFX/ambience/vocal pack generator (`generate_sfx_pack.mjs`), painterly VFX texture generator (`generate_vfx_textures.mjs`), and Web export helper (`export_web.ps1`).
-- `docs/` - Compiled HTML5 / WebAssembly build served via GitHub Pages.
+- `tools/` - Test runner (`run_tests.ps1`), soundtrack synthesis script (`generate_soundtrack.mjs`), Foley SFX/ambience/vocal pack generator (`generate_sfx_pack.mjs`), painterly VFX texture generator (`generate_vfx_textures.mjs`), Web export helper (`export_web.ps1`), and single-commit GitHub Pages deployer (`deploy_pages.ps1`).
+- `docs/` - Local compiled HTML5 / WebAssembly build output (git-ignored on `main`; deployed to `gh-pages`).

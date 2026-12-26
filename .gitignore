@@ -5,8 +5,9 @@ export_credentials.cfg
 override.cfg
 .import/
 
-# Old manual local export folder (live GitHub Pages build lives in docs/)
+# Old manual local export folder & local Web export output (deployed to gh-pages via tools/deploy_pages.ps1)
 Expot-Web/
+docs/
 
 # OS / temporary files
 *.tmp
