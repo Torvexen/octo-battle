@@ -3,6 +3,7 @@ extends Node
 ## persistent save data, touch-input bridging, and ergonomic 1P/2P/Gamepad input mapping.
 
 signal safe_area_changed
+signal achievement_unlocked(ach: Dictionary)
 
 enum GameMode { VS_AI, VS_PLAYER, TRAINING, ARCADE, SURVIVAL, VS_ONLINE }
 enum DummyMode { STAND, GUARD, AUTO_GUARD, JUMP }
@@ -55,6 +56,10 @@ var best_combo: int = 0
 var win_streak: int = 0
 var best_win_streak: int = 0
 var golden_unlocked: bool = false
+var unlocked_achievements: Array[String] = []
+var abyssos_unlocked: bool = false
+var neon_abyss_unlocked: bool = false
+var coral_ghost_unlocked: bool = false
 var arcade_cleared_ids: Array[int] = []
 var arcade_best_rank: Dictionary = {}
 var arcade_cleared_diffs: Dictionary = {}
@@ -147,6 +152,7 @@ func _exit_tree() -> void:
 	var fr_cls: Script = load("res://scripts/FighterRoster.gd") as Script
 	if fr_cls != null and fr_cls.has_method("clear_static_cache"):
 		fr_cls.clear_static_cache()
+	AchievementsData.clear_static_cache()
 
 
 ## Hermetic visual-only RNG helpers so VFX/stage randomness never perturbs deterministic combat replay state.
@@ -193,7 +199,7 @@ func load_save() -> void:
 		if raw_cleared is Array:
 			for cid in raw_cleared:
 				var id_i: int = int(cid)
-				if id_i >= 0 and id_i < 8 and not (id_i in arcade_cleared_ids):
+				if id_i >= 0 and id_i < 9 and not (id_i in arcade_cleared_ids):
 					arcade_cleared_ids.append(id_i)
 		var raw_ranks: Variant = cfg.get_value("records", "arcade_best_rank", {})
 		arcade_best_rank.clear()
@@ -201,7 +207,7 @@ func load_save() -> void:
 			for rk_key in raw_ranks.keys():
 				var id_s: String = str(int(str(rk_key)))
 				var rk_val: String = str(raw_ranks[rk_key])
-				if int(id_s) >= 0 and int(id_s) < 8 and rk_val in ArcadeData.RANK_ORDER:
+				if int(id_s) >= 0 and int(id_s) < 9 and rk_val in ArcadeData.RANK_ORDER:
 					arcade_best_rank[id_s] = rk_val
 		var raw_diffs: Variant = cfg.get_value("records", "arcade_cleared_diffs", {})
 		arcade_cleared_diffs.clear()
@@ -209,7 +215,7 @@ func load_save() -> void:
 			for df_key in raw_diffs.keys():
 				var id_d: String = str(int(str(df_key)))
 				var d_val: int = int(raw_diffs[df_key])
-				if int(id_d) >= 0 and int(id_d) < 8 and d_val >= 0 and d_val <= 2:
+				if int(id_d) >= 0 and int(id_d) < 9 and d_val >= 0 and d_val <= 2:
 					arcade_cleared_diffs[id_d] = d_val
 		var raw_wins: Variant = cfg.get_value("records", "fighter_wins", {})
 		fighter_wins.clear()
@@ -217,16 +223,113 @@ func load_save() -> void:
 			for w_key in raw_wins.keys():
 				var id_w: String = str(int(str(w_key)))
 				var w_val: int = maxi(0, int(raw_wins[w_key]))
-				if int(id_w) >= 0 and int(id_w) < 8 and w_val > 0:
+				if int(id_w) >= 0 and int(id_w) < 9 and w_val > 0:
 					fighter_wins[id_w] = w_val
-	if arcade_wins >= 1 or best_combo >= 8:
+		var raw_ach: Variant = cfg.get_value("achievements", "unlocked_ids", [])
+		unlocked_achievements.clear()
+		if raw_ach is Array:
+			for a_id in raw_ach:
+				var a_str: String = str(a_id)
+				if not AchievementsData.get_by_id(a_str).is_empty() and not (a_str in unlocked_achievements):
+					unlocked_achievements.append(a_str)
+		abyssos_unlocked = bool(cfg.get_value("achievements", "abyssos_unlocked", false))
+		neon_abyss_unlocked = bool(cfg.get_value("achievements", "neon_abyss_unlocked", false))
+		coral_ghost_unlocked = bool(cfg.get_value("achievements", "coral_ghost_unlocked", false))
+	_sync_progression_unlocks()
+
+
+func _sync_progression_unlocks() -> void:
+	if arcade_wins >= 1 or best_combo >= 8 or ("arcade_clear" in unlocked_achievements) or ("combo_8" in unlocked_achievements):
 		golden_unlocked = true
+	if unlocked_achievements.size() >= AchievementsData.NEON_ABYSS_REQ:
+		neon_abyss_unlocked = true
+	if unlocked_achievements.size() >= AchievementsData.CORAL_GHOST_REQ:
+		coral_ghost_unlocked = true
+	var has_hard_clear: bool = false
+	for df_v in arcade_cleared_diffs.values():
+		if int(df_v) >= 2:
+			has_hard_clear = true
+			break
+	if has_hard_clear or arcade_cleared_ids.size() >= 3 or ("arcade_hard_clear" in unlocked_achievements):
+		abyssos_unlocked = true
+
+
+## Returns true if the specified achievement ID is currently unlocked.
+func is_achievement_unlocked(ach_id: String) -> bool:
+	return ach_id in unlocked_achievements
+
+
+## Unlocks an achievement once, updates derived palette/Abyssos unlocks, saves, and emits achievement_unlocked.
+func unlock_achievement(ach_id: String) -> bool:
+	var ach_def: Dictionary = AchievementsData.get_by_id(ach_id)
+	if ach_def.is_empty() or (ach_id in unlocked_achievements):
+		return false
+	var prev_gold: bool = golden_unlocked
+	var prev_neon: bool = neon_abyss_unlocked
+	var prev_ghost: bool = coral_ghost_unlocked
+	var prev_abyssos: bool = abyssos_unlocked
+	unlocked_achievements.append(ach_id)
+	_sync_progression_unlocks()
+	save_progress()
+	var payload: Dictionary = ach_def.duplicate(true)
+	var extra_en: String = ""
+	var extra_he: String = ""
+	if not prev_gold and golden_unlocked:
+		extra_en = t("pal_name_2")
+		extra_he = t("pal_name_2")
+	elif not prev_neon and neon_abyss_unlocked:
+		extra_en = t("pal_name_3")
+		extra_he = t("pal_name_3")
+	elif not prev_ghost and coral_ghost_unlocked:
+		extra_en = t("pal_name_4")
+		extra_he = t("pal_name_4")
+	if not prev_abyssos and abyssos_unlocked:
+		extra_en = "Abyssos"
+		extra_he = "אביסוס"
+	if extra_en != "":
+		payload["reward_tag_en"] = extra_en
+		payload["reward_tag_he"] = extra_he
+	achievement_unlocked.emit(payload)
+	return true
+
+
+## Returns true if the given fighter roster index (0..8) is playable/unlocked.
+func is_fighter_unlocked(fighter_id: int) -> bool:
+	if fighter_id == 8:
+		return abyssos_unlocked
+	return fighter_id >= 0 and fighter_id < 8
+
+
+## Returns true if the given palette index (0..4) is currently unlocked.
+func is_palette_unlocked(pal_idx: int) -> bool:
+	match pal_idx:
+		0, 1:
+			return true
+		2:
+			return golden_unlocked
+		3:
+			return neon_abyss_unlocked
+		4:
+			return coral_ghost_unlocked
+		_:
+			return false
+
+
+## Returns the ordered list of currently unlocked palette indices in 0..4.
+func get_unlocked_palettes() -> Array[int]:
+	var out: Array[int] = [0, 1]
+	if golden_unlocked:
+		out.append(2)
+	if neon_abyss_unlocked:
+		out.append(3)
+	if coral_ghost_unlocked:
+		out.append(4)
+	return out
 
 
 ## Persists current user settings, unlocks, and Arcade/combo records to SAVE_PATH.
 func save_progress() -> void:
-	if arcade_wins >= 1 or best_combo >= 8:
-		golden_unlocked = true
+	_sync_progression_unlocks()
 	var cfg := ConfigFile.new()
 	cfg.set_value("settings", "language", language)
 	cfg.set_value("settings", "sound_enabled", sound_enabled)
@@ -250,6 +353,10 @@ func save_progress() -> void:
 	cfg.set_value("records", "arcade_best_rank", arcade_best_rank)
 	cfg.set_value("records", "arcade_cleared_diffs", arcade_cleared_diffs)
 	cfg.set_value("records", "fighter_wins", fighter_wins)
+	cfg.set_value("achievements", "unlocked_ids", unlocked_achievements)
+	cfg.set_value("achievements", "abyssos_unlocked", abyssos_unlocked)
+	cfg.set_value("achievements", "neon_abyss_unlocked", neon_abyss_unlocked)
+	cfg.set_value("achievements", "coral_ghost_unlocked", coral_ghost_unlocked)
 	cfg.save(SAVE_PATH)
 
 
@@ -258,6 +365,10 @@ func record_combo(hits: int) -> void:
 	if hits > best_combo:
 		best_combo = hits
 		save_progress()
+	if hits >= 8:
+		unlock_achievement("combo_8")
+	if hits >= 12:
+		unlock_achievement("combo_12")
 
 
 ## Increments win streak (and Arcade wins if applicable) and persists progress.
@@ -268,6 +379,9 @@ func record_win(is_arcade_clear: bool = false) -> void:
 	if is_arcade_clear:
 		arcade_wins += 1
 	save_progress()
+	unlock_achievement("first_blood")
+	if win_streak >= 5:
+		unlock_achievement("streak_5")
 
 
 ## Resets the active win streak to zero and saves progress.
@@ -278,7 +392,7 @@ func record_loss() -> void:
 
 ## Increments win tally for a specific playable fighter ID (in-memory; persisted on save_progress).
 func record_fighter_win(fighter_id: int) -> void:
-	if fighter_id >= 0 and fighter_id < 8:
+	if fighter_id >= 0 and fighter_id < 9:
 		var key: String = str(fighter_id)
 		fighter_wins[key] = int(fighter_wins.get(key, 0)) + 1
 
@@ -305,6 +419,14 @@ func record_arcade_clear(fighter_id: int, rank: String, score: int) -> void:
 		best_win_streak = win_streak
 	golden_unlocked = true
 	save_progress()
+	unlock_achievement("first_blood")
+	unlock_achievement("arcade_clear")
+	if ai_difficulty == AIDifficulty.HARD or arcade_cleared_ids.size() >= 3:
+		unlock_achievement("arcade_hard_clear")
+	if rank == "S":
+		unlock_achievement("arcade_s_rank")
+	if win_streak >= 5:
+		unlock_achievement("streak_5")
 
 
 ## Initializes a fresh 8-stage Arcade campaign run for fighter_id and resets run accumulators.

@@ -70,6 +70,8 @@ var _is_online: bool = false
 var _local_ready: bool = false
 var _remote_ready: bool = false
 var _online_launch_sent: bool = false
+var _lock_hint_text: String = ""
+var _lock_hint_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -95,11 +97,14 @@ func _ready() -> void:
 	p2_id = GameState.p2_fighter_id
 	p1_pal = GameState.p1_palette
 	p2_pal = GameState.p2_palette
-	if not GameState.golden_unlocked:
-		if p1_pal == 2:
-			p1_pal = 0
-		if p2_pal == 2:
-			p2_pal = 0
+	if not GameState.is_palette_unlocked(p1_pal):
+		p1_pal = 0
+	if not GameState.is_palette_unlocked(p2_pal):
+		p2_pal = 0
+	if not GameState.is_fighter_unlocked(p1_id):
+		p1_id = 0
+	if not GameState.is_fighter_unlocked(p2_id):
+		p2_id = 1
 	stage_id = GameState.stage_id
 	_prev_stage_id = stage_id
 	_stage_fade_t = 1.0
@@ -151,7 +156,7 @@ func _on_online_peer_sel(data: Dictionary) -> void:
 	if not _is_online:
 		return
 	var peer_fid: int = clampi(int(data.get("fid", 0)), 0, maxi(roster.size() - 1, 0))
-	var peer_pal: int = clampi(int(data.get("pal", 0)), 0, 2)
+	var peer_pal: int = clampi(int(data.get("pal", 0)), 0, 4)
 	var peer_stage: int = clampi(int(data.get("stage", stage_id)), 0, 3)
 	_remote_ready = bool(data.get("ready", false))
 	if NetManager.local_slot == 0:
@@ -262,18 +267,18 @@ func _build_ui() -> void:
 	_p2_preview.scale = Vector2(0.78, 0.78)
 	_preview_layer.add_child(_p2_preview)
 
-	# 8 interactive fighter cards in a clean 2x4 center grid flanked by P1 & P2 showcase panels
-	var start_x: float = 350.0
-	var start_y: float = 82.0
-	var card_w: float = 136.0
+	# 9 interactive fighter cards in a clean 5 + 4 staggered center grid flanked by P1 & P2 showcase panels
+	var card_w: float = 108.0
 	var card_h: float = 182.0
-	var gap_x: float = 12.0
-	var gap_y: float = 18.0
+	var gap_x: float = 10.0
 	for i in range(roster.size()):
-		var col: int = i % 4
-		var row: int = i / 4
-		var r := Rect2(start_x + float(col) * (card_w + gap_x), start_y + float(row) * (card_h + gap_y), card_w, card_h)
-		card_rects.append(r)
+		if i < 5:
+			var r0 := Rect2(350.0 + float(i) * (card_w + gap_x), 82.0, card_w, card_h)
+			card_rects.append(r0)
+		else:
+			var col1: int = i - 5
+			var r1 := Rect2(409.0 + float(col1) * (card_w + gap_x), 282.0, card_w, card_h)
+			card_rects.append(r1)
 
 	# Integrated Showcase Card Palette & Info buttons
 	p1_pal_btn = _make_pill_btn("", Color("#334155"), false, 13)
@@ -397,17 +402,39 @@ func _set_stage(new_id: int) -> void:
 
 
 func _next_palette(cur: int) -> int:
-	var max_p: int = 3 if GameState.golden_unlocked else 2
-	return (cur + 1) % max_p
+	var unlocked: Array[int] = GameState.get_unlocked_palettes()
+	if unlocked.is_empty():
+		return 0
+	var idx: int = unlocked.find(cur)
+	if idx < 0:
+		return unlocked[0]
+	return unlocked[(idx + 1) % unlocked.size()]
+
+
+func _step_unlocked_fighter(cur: int, delta: int) -> int:
+	var r_cnt: int = maxi(roster.size(), 1)
+	var next_id: int = (cur + delta + r_cnt) % r_cnt
+	for _attempt in range(r_cnt):
+		if GameState.is_fighter_unlocked(next_id):
+			return next_id
+		next_id = (next_id + delta + r_cnt) % r_cnt
+	return 0
 
 
 func _pick_random_for_active_slot() -> void:
-	var r_cnt: int = maxi(roster.size(), 1)
-	if r_cnt <= 1:
+	var pool: Array[int] = []
+	for fid in range(roster.size()):
+		if GameState.is_fighter_unlocked(fid):
+			pool.append(fid)
+	if pool.size() <= 1:
 		return
 	var target_is_p2: bool = (picking_slot == 1 and (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL))
 	var cur_val: int = p2_id if target_is_p2 else p1_id
-	var next_id: int = (cur_val + 1 + randi() % maxi(r_cnt - 1, 1)) % r_cnt
+	var cands: Array[int] = []
+	for fid in pool:
+		if fid != cur_val:
+			cands.append(fid)
+	var next_id: int = cands[randi() % cands.size()]
 	if target_is_p2:
 		p2_id = next_id
 	else:
@@ -573,6 +600,11 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		for i in range(card_rects.size()):
 			if card_rects[i].has_point(mp):
+				if not GameState.is_fighter_unlocked(i):
+					_lock_hint_text = GameState.t("abyssos_unlock_hint")
+					_lock_hint_timer = 2.6
+					SfxPlayer.play("ui_move", 0.04, -6.0, 0.72)
+					return
 				if _is_online:
 					if NetManager.local_slot == 0:
 						p1_id = i
@@ -600,6 +632,8 @@ func _process(dt: float) -> void:
 	if vp_now.x >= 100.0 and vp_now != _last_vp:
 		_sync_viewport_layout()
 	anim_t += dt
+	if _lock_hint_timer > 0.0:
+		_lock_hint_timer = maxf(0.0, _lock_hint_timer - dt)
 	if _stage_fade_t < 1.0:
 		_stage_fade_t = minf(1.0, _stage_fade_t + dt * 3.6)
 	if input_cooldown > 0.0:
@@ -718,19 +752,19 @@ func _process(dt: float) -> void:
 	# In 2P Local mode, P2 can independently pick with Arrows while P1 picks with WASD ONLY when on Fighter row (nav_row == 0)!
 	if GameState.game_mode == GameState.GameMode.VS_PLAYER and nav_row == 0:
 		if Input.is_action_just_pressed("p1_left"):
-			p1_id = (p1_id + r_cnt - 1) % r_cnt
+			p1_id = _step_unlocked_fighter(p1_id, -1)
 			SfxPlayer.play("ui_move", 0.05, -7.0)
 			_refresh_labels()
 		elif Input.is_action_just_pressed("p1_right"):
-			p1_id = (p1_id + 1) % r_cnt
+			p1_id = _step_unlocked_fighter(p1_id, 1)
 			SfxPlayer.play("ui_move", 0.05, -7.0)
 			_refresh_labels()
 		if Input.is_action_just_pressed("p2_left"):
-			p2_id = (p2_id + r_cnt - 1) % r_cnt
+			p2_id = _step_unlocked_fighter(p2_id, -1)
 			SfxPlayer.play("ui_move", 0.05, -7.0)
 			_refresh_labels()
 		elif Input.is_action_just_pressed("p2_right"):
-			p2_id = (p2_id + 1) % r_cnt
+			p2_id = _step_unlocked_fighter(p2_id, 1)
 			SfxPlayer.play("ui_move", 0.05, -7.0)
 			_refresh_labels()
 
@@ -798,7 +832,7 @@ func _process(dt: float) -> void:
 				SfxPlayer.play("ui_move", 0.05, -7.0)
 				_refresh_labels()
 			elif nav_row == 1 and is_single_slot_nav:
-				p2_id = (p2_id + move_h + r_cnt) % r_cnt
+				p2_id = _step_unlocked_fighter(p2_id, move_h)
 				SfxPlayer.play("ui_move", 0.05, -7.0)
 				_refresh_labels()
 			elif nav_row == 2:
@@ -906,25 +940,30 @@ func _draw() -> void:
 	else:
 		_draw_showcase_panel(Rect2(950.0, 82.0, 306.0, 382.0), p2_id, p2_pal, false, f_bold, f_reg, is_he, _hovered_showcase == 1)
 
-	# Draw 8 Rounded Ocean-Glass Fighter Tiles in 2×4 Center Grid
+	# Draw 9 Rounded Ocean-Glass Fighter Tiles in 5 + 4 Staggered Center Grid
 	for i in range(roster.size()):
 		var fdata: Dictionary = roster[i]
+		var is_unlocked: bool = GameState.is_fighter_unlocked(i)
 		var is_hover: bool = (i == _hovered_card)
 		var r: Rect2 = card_rects[i]
-		if is_hover:
+		if is_hover and is_unlocked:
 			r.position.y -= 3.0
 		var cols: Dictionary = fdata["colors"]
-		var is_p1: bool = (p1_id == i)
-		var is_p2: bool = (p2_id == i) and ((GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL))
+		var is_p1: bool = (p1_id == i) and is_unlocked
+		var is_p2: bool = (p2_id == i) and is_unlocked and ((GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL))
 
 		var bg := Color(0.03, 0.095, 0.195, 0.88)
-		if is_p1 or is_p2:
+		if not is_unlocked:
+			bg = Color(0.018, 0.035, 0.075, 0.86)
+		elif is_p1 or is_p2:
 			bg = Color(0.06, 0.16, 0.30, 0.94)
 		elif is_hover:
 			bg = Color(0.05, 0.14, 0.27, 0.92)
 
-		var border_col: Color = Color(0.26, 0.42, 0.62, 0.72)
-		if is_p1 and is_p2:
+		var border_col: Color = Color("#7e22ce") if (i == 8 and is_unlocked) else Color(0.26, 0.42, 0.62, 0.72)
+		if not is_unlocked:
+			border_col = Color(0.36, 0.26, 0.48, 0.62)
+		elif is_p1 and is_p2:
 			border_col = Color("#ffd166")
 		elif is_p1:
 			border_col = Color("#38bdf8")
@@ -933,35 +972,44 @@ func _draw() -> void:
 		elif is_hover:
 			border_col = Color("#bae6fd")
 
-		var bw: int = 3 if (is_p1 or is_p2 or is_hover) else 2
+		var bw: int = 3 if (is_p1 or is_p2 or is_hover or (i == 8 and is_unlocked)) else 2
 		GameState.draw_ocean_card(self, r, bg, border_col, 14, bw, 12 if is_hover else 7)
 
-		var p_sz: float = 110.0
-		var p_rect := Rect2(r.position.x + (r.size.x - p_sz) * 0.5, r.position.y + 9.0, p_sz, p_sz)
+		var p_sz: float = 92.0
+		var p_rect := Rect2(r.position.x + (r.size.x - p_sz) * 0.5, r.position.y + 10.0, p_sz, p_sz)
 		var p_tex: Texture2D = portraits[i] if i < portraits.size() else null
 		if p_tex != null:
-			draw_texture_rect(p_tex, p_rect, false)
-			var acc_c: Color = cols["accent"]
+			draw_texture_rect(p_tex, p_rect, false, Color.WHITE if is_unlocked else Color(0.28, 0.30, 0.40, 0.65))
+			var acc_c: Color = cols["accent"] if is_unlocked else Color("#475569")
 			GameState.draw_ocean_card(self, p_rect, Color(0, 0, 0, 0), Color(acc_c.r, acc_c.g, acc_c.b, 0.85), 8, 2, 0)
 		else:
 			GameState.draw_ocean_card(self, p_rect, cols["body"], cols["accent"], 8, 2, 0)
 
+		if not is_unlocked:
+			var lock_r := Rect2(p_rect.get_center().x - 28.0, p_rect.get_center().y - 12.0, 56.0, 24.0)
+			GameState.draw_ocean_card(self, lock_r, Color(0.06, 0.03, 0.12, 0.92), Color("#a855f7"), 7, 1, 0)
+			GameState.draw_ui_text(self, f_bold, Vector2(lock_r.position.x, lock_r.position.y + 16.5), GameState.t("abyssos_locked_tag"), HORIZONTAL_ALIGNMENT_CENTER, lock_r.size.x, 11, Color("#e9d5ff"))
+		elif i == 8:
+			var boss_tag := Rect2(r.position.x + (r.size.x - 46.0) * 0.5, r.position.y + 106.0, 46.0, 17.0)
+			GameState.draw_ocean_card(self, boss_tag, Color("#581c87"), Color("#fde047"), 5, 1, 0)
+			GameState.draw_ui_text(self, f_bold, Vector2(boss_tag.position.x, boss_tag.position.y + 12.5), GameState.t("abyssos_boss_tag"), HORIZONTAL_ALIGNMENT_CENTER, boss_tag.size.x, 10, Color("#fef08a"))
+
 		if is_p1:
-			var b1 := Rect2(r.position.x + 6.0, r.position.y + 6.0, 40.0, 20.0)
+			var b1 := Rect2(r.position.x + 5.0, r.position.y + 5.0, 36.0, 19.0)
 			GameState.draw_ocean_card(self, b1, Color("#0284c7"), Color("#bae6fd"), 6, 1, 0)
 			var p1_badge_txt: String = "ש1" if is_he else "P1"
 			var p1_dir: int = -1 if is_he else TextServer.DIRECTION_LTR
-			GameState.draw_ui_text(self, f_bold, Vector2(b1.position.x, b1.position.y + 15.0), p1_badge_txt, HORIZONTAL_ALIGNMENT_CENTER, b1.size.x, 12, Color.WHITE, p1_dir)
+			GameState.draw_ui_text(self, f_bold, Vector2(b1.position.x, b1.position.y + 14.0), p1_badge_txt, HORIZONTAL_ALIGNMENT_CENTER, b1.size.x, 11, Color.WHITE, p1_dir)
 		if is_p2:
 			var p2_txt: String = "ש2" if is_he else "P2"
 			if GameState.game_mode == GameState.GameMode.VS_AI:
 				p2_txt = GameState.t("badge_cpu")
 			elif GameState.game_mode == GameState.GameMode.TRAINING:
 				p2_txt = GameState.t("badge_dummy")
-			var b2 := Rect2(r.end.x - 56.0, r.position.y + 6.0, 50.0, 20.0)
+			var b2 := Rect2(r.end.x - 48.0, r.position.y + 5.0, 43.0, 19.0)
 			GameState.draw_ocean_card(self, b2, Color("#e11d48"), Color("#fecdd3"), 6, 1, 0)
 			var p2_dir: int = TextServer.DIRECTION_LTR if p2_txt == "P2" else -1
-			GameState.draw_ui_text(self, f_bold, Vector2(b2.position.x, b2.position.y + 15.0), p2_txt, HORIZONTAL_ALIGNMENT_CENTER, b2.size.x, 11, Color.WHITE, p2_dir)
+			GameState.draw_ui_text(self, f_bold, Vector2(b2.position.x, b2.position.y + 14.0), p2_txt, HORIZONTAL_ALIGNMENT_CENTER, b2.size.x, 10, Color.WHITE, p2_dir)
 
 		var cn: String = str(fdata.get("codename", ""))
 		var card_nm: String = GameState.get_short_fighter_name(cn, is_he)
@@ -970,17 +1018,24 @@ func _draw() -> void:
 			"titan": short_tag = "שריון וכוח" if is_he else "Juggernaut"
 			"spark": short_tag = "בזק וארס" if is_he else "Speedster"
 			"mirage": short_tag = "הסוואה" if is_he else "Trickster"
-			"cloud": short_tag = "בועות וריחוף" if is_he else "Aerial Mage"
-			"zephyr": short_tag = "יסוד אוויר" if is_he else "Air Element"
-			"terra": short_tag = "יסוד אדמה" if is_he else "Earth Element"
-			"blaze": short_tag = "יסוד אש" if is_he else "Fire Element"
-			"aqua": short_tag = "יסוד מים" if is_he else "Water Element"
-		GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 6.0, r.position.y + 144.0), card_nm, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 12.0, 15, Color.WHITE)
-		GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 6.0, r.position.y + 165.0), short_tag, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 12.0, 12, cols["accent"])
-		if i in GameState.arcade_cleared_ids:
-			var cr_badge := Rect2(r.end.x - 28.0, r.position.y + 100.0, 22.0, 20.0)
-			GameState.draw_ocean_card(self, cr_badge, Color("#d97706"), Color("#fef08a"), 6, 1, 0)
-			GameState.draw_star_poly(self, cr_badge.get_center(), 6.5, 2.8, 5, -PI * 0.5, Color.WHITE)
+			"cloud": short_tag = "בועות" if is_he else "Aerial Mage"
+			"zephyr": short_tag = "אוויר" if is_he else "Air"
+			"terra": short_tag = "אדמה" if is_he else "Earth"
+			"blaze": short_tag = "אש" if is_he else "Fire"
+			"aqua": short_tag = "מים" if is_he else "Water"
+			"kraken": short_tag = "קראקן תהום" if is_he else "Void Boss"
+		GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 4.0, r.position.y + 143.0), card_nm, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 8.0, 14, Color.WHITE if is_unlocked else Color("#94a3b8"))
+		GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 4.0, r.position.y + 163.0), short_tag, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 8.0, 11, cols["accent"] if is_unlocked else Color("#64748b"))
+		if is_unlocked and i in GameState.arcade_cleared_ids:
+			var cr_badge := Rect2(r.end.x - 24.0, r.position.y + 82.0, 20.0, 18.0)
+			GameState.draw_ocean_card(self, cr_badge, Color("#d97706"), Color("#fef08a"), 5, 1, 0)
+			GameState.draw_star_poly(self, cr_badge.get_center(), 5.5, 2.5, 5, -PI * 0.5, Color.WHITE)
+
+	if _lock_hint_timer > 0.0 and _lock_hint_text != "":
+		var lh_a: float = clampf(_lock_hint_timer / 0.4, 0.0, 1.0)
+		var lh_r := Rect2(340.0, 428.0, 600.0, 32.0)
+		GameState.draw_ocean_card(self, lh_r, Color(0.08, 0.03, 0.16, 0.94 * lh_a), Color(0.75, 0.52, 0.99, lh_a), 10, 2, 6)
+		GameState.draw_ui_text(self, f_bold, Vector2(lh_r.position.x + 10.0, lh_r.position.y + 21.0), _lock_hint_text, HORIZONTAL_ALIGNMENT_CENTER, lh_r.size.x - 20.0, 13, Color(0.95, 0.88, 1.0, lh_a))
 
 	# Visual Arena Thumbnail Cards
 	if (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL):

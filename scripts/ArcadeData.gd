@@ -16,6 +16,7 @@ const DESTINED_RIVALS: Dictionary = {
 	4: 3,
 	6: 7, # Blaze <-> Aqua
 	7: 6,
+	8: 0, # Abyssos -> Titan
 }
 
 const RANK_ORDER: Dictionary = {"C": 1, "B": 2, "A": 3, "S": 4}
@@ -553,6 +554,13 @@ static func get_ending(fighter_id: int) -> Dictionary:
 				"title_en": "Abyssal Dragon Sovereign",
 				"story_he": "שאגת אינפרנו הבהירה לתהום כולה ששום מים קפואים לא יכולים לכבות לב בוער.\nבלייז ניצב על הכס הלוהט כאלוף הבלתי מעורער וחימם את קרקעית הים בקרני ניצחון.",
 				"story_en": "Blaze's Dragon Inferno lit up the midnight trench, proving freezing abyssal darkness can never quench true passion.\nStanding victorious atop the Throne of Bone, his magma crown shines like an underwater sun.",
+			}
+		8:
+			return {
+				"title_he": "שליט הכס המחודש",
+				"title_en": "Sovereign Reborn",
+				"story_he": "אביסוס הביס את ההשתקפות הקדמונית של עצמו והותיר את זעם המעמקים מאחור.\nהכתר של שמונה הימים שייך כעת ללוחם חכם ומאוזן השומר על השלום שבין השונית לתהום.",
+				"story_en": "Abyssos conquered the echo of his own primordial wrath, forging a new era beneath the crushing deep.\nStanding atop the throne as a disciplined champion, he now guards the fragile peace between reef and trench.",
 			}
 		_:
 			return {

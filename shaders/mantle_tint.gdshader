@@ -109,6 +109,22 @@ void fragment() {
 		vec3 gold_tone = mix(gold_shadow, gold_bright, lum);
 		float warm_mask = smoothstep(0.10, 0.26, hsv.z);
 		rgb = mix(rgb, gold_tone, color_mask * warm_mask * 0.86);
+	} else if (palette_mode == 3) {
+		float lum3 = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)) * 1.15, 0.0, 1.0);
+		vec3 abyss_lo = vec3(0.08, 0.06, 0.24);
+		vec3 abyss_mid = vec3(0.42, 0.16, 0.85);
+		vec3 abyss_hi = vec3(0.16, 0.94, 1.0);
+		vec3 abyss_col = mix(abyss_lo, abyss_mid, smoothstep(0.0, 0.55, lum3));
+		abyss_col = mix(abyss_col, abyss_hi, smoothstep(0.55, 1.0, lum3));
+		rgb = mix(rgb, abyss_col, color_mask * 0.88);
+	} else if (palette_mode == 4) {
+		float lum4 = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)) * 1.18, 0.0, 1.0);
+		vec3 ghost_lo = vec3(0.28, 0.36, 0.46);
+		vec3 ghost_mid = vec3(0.68, 0.92, 0.90);
+		vec3 ghost_hi = vec3(1.0, 0.86, 0.90);
+		vec3 ghost_col = mix(ghost_lo, ghost_mid, smoothstep(0.0, 0.55, lum4));
+		ghost_col = mix(ghost_col, ghost_hi, smoothstep(0.55, 1.0, lum4));
+		rgb = mix(rgb, ghost_col, color_mask * 0.84);
 	}
 
 	// Combat status overlays (pulsing Anchor/Armor sheen, Deep Rage glow, Hit Flash).

@@ -97,6 +97,9 @@ var survival_hp_carry: float = -1.0
 var is_boss_fight: bool = false
 var _had_gold_before_match: bool = false
 var _first_strike_awarded: bool = false
+var _local_blocked_this_round: bool = false
+var _local_stances_used: Dictionary = {}
+var _local_last_ko_was_super: bool = false
 
 # Deterministic Input Replay state
 var _sim_accum: float = 0.0
@@ -282,6 +285,9 @@ func _start_new_match() -> void:
 	p1_wins = 0
 	p2_wins = 0
 	_had_gold_before_match = GameState.golden_unlocked
+	_local_stances_used.clear()
+	_local_blocked_this_round = false
+	_local_last_ko_was_super = false
 
 	is_replay_mode = GameState.replay_playback_active and not GameState.pending_replay_data.is_empty()
 	if is_replay_mode:
@@ -617,6 +623,8 @@ func _start_round(is_first: bool) -> void:
 	_is_resimulating = false
 	_rb_snapshots.clear()
 	_rb_last_checksum_tick = -1
+	_local_blocked_this_round = false
+	_local_last_ko_was_super = false
 	if hud != null:
 		hud.online_syncing = false
 		hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
@@ -1017,6 +1025,14 @@ func _step_fighting_tick(step_dt: float, inp1: Dictionary, inp2: Dictionary) -> 
 			p1.emit_active_hit_if_ready(step_dt)
 	_resolve_pushboxes()
 	_step_projectiles(step_dt)
+	if not is_training and not is_replay_mode and not _is_resimulating:
+		var local_f: Fighter = p2 if (is_online and NetManager.local_slot == 1) else p1
+		if local_f != null:
+			if local_f.state == Fighter.State.BLOCKSTUN:
+				_local_blocked_this_round = true
+			_local_stances_used[local_f.arm_stance] = true
+			if local_f.stat_parries >= 3:
+				GameState.unlock_achievement("parry_3_round")
 	if is_training:
 		_update_training_loop(step_dt)
 	else:
@@ -1140,6 +1156,12 @@ func _present_match_over() -> void:
 		if extra != "":
 			extra += "\n"
 		extra += GameState.t("gold_unlocked")
+
+	if is_online and not _online_disconnected:
+		GameState.unlock_achievement("online_warrior")
+	var local_won_match: bool = (p2_wins >= rounds_to_win) if (is_online and NetManager.local_slot == 1) else p1_won
+	if local_won_match and not is_replay_mode and _local_stances_used.size() >= 3:
+		GameState.unlock_achievement("stance_master")
 
 	var p1_lbl: String = GameState.t("p1_label")
 	var p2_lbl: String = GameState.t("boss_name") if is_boss_fight else (GameState.t("cpu_short") if p2.is_ai else GameState.t("p2_label"))
@@ -1626,6 +1648,10 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		_begin_hitstop_shake(defender, 7.5 if (outcome == "ko" or is_super) else (5.5 if is_heavy else 3.2))
 		shake_mag = 18.0 if outcome == "ko" else (12.0 if is_heavy else 5.0)
 		if outcome == "ko":
+			if not is_training and not is_replay_mode and not _is_resimulating:
+				var local_atk: Fighter = p2 if (is_online and NetManager.local_slot == 1) else p1
+				if attacker == local_atk and (is_super or super_cine_active):
+					_local_last_ko_was_super = true
 			var atk_wins_after: int = (p1_wins + 1) if attacker == p1 else (p2_wins + 1)
 			var is_match_ko: bool = (not is_training) and (atk_wins_after >= rounds_to_win)
 			if not _is_resimulating:
@@ -1863,6 +1889,10 @@ func _step_projectiles(dt: float) -> void:
 						SfxPlayer.rumble(target.player_idx, 0.4, 0.6, 0.14)
 						shake_mag = 10.0 if is_sup else 6.0
 						if p_out == "ko":
+							if not is_training and not is_replay_mode and not _is_resimulating:
+								var local_patk: Fighter = p2 if (is_online and NetManager.local_slot == 1) else p1
+								if owner_f == local_patk and (is_sup or super_cine_active):
+									_local_last_ko_was_super = true
 							var k_acc: Color = owner_f.data["colors"]["accent"] if owner_f != null else proj.color_main
 							var k_ink: Color = owner_f.data["colors"]["ink"] if owner_f != null else Color("#1b1336")
 							var p_wins_after: int = (p1_wins + 1) if owner_f == p1 else (p2_wins + 1)
@@ -1914,6 +1944,13 @@ func _check_round_end() -> void:
 		p1_wins += 1
 		p1.state = Fighter.State.VICTORY
 		var is_perf_1: bool = (not time_up) and (p1.hp >= p1.max_hp)
+		if not is_training and not is_replay_mode and not _is_resimulating and (not is_online or NetManager.local_slot == 0):
+			if is_perf_1:
+				GameState.unlock_achievement("perfect_round")
+			if not _local_blocked_this_round:
+				GameState.unlock_achievement("no_block_win")
+			if _local_last_ko_was_super:
+				GameState.unlock_achievement("super_finisher")
 		SfxPlayer.play_vocal(str(p1.data.get("codename", "")), "victory", p1.position.x)
 		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_1 else GameState.t("ko"))
 		hud.show_banner(main_b, str(p1.data[k_name]) + " " + GameState.t("wins"), Color("#38bdf8"), 2.2)
@@ -1921,6 +1958,13 @@ func _check_round_end() -> void:
 		p2_wins += 1
 		p2.state = Fighter.State.VICTORY
 		var is_perf_2: bool = (not time_up) and (p2.hp >= p2.max_hp)
+		if not is_training and not is_replay_mode and not _is_resimulating and is_online and NetManager.local_slot == 1:
+			if is_perf_2:
+				GameState.unlock_achievement("perfect_round")
+			if not _local_blocked_this_round:
+				GameState.unlock_achievement("no_block_win")
+			if _local_last_ko_was_super:
+				GameState.unlock_achievement("super_finisher")
 		SfxPlayer.play_vocal(str(p2.data.get("codename", "")), "victory", p2.position.x)
 		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_2 else GameState.t("ko"))
 		hud.show_banner(main_b, str(p2.data[k_name]) + " " + GameState.t("wins"), Color("#f43f5e"), 2.2)
@@ -2102,6 +2146,10 @@ func _advance_survival_wave() -> void:
 	if survival_wave > GameState.survival_best_wave:
 		GameState.survival_best_wave = survival_wave
 		GameState.save_progress()
+	if survival_wave >= 5:
+		GameState.unlock_achievement("survival_5")
+	if survival_wave >= 10:
+		GameState.unlock_achievement("survival_10")
 	survival_hp_carry = minf(p1.max_hp, maxf(p1.hp, 1.0) + p1.max_hp * 0.28)
 	var carry_ink: float = p1.ink * 0.5
 	is_boss_fight = (survival_wave % 5 == 0)

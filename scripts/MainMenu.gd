@@ -43,6 +43,9 @@ var _guide_panel: PanelContainer
 var _settings_close_btn: Button
 var _records_close_btn: Button
 var _records_replay_btn: Button
+var _rec_tab_records: Button
+var _rec_tab_ach: Button
+var _records_tab: int = 0 # 0 = Records & Roster, 1 = Achievements (16)
 var _btn_guide_close: Button
 var _guide_tab_ctrl: Button
 var _guide_tab_ink: Button
@@ -807,9 +810,33 @@ func _build_records_modal() -> void:
 	var title := Label.new()
 	title.text = GameState.t("records_title")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	GameState.apply_font(title, 28, true)
+	GameState.apply_font(title, 26, true)
 	title.add_theme_color_override("font_color", Color("#ffd166"))
 	vbox.add_child(title)
+
+	var r_tab_row := HBoxContainer.new()
+	r_tab_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	r_tab_row.add_theme_constant_override("separation", 12)
+	GameState.apply_row_dir(r_tab_row)
+	vbox.add_child(r_tab_row)
+
+	_rec_tab_records = _make_menu_btn(GameState.t("ach_tab_records"), Color("#d97706") if _records_tab == 0 else Color("#334155"), 40.0, _records_tab == 0, 15)
+	_rec_tab_records.custom_minimum_size = Vector2(230.0, 40.0)
+	_rec_tab_records.pressed.connect(func():
+		SfxPlayer.play("ui_move", 0.04, -7.0)
+		_records_tab = 0
+		_refresh_records_tabs()
+	)
+	r_tab_row.add_child(_rec_tab_records)
+
+	_rec_tab_ach = _make_menu_btn(GameState.t("ach_tab_achievements") % GameState.unlocked_achievements.size(), Color("#d97706") if _records_tab == 1 else Color("#334155"), 40.0, _records_tab == 1, 15)
+	_rec_tab_ach.custom_minimum_size = Vector2(240.0, 40.0)
+	_rec_tab_ach.pressed.connect(func():
+		SfxPlayer.play("ui_move", 0.04, -7.0)
+		_records_tab = 1
+		_refresh_records_tabs()
+	)
+	r_tab_row.add_child(_rec_tab_ach)
 
 	_records_canvas = _RecordsCanvas.new()
 	_records_canvas.custom_minimum_size = Vector2(832.0, 424.0)
@@ -838,6 +865,16 @@ func _build_records_modal() -> void:
 	_records_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_records_close_btn.pressed.connect(_close_modal)
 	rec_btn_row.add_child(_records_close_btn)
+
+
+func _refresh_records_tabs() -> void:
+	if _rec_tab_records != null:
+		GameState.style_ocean_button(_rec_tab_records, Color("#d97706") if _records_tab == 0 else Color("#334155"), 12, _records_tab == 0, Color("#f0f9ff"), 10, 6)
+	if _rec_tab_ach != null:
+		_rec_tab_ach.text = GameState.t("ach_tab_achievements") % GameState.unlocked_achievements.size()
+		GameState.style_ocean_button(_rec_tab_ach, Color("#d97706") if _records_tab == 1 else Color("#334155"), 12, _records_tab == 1, Color("#f0f9ff"), 10, 6)
+	if _records_canvas != null:
+		_records_canvas.queue_redraw()
 
 
 ## Builds the tabbed Guide modal covering Controls (Desktop/Gamepad/Touch) and 8-Arm / OCTO-FLOW combat mechanics.
@@ -1134,7 +1171,45 @@ class _RecordsCanvas extends Control:
 		var is_he: bool = GameState.is_rtl()
 		var aa: bool = not OS.has_feature("web")
 
-		# 1. Top 4 Visual Stat Tiles
+		if menu._records_tab == 1:
+			# Tab 1: Reward Milestones + 16 Achievements Grid (2 cols x 8 rows)
+			var milestones: Array = [
+				[GameState.t("ach_reward_gold"), GameState.golden_unlocked, Color("#ffd166")],
+				[GameState.t("ach_reward_neon_abyss"), GameState.neon_abyss_unlocked, Color("#22d3ee")],
+				[GameState.t("ach_reward_coral_ghost"), GameState.coral_ghost_unlocked, Color("#fb7185")],
+				[GameState.t("ach_reward_abyssos"), GameState.abyssos_unlocked, Color("#c084fc")],
+			]
+			for m_i in range(milestones.size()):
+				var ms: Array = milestones[m_i]
+				var m_on: bool = bool(ms[1])
+				var m_col: Color = ms[2]
+				var mr := Rect2(8.0 + float(m_i) * 206.0, 6.0, 198.0, 34.0)
+				GameState.draw_ocean_card(self, mr, Color(m_col.r * 0.22, m_col.g * 0.22, m_col.b * 0.22, 0.92) if m_on else Color(0.016, 0.045, 0.10, 0.85), m_col if m_on else Color(0.32, 0.42, 0.56, 0.55), 10, 2 if m_on else 1, 0)
+				GameState.draw_ui_text(self, f_bold, Vector2(mr.position.x + 8.0, mr.position.y + 22.0), ("✓ " if m_on else "") + str(ms[0]), HORIZONTAL_ALIGNMENT_CENTER, mr.size.x - 16.0, 12, m_col if m_on else Color("#64748b"))
+
+			var all_ach: Array[Dictionary] = AchievementsData.get_all()
+			var align_a := HORIZONTAL_ALIGNMENT_RIGHT if is_he else HORIZONTAL_ALIGNMENT_LEFT
+			for a_i in range(all_ach.size()):
+				var ach: Dictionary = all_ach[a_i]
+				var unlocked: bool = GameState.is_achievement_unlocked(str(ach["id"]))
+				var col_a: Color = ach["color"]
+				var c_a: int = a_i % 2
+				var r_a: int = a_i / 2
+				var ar := Rect2(8.0 + float(c_a) * 412.0, 50.0 + float(r_a) * 46.5, 404.0, 41.0)
+				GameState.draw_ocean_card(self, ar, Color(0.035, 0.11, 0.22, 0.92) if unlocked else Color(0.018, 0.045, 0.10, 0.78), col_a if unlocked else Color(0.24, 0.34, 0.48, 0.52), 10, 2 if unlocked else 1, 0)
+				var ic_x: float = (ar.end.x - 24.0) if is_he else (ar.position.x + 24.0)
+				GameState.draw_vector_icon(self, str(ach["icon"]), Vector2(ic_x, ar.get_center().y), 11.0, col_a if unlocked else Color("#475569"), aa)
+				var tx_x: float = (ar.position.x + 36.0) if is_he else (ar.position.x + 46.0)
+				var tx_w: float = ar.size.x - 86.0
+				var title_s: String = str(ach["title_he" if is_he else "title_en"])
+				var desc_s: String = str(ach["desc_he" if is_he else "desc_en"])
+				GameState.draw_ui_text(self, f_bold, Vector2(tx_x, ar.position.y + 16.5), title_s, align_a, tx_w, 13, Color.WHITE if unlocked else Color("#94a3b8"))
+				GameState.draw_ui_text(self, GameState.ui_font, Vector2(tx_x, ar.position.y + 33.0), desc_s, align_a, tx_w, 11, Color("#bae6fd") if unlocked else Color("#64748b"))
+				var chk_x: float = (ar.position.x + 12.0) if is_he else (ar.end.x - 30.0)
+				GameState.draw_ui_text(self, f_bold, Vector2(chk_x, ar.position.y + 26.0), "✓" if unlocked else "○", HORIZONTAL_ALIGNMENT_CENTER, 20.0, 15, Color("#4ade80") if unlocked else Color("#475569"))
+			return
+
+		# Tab 0: Top 4 Visual Stat Tiles + Unlock Status + 9-Fighter 3x3 Grid
 		var stats: Array = [
 			[GameState.t("trophies"), str(GameState.arcade_wins), "trophy", Color("#ffd166")],
 			[GameState.t("high_score"), str(GameState.arcade_high_score), "crown", Color("#38bdf8")],
@@ -1144,58 +1219,64 @@ class _RecordsCanvas extends Control:
 		for i in range(stats.size()):
 			var st: Array = stats[i]
 			var col: Color = st[3]
-			var box := Rect2(8.0 + float(i) * 206.0, 6.0, 196.0, 82.0)
+			var box := Rect2(8.0 + float(i) * 206.0, 4.0, 196.0, 74.0)
 			GameState.draw_ocean_card(self, box, Color(0.018, 0.06, 0.14, 0.86), col, 14, 2, 6)
-			GameState.draw_vector_icon(self, str(st[2]), Vector2(box.position.x + 28.0, box.position.y + 41.0), 16.0, col, aa)
-			GameState.draw_ui_text(self, f_bold, Vector2(box.position.x + 52.0, box.position.y + 41.0), str(st[1]), HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 62.0, 30, Color.WHITE, TextServer.DIRECTION_LTR)
-			GameState.draw_ui_text(self, f_bold, Vector2(box.position.x + 52.0, box.position.y + 68.0), str(st[0]), HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 62.0, 14, col)
+			GameState.draw_vector_icon(self, str(st[2]), Vector2(box.position.x + 28.0, box.position.y + 37.0), 15.0, col, aa)
+			GameState.draw_ui_text(self, f_bold, Vector2(box.position.x + 52.0, box.position.y + 37.0), str(st[1]), HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 62.0, 28, Color.WHITE, TextServer.DIRECTION_LTR)
+			GameState.draw_ui_text(self, f_bold, Vector2(box.position.x + 52.0, box.position.y + 62.0), str(st[0]), HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 62.0, 13, col)
 
-		# 2. Champion Gold Status Pill
-		var gold_r := Rect2(8.0, 98.0, 816.0, 32.0)
+		var gold_r := Rect2(8.0, 88.0, 816.0, 28.0)
 		var g_col: Color = Color("#ffd166") if GameState.golden_unlocked else Color("#64748b")
-		GameState.draw_ocean_card(self, gold_r, Color(0.015, 0.05, 0.12, 0.82), g_col, 12, 1, 0)
-		GameState.draw_ui_text(self, f_bold, Vector2(gold_r.position.x + 12.0, gold_r.position.y + 22.0), GameState.t("gold_status_on" if GameState.golden_unlocked else "gold_status_off"), HORIZONTAL_ALIGNMENT_CENTER, gold_r.size.x - 24.0, 15, g_col)
+		GameState.draw_ocean_card(self, gold_r, Color(0.015, 0.05, 0.12, 0.82), g_col, 10, 1, 0)
+		var prog_txt: String = "%s  •  %s  •  %s" % [
+			GameState.t("ach_progress_fmt") % GameState.unlocked_achievements.size(),
+			GameState.t("gold_status_on" if GameState.golden_unlocked else "gold_status_off"),
+			GameState.t("abyssos_unlocked_short" if GameState.abyssos_unlocked else "abyssos_locked_tag"),
+		]
+		GameState.draw_ui_text(self, f_bold, Vector2(gold_r.position.x + 12.0, gold_r.position.y + 19.0), prog_txt, HORIZONTAL_ALIGNMENT_CENTER, gold_r.size.x - 24.0, 13, g_col)
 
-		# 3. 8-Octopus Arcade Clears Grid (Portraits + Rank + Difficulty Mastery + Match Wins)
-		var clr_hdr: String = "%s  (%s)" % [GameState.t("cleared_roster"), GameState.t("cleared_count_fmt") % GameState.arcade_cleared_ids.size()]
-		GameState.draw_ui_text(self, f_bold, Vector2(8.0, 156.0), clr_hdr, HORIZONTAL_ALIGNMENT_CENTER, 816.0, 16, Color("#bae6fd"))
-		for i in range(mini(menu._roster.size(), 8)):
-			var col_i: int = i % 4
-			var row_i: int = i / 4
-			var cr := Rect2(8.0 + float(col_i) * 206.0, 170.0 + float(row_i) * 124.0, 196.0, 114.0)
+		var clr_hdr: String = "%s  (%d/9)" % [GameState.t("cleared_roster"), GameState.arcade_cleared_ids.size()]
+		GameState.draw_ui_text(self, f_bold, Vector2(8.0, 137.0), clr_hdr, HORIZONTAL_ALIGNMENT_CENTER, 816.0, 15, Color("#bae6fd"))
+		for i in range(mini(menu._roster.size(), 9)):
+			var col_i: int = i % 3
+			var row_i: int = i / 3
+			var cr := Rect2(8.0 + float(col_i) * 274.0, 148.0 + float(row_i) * 90.0, 266.0, 82.0)
 			var fdata: Dictionary = menu._roster[i]
 			var fid: int = int(fdata["id"])
+			var is_unl: bool = GameState.is_fighter_unlocked(fid)
 			var cleared: bool = (fid in GameState.arcade_cleared_ids)
-			var bd_col: Color = Color("#ffd166") if cleared else Color(0.24, 0.36, 0.52, 0.55)
+			var bd_col: Color = Color("#ffd166") if cleared else (Color("#7e22ce") if (fid == 8 and is_unl) else Color(0.24, 0.36, 0.52, 0.55))
 			var bg_col: Color = Color(0.05, 0.14, 0.28, 0.92) if cleared else Color(0.02, 0.05, 0.11, 0.72)
-			GameState.draw_ocean_card(self, cr, bg_col, bd_col, 14, 2 if cleared else 1, 6 if cleared else 0)
+			GameState.draw_ocean_card(self, cr, bg_col, bd_col, 12, 2 if cleared else 1, 5 if cleared else 0)
 
-			var pr := Rect2(cr.position.x + 10.0, cr.position.y + 12.0, 74.0, 74.0)
+			var pr := Rect2(cr.position.x + 10.0, cr.position.y + 10.0, 62.0, 62.0)
 			var ptex: Texture2D = menu._portraits[i] if i < menu._portraits.size() else null
 			if ptex != null:
-				draw_texture_rect(ptex, pr, false, Color.WHITE if cleared else Color(0.45, 0.50, 0.58, 0.55))
+				draw_texture_rect(ptex, pr, false, Color.WHITE if (cleared or is_unl) else Color(0.32, 0.34, 0.44, 0.55))
 			GameState.draw_ocean_card(self, pr, Color(0, 0, 0, 0), bd_col, 8, 2, 0)
 
 			var cn_s: String = GameState.get_short_fighter_name(str(fdata.get("codename", "")), is_he)
-			GameState.draw_ui_text(self, f_bold, Vector2(cr.position.x + 92.0, cr.position.y + 34.0), cn_s, HORIZONTAL_ALIGNMENT_CENTER, 96.0, 16, Color.WHITE if cleared else Color("#64748b"))
+			GameState.draw_ui_text(self, f_bold, Vector2(cr.position.x + 82.0, cr.position.y + 28.0), cn_s, HORIZONTAL_ALIGNMENT_CENTER, 174.0, 15, Color.WHITE if is_unl else Color("#64748b"))
 
 			var wins_n: int = int(GameState.fighter_wins.get(str(fid), 0))
 			if cleared:
-				GameState.draw_vector_icon(self, "star", Vector2(cr.position.x + 108.0, cr.position.y + 58.0), 10.0, Color("#ffd166"), aa)
+				GameState.draw_vector_icon(self, "star", Vector2(cr.position.x + 112.0, cr.position.y + 47.0), 9.0, Color("#ffd166"), aa)
 				var rk: String = str(GameState.arcade_best_rank.get(str(fid), "A"))
-				GameState.draw_ui_text(self, f_bold, Vector2(cr.position.x + 122.0, cr.position.y + 64.0), rk, HORIZONTAL_ALIGNMENT_LEFT, 26.0, 16, Color("#ffd166"), TextServer.DIRECTION_LTR)
+				GameState.draw_ui_text(self, f_bold, Vector2(cr.position.x + 125.0, cr.position.y + 52.5), rk, HORIZONTAL_ALIGNMENT_LEFT, 24.0, 15, Color("#ffd166"), TextServer.DIRECTION_LTR)
 				var df: int = clampi(int(GameState.arcade_cleared_diffs.get(str(fid), 1)), 0, 2)
 				var df_col: Color = Color("#4ade80") if df == 0 else (Color("#38bdf8") if df == 1 else Color("#fb7185"))
-				var df_box := Rect2(cr.position.x + 148.0, cr.position.y + 47.0, 38.0, 20.0)
-				GameState.draw_ocean_card(self, df_box, Color(df_col.r * 0.25, df_col.g * 0.25, df_col.b * 0.25, 0.92), df_col, 6, 1, 0)
-				GameState.draw_ui_text(self, f_bold, Vector2(df_box.position.x + 2.0, df_box.position.y + 14.0), GameState.t("diff_badge_%d" % df), HORIZONTAL_ALIGNMENT_CENTER, df_box.size.x - 4.0, 11, df_col)
+				var df_box := Rect2(cr.position.x + 158.0, cr.position.y + 37.0, 44.0, 18.0)
+				GameState.draw_ocean_card(self, df_box, Color(df_col.r * 0.25, df_col.g * 0.25, df_col.b * 0.25, 0.92), df_col, 5, 1, 0)
+				GameState.draw_ui_text(self, f_bold, Vector2(df_box.position.x + 2.0, df_box.position.y + 13.0), GameState.t("diff_badge_%d" % df), HORIZONTAL_ALIGNMENT_CENTER, df_box.size.x - 4.0, 10, df_col)
+			elif not is_unl:
+				GameState.draw_ui_text(self, f_bold, Vector2(cr.position.x + 82.0, cr.position.y + 50.0), GameState.t("abyssos_locked_tag"), HORIZONTAL_ALIGNMENT_CENTER, 174.0, 12, Color("#a855f7"))
 			else:
-				GameState.draw_ui_text(self, f_bold, Vector2(cr.position.x + 92.0, cr.position.y + 62.0), "--", HORIZONTAL_ALIGNMENT_CENTER, 96.0, 14, Color("#475569"), TextServer.DIRECTION_LTR)
+				GameState.draw_ui_text(self, f_bold, Vector2(cr.position.x + 82.0, cr.position.y + 50.0), "--", HORIZONTAL_ALIGNMENT_CENTER, 174.0, 13, Color("#475569"), TextServer.DIRECTION_LTR)
 
-			var w_pill := Rect2(cr.position.x + 10.0, cr.end.y - 24.0, cr.size.x - 20.0, 18.0)
-			GameState.draw_ocean_card(self, w_pill, Color(0.015, 0.045, 0.11, 0.85), Color(0.22, 0.74, 0.97, 0.28), 6, 1, 0)
+			var w_pill := Rect2(cr.position.x + 84.0, cr.end.y - 22.0, 170.0, 16.0)
+			GameState.draw_ocean_card(self, w_pill, Color(0.015, 0.045, 0.11, 0.85), Color(0.22, 0.74, 0.97, 0.28), 5, 1, 0)
 			var w_lbl: String = "%s: %d" % [GameState.t("mastery_wins"), wins_n]
-			GameState.draw_ui_text(self, f_bold, Vector2(w_pill.position.x + 4.0, w_pill.position.y + 13.0), w_lbl, HORIZONTAL_ALIGNMENT_CENTER, w_pill.size.x - 8.0, 11, Color("#7dd3fc") if wins_n > 0 else Color("#64748b"))
+			GameState.draw_ui_text(self, f_bold, Vector2(w_pill.position.x + 4.0, w_pill.position.y + 12.0), w_lbl, HORIZONTAL_ALIGNMENT_CENTER, w_pill.size.x - 8.0, 10, Color("#7dd3fc") if wins_n > 0 else Color("#64748b"))
 
 
 class _GuideCanvas extends Control:

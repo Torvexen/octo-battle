@@ -257,9 +257,13 @@ static func step_trait(f: Fighter, dt: float, codename: String) -> void:
 				f.trait_timer = maxf(0.0, f.trait_timer - dt)
 			f.trait_active_flag = (f.trait_value >= 3.0)
 		"kraken":
-			if f.boss_phase >= 2:
-				f.trait_value = 100.0
-				f.trait_active_flag = true
+			if f.is_boss:
+				if f.boss_phase >= 2:
+					f.trait_value = 100.0
+					f.trait_active_flag = true
+				else:
+					f.trait_value = clampf((1.0 - f.hp / maxf(f.max_hp, 1.0)) * 200.0, 0.0, 99.0)
+					f.trait_active_flag = false
 			else:
-				f.trait_value = clampf((1.0 - f.hp / maxf(f.max_hp, 1.0)) * 200.0, 0.0, 99.0)
-				f.trait_active_flag = false
+				f.trait_value = clampf((1.0 - f.hp / maxf(f.max_hp, 1.0)) * 155.0, 0.0, 100.0)
+				f.trait_active_flag = (f.trait_value >= 100.0)

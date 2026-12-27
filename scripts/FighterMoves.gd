@@ -802,8 +802,10 @@ static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> voi
 				})
 				return
 			"kraken":
-				# Telegraphed Rising Abyssal Floor Tentacles!
+				# Telegraphed Rising Abyssal Floor Tentacles (scaled down cleanly for playable Abyssos!)
 				var tx: float = opponent.position.x if opponent != null else (f.position.x + float(f.facing) * 240.0)
+				var kr_cnt: int = (3 if f.boss_phase >= 2 else (1 if f.ai_difficulty_level == GameState.AIDifficulty.EASY else 2)) if f.is_boss else (2 if f.trait_active_flag else 1)
+				var kr_dmg: float = (78.0 if f.is_boss else 72.0) * pwr
 				f._begin_move({
 					"tag": "special_cast",
 					"arms_used": 5,
@@ -813,8 +815,8 @@ static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> voi
 					"damage": 0.0,
 					"spawn_proj": "abyss_tentacle",
 					"tentacle_x": clampf(tx, Fighter.LEFT_WALL + 40.0, Fighter.RIGHT_WALL - 40.0),
-					"tentacle_count": 3 if f.boss_phase >= 2 else (1 if f.ai_difficulty_level == GameState.AIDifficulty.EASY else 2),
-					"proj_dmg": 78.0 * pwr,
+					"tentacle_count": kr_cnt,
+					"proj_dmg": kr_dmg,
 					"ink_gain": 0.0,
 					"sfx": "grapple",
 					"heavy": true,
@@ -966,7 +968,9 @@ static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> voi
 				"is_special": true,
 			})
 		"kraken":
-			# Undulating Void Orbs (2 in Phase 1, 3 fan burst in Phase 2!)
+			# Undulating Void Orbs (boss: 2 / 3 in P2; playable: 1 / 2 in Abyssal Surge)
+			var orb_n: int = (3 if f.boss_phase >= 2 else 2) if f.is_boss else (3 if f.trait_active_flag else 2)
+			var orb_d: float = (56.0 if f.is_boss else 52.0) * pwr
 			f._begin_move({
 				"tag": "special_cast",
 				"arms_used": 4,
@@ -975,8 +979,8 @@ static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> voi
 				"recovery": 0.28 / spd,
 				"damage": 0.0,
 				"spawn_proj": "void_orb",
-				"orb_count": 3 if f.boss_phase >= 2 else 2,
-				"proj_dmg": 56.0 * pwr,
+				"orb_count": orb_n,
+				"proj_dmg": orb_d,
 				"ink_gain": 0.0,
 				"sfx": "ink_splat",
 				"heavy": true,
@@ -1166,13 +1170,16 @@ static func start_super(f: Fighter, _opponent: Fighter) -> void:
 			})
 		"kraken":
 			var tgt_x: float = _opponent.position.x if _opponent != null else (f.position.x + float(f.facing) * 260.0)
+			var sup_dmg: float = (66.0 if f.is_boss else 62.0) * pwr
+			var sup_t_cnt: int = (3 if f.boss_phase >= 2 else 2) if f.is_boss else 2
+			var sup_t_dmg: float = (62.0 if f.is_boss else 50.0) * pwr
 			f._begin_move({
 				"tag": "super_abyss",
 				"arms_used": 8,
 				"startup": 0.26,
 				"active": 0.46,
 				"recovery": 0.36,
-				"damage": 66.0 * pwr,
+				"damage": sup_dmg,
 				"multi_hits": 3,
 				"hit_interval": 0.13,
 				"reach": 192.0,
@@ -1181,8 +1188,8 @@ static func start_super(f: Fighter, _opponent: Fighter) -> void:
 				"centered": true,
 				"spawn_proj": "abyss_tentacle",
 				"tentacle_x": clampf(tgt_x, Fighter.LEFT_WALL + 40.0, Fighter.RIGHT_WALL - 40.0),
-				"tentacle_count": 3 if f.boss_phase >= 2 else 2,
-				"proj_dmg": 62.0 * pwr,
+				"tentacle_count": sup_t_cnt,
+				"proj_dmg": sup_t_dmg,
 				"hitstun": 0.48,
 				"blockstun": 0.26,
 				"knockback": Vector2(410.0, -280.0),

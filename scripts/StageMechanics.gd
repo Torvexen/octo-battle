@@ -370,6 +370,10 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 	a.wall_break_used_match = true
 	a.trans_duration = 2.45
 	a.phase = BattleArena.Phase.STAGE_TRANSITION
+	if not a.is_training and not a.is_replay_mode and not a._is_resimulating:
+		var local_atk_w: Fighter = a.p2 if (a.is_online and NetManager.local_slot == 1) else a.p1
+		if attacker == local_atk_w:
+			GameState.unlock_achievement("wall_breaker")
 	if a.hud != null and a.hud.touch_controls != null:
 		a.hud.touch_controls.reset_touches()
 	else:

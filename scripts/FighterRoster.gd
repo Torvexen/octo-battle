@@ -704,6 +704,91 @@ static func get_all() -> Array[Dictionary]:
 				{"cat": "super", "input_en": "100 Ink", "input_he": "100 דיו", "name_en": "Eight-Seas Tsunami", "name_he": "צונאמי שמונה הימים", "tag_en": "Super", "tag_he": "סופר"},
 			],
 		},
+		{
+			"id": 8,
+			"codename": "kraken",
+			"is_boss": false,
+			"portrait": "res://assets/portrait_kraken.jpg",
+			"super_name_he": "אפוקליפסת התהום",
+			"super_name_en": "ABYSSAL APOCALYPSE",
+			"name_he": "אביסוס (קראקן)",
+			"name_en": "ABYSSOS (Kraken)",
+			"role_he": "ריבון תהום • כדורי ריק וזרועות",
+			"role_en": "Abyssal Sovereign • Void & Floor Traps",
+			"desc_he": "הגרסה המאוזנת והשחיקה של מלך התהום. משגר כדורי אופל ומזמן זרועות מהקרקע.",
+			"desc_en": "Balanced playable sovereign of the trench with Void Orbs and rising floor tentacles.",
+			"quote_he": "\"המעמקים זוכרים כל קרב. עכשיו אראה לך את כוחם האמיתי.\"",
+			"quote_en": "\"The abyss remembers every duel. Now face its sovereign.\"",
+			"bio_he": "לאחר שנוצח בידי לוחמי השונית האמיצים, ויתר אביסוס על זעמו הבלתי מרוסן ונכנס לזירה כמתמודד שווה בין שווים. עם שלוש עיניו הלוהטות וכוח התהום המרוסן שלו, הוא מאתגר את אלופי האוקיינוס להוכיח שראוי להם לשבת על הכס.",
+			"bio_en": "Humbled by the reef's bravest challengers, Abyssos tempers his primordial wrath to enter the arena as an equal contender. Wielding focused Void Orbs and rising trench tentacles, the three-eyed sovereign fights to test the true limits of ocean champions.",
+			"traits_he": ["זעם תהום (≤35% חיים)", "זרוע מהקרקע", "כדורי אופל"],
+			"traits_en": ["Abyssal Surge (≤35% HP)", "Floor Tentacle", "Void Orbs"],
+			"max_hp": 1445,
+			"move_speed": 352.0,
+			"jump_force": 605.0,
+			"arm_reach": 1.14,
+			"arm_thickness": 1.36,
+			"hover_height": 4.0,
+			"weight": 1.34,
+			"speed_mult": 0.99,
+			"power_mult": 1.09,
+			"air_flaps": 0,
+			"air_dash": 0,
+			"can_glide": false,
+			"max_light_chain": 3,
+			"grapple_reach": 1.20,
+			"body_scale": 1.20,
+			"style": "kraken",
+			"colors": {
+				"body": Color("#3b1d5e"),
+				"highlight": Color("#a855f7"),
+				"shadow": Color("#160829"),
+				"belly": Color("#6d28d9"),
+				"sucker": Color("#fde047"),
+				"accent": Color("#fbbf24"),
+				"ink": Color("#090314"),
+				"eye_sclera": Color("#fef08a"),
+				"eye_pupil": Color("#991b1b"),
+			},
+			"palettes": [
+				{
+					"body": Color("#3b1d5e"), "highlight": Color("#a855f7"), "shadow": Color("#160829"),
+					"belly": Color("#6d28d9"), "sucker": Color("#fde047"), "accent": Color("#fbbf24"),
+					"ink": Color("#090314"), "eye_sclera": Color("#fef08a"), "eye_pupil": Color("#991b1b"),
+				},
+				{
+					"body": Color("#134e4a"), "highlight": Color("#2dd4bf"), "shadow": Color("#042f2e"),
+					"belly": Color("#0f766e"), "sucker": Color("#5eead4"), "accent": Color("#f43f5e"),
+					"ink": Color("#022c22"), "eye_sclera": Color("#ccfbf1"), "eye_pupil": Color("#881337"),
+				},
+				{
+					"body": Color("#d97706"), "highlight": Color("#fef08a"), "shadow": Color("#78350f"),
+					"belly": Color("#fde68a"), "sucker": Color("#fffbeb"), "accent": Color("#facc15"),
+					"ink": Color("#451a03"), "eye_sclera": Color("#ffffff"), "eye_pupil": Color("#1c1917"),
+				},
+			],
+			"stat_bars": {"hp": 9, "spd": 5, "pwr": 10, "rch": 9},
+			"moves_he": [
+				"זעם תהום: מתחת ל-35% חיים מתעוררים כדורי אופל וזרועות כפולות",
+				"כיווני חזקה: ריסוק עילית, דריכת תהום וטאטוא ריק",
+				"מיוחדים: כדורי אופל, פרץ נסיגה וזרוע תהום מהרצפה",
+				"סופר: אפוקליפסת התהום",
+			],
+			"moves_en": [
+				"Abyssal Surge: Below 35% HP empowers double Void Orbs and Floor Tentacles",
+				"Directional Heavy: Abyssal Crush, Abyssal Stomp, and Void Sweep",
+				"Specials: Void Orbs, Retreat Burst, and Rising Floor Tentacle",
+				"Super: Abyssal Apocalypse",
+			],
+			"command_list": [
+				{"cat": "trait", "input_en": "≤35% HP", "input_he": "≤35% חיים", "name_en": "Abyssal Surge", "name_he": "זעם תהום", "tag_en": "Empower", "tag_he": "חיזוק"},
+				{"cat": "heavy", "input_en": "Fwd + Heavy", "input_he": "קדימה + חזקה", "name_en": "Abyssal Crush", "name_he": "ריסוק עילית", "tag_en": "Overhead", "tag_he": "עילית"},
+				{"cat": "heavy", "input_en": "Back + Heavy", "input_he": "אחורה + חזקה", "name_en": "Abyssal Stomp", "name_he": "דריכת תהום", "tag_en": "Armor", "tag_he": "שריון"},
+				{"cat": "special", "input_en": "Special", "input_he": "מיוחד", "name_en": "Void Orbs", "name_he": "כדורי אופל", "tag_en": "", "tag_he": ""},
+				{"cat": "special", "input_en": "Down + Spec", "input_he": "למטה + מיוחד", "name_en": "Floor Tentacle", "name_he": "זרוע מהרצפה", "tag_en": "Trap", "tag_he": "מלכודת"},
+				{"cat": "super", "input_en": "100 Ink", "input_he": "100 דיו", "name_en": "Abyssal Apocalypse", "name_he": "אפוקליפסת התהום", "tag_en": "Super", "tag_he": "סופר"},
+			],
+		},
 	]
 	return _cached_roster
 
@@ -714,8 +799,32 @@ static func get_by_id(fighter_id: int) -> Dictionary:
 	return roster[clampi(fighter_id, 0, roster.size() - 1)]
 
 
-## Returns the color palette dictionary for a fighter and palette slot (0=Original, 1=Neon, 2=Champion Gold).
+## Returns the color palette dictionary for a fighter and palette slot (0=Original, 1=Neon, 2=Champion Gold, 3=Neon Abyss, 4=Coral Ghost).
 static func get_palette_colors(fighter_id: int, pal_idx: int) -> Dictionary:
+	if pal_idx == 3:
+		return {
+			"body": Color("#1e1b4b"),
+			"highlight": Color("#22d3ee"),
+			"shadow": Color("#090720"),
+			"belly": Color("#818cf8"),
+			"sucker": Color("#67e8f9"),
+			"accent": Color("#e879f9"),
+			"ink": Color("#0f0728"),
+			"eye_sclera": Color("#ecfeff"),
+			"eye_pupil": Color("#0c0a24"),
+		}
+	if pal_idx == 4:
+		return {
+			"body": Color("#cbd5e1"),
+			"highlight": Color("#f8fafc"),
+			"shadow": Color("#475569"),
+			"belly": Color("#fce7f3"),
+			"sucker": Color("#5eead4"),
+			"accent": Color("#fb7185"),
+			"ink": Color("#1e293b"),
+			"eye_sclera": Color("#ffffff"),
+			"eye_pupil": Color("#0f172a"),
+		}
 	var fdata: Dictionary = get_by_id(fighter_id)
 	var pals: Array = fdata.get("palettes", [])
 	if pals.is_empty():
@@ -833,6 +942,12 @@ static func get_trials(codename: String) -> Array[Dictionary]:
 				{"title_he": "רצף זרמים: 3× קלה ← חזקה (4 פגיעות)", "title_en": "Hydro Chain: 3× Light → Heavy (4 Hits)", "goal_type": "combo", "goal_val": 4},
 				{"title_he": "גל צונאמי או גלישת גאות (מיוחד)", "title_en": "Tidal Wave or Hydro Slide (Special)", "goal_type": "special_hit", "goal_val": 1},
 				{"title_he": "צונאמי שמונה הימים (סופר או 5+ קומבו)", "title_en": "Eight-Seas Tsunami (Super or 5+ Combo)", "goal_type": "super_or_combo", "goal_val": 5},
+			]
+		"kraken":
+			return [
+				{"title_he": "רצף תהום: 3×קלה ← חזקה (4 פגיעות)", "title_en": "Abyssal Chain: 3×Light → Heavy (4 Hits)", "goal_type": "combo", "goal_val": 4},
+				{"title_he": "כדורי אופל או זרוע מהרצפה (מיוחד)", "title_en": "Void Orbs or Floor Tentacle (Special)", "goal_type": "special_hit", "goal_val": 1},
+				{"title_he": "אפוקליפסת התהום (סופר או קומבו 6+)", "title_en": "Abyssal Apocalypse (Super or 6+ Combo)", "goal_type": "super_or_combo", "goal_val": 6},
 			]
 		_:
 			return [

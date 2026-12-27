@@ -43,6 +43,7 @@ const PALETTE1_SHADER_PARAMS: Dictionary = {
 	"terra":  {"hue": -0.18, "sat": 0.45, "val": 0.78, "tint": Color("#f472b6"), "mix": 0.34},
 	"blaze":  {"hue":  0.56, "sat": 1.12, "val": 1.04, "tint": Color("#38bdf8"), "mix": 0.22},
 	"aqua":   {"hue": -0.07, "sat": 1.08, "val": 0.98, "tint": Color("#2dd4bf"), "mix": 0.22},
+	"kraken": {"hue":  0.44, "sat": 1.15, "val": 1.05, "tint": Color("#14b8a6"), "mix": 0.22},
 }
 
 static var _mantle_unit_cache: Dictionary = {}
@@ -164,7 +165,7 @@ func configure_mantle_sprite(f: Fighter) -> void:
 		return
 	f._mantle_sprite.texture = tex
 	f._mantle_sprite.visible = f._has_painted_mantle
-	var pal_mode: int = clampi(f.fighter_palette, 0, 2)
+	var pal_mode: int = clampi(f.fighter_palette, 0, 4)
 	for sh_mat in [f._mantle_mat, f._tentacle_mat]:
 		if sh_mat == null:
 			continue

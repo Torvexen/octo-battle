@@ -111,6 +111,10 @@ var is_online: bool = false
 var local_slot: int = 0
 var online_syncing: bool = false
 var resim_muted: bool = false
+var _ach_toast_queue: Array[Dictionary] = []
+var _ach_toast_active: Dictionary = {}
+var _ach_toast_timer: float = 0.0
+var _ach_toast_dur: float = 3.2
 var confirm_overlay: ColorRect
 var _confirm_panel: PanelContainer = null
 var _confirm_stay_btn: Button
@@ -211,6 +215,8 @@ func _ready() -> void:
 		get_viewport().size_changed.connect(_sync_viewport_layout)
 	if not GameState.safe_area_changed.is_connected(_sync_viewport_layout):
 		GameState.safe_area_changed.connect(_sync_viewport_layout)
+	if not GameState.achievement_unlocked.is_connected(_on_achievement_unlocked):
+		GameState.achievement_unlocked.connect(_on_achievement_unlocked)
 	_sync_viewport_layout()
 
 
@@ -328,6 +334,26 @@ func _exit_tree() -> void:
 		vp.size_changed.disconnect(_sync_viewport_layout)
 	if GameState.safe_area_changed.is_connected(_sync_viewport_layout):
 		GameState.safe_area_changed.disconnect(_sync_viewport_layout)
+	if GameState.achievement_unlocked.is_connected(_on_achievement_unlocked):
+		GameState.achievement_unlocked.disconnect(_on_achievement_unlocked)
+
+
+func _on_achievement_unlocked(ach: Dictionary) -> void:
+	if resim_muted:
+		return
+	_ach_toast_queue.append(ach)
+	if _ach_toast_timer <= 0.0:
+		_pop_next_ach_toast()
+
+
+func _pop_next_ach_toast() -> void:
+	if _ach_toast_queue.is_empty():
+		_ach_toast_active.clear()
+		_ach_toast_timer = 0.0
+		return
+	_ach_toast_active = _ach_toast_queue.pop_front()
+	_ach_toast_timer = _ach_toast_dur
+	SfxPlayer.play("trophy", 0.02, -4.0)
 
 
 func _build_ink_shader_bars() -> void:
@@ -574,6 +600,10 @@ func _process(dt: float) -> void:
 					replay_takeover_btn.text = rep_txt
 		if cutin_timer > 0.0:
 			cutin_timer = maxf(0.0, cutin_timer - dt)
+		if _ach_toast_timer > 0.0:
+			_ach_toast_timer = maxf(0.0, _ach_toast_timer - dt)
+			if _ach_toast_timer <= 0.0:
+				_pop_next_ach_toast()
 		if p1 != null:
 			var r1: float = clampf(p1.hp / p1.max_hp, 0.0, 1.0)
 			p1_hp_trail = lerpf(p1_hp_trail, r1, clampf(dt * 4.5, 0.0, 1.0)) if p1_hp_trail > r1 else r1
@@ -1580,6 +1610,26 @@ class _HudDrawCanvas extends Control:
 		var p2_cb_has_combo: bool = (hud.p2 != null and hud.p2.combo_hits >= 2 and hud.p2.combo_display_timer > 0.0 and not (GameState.is_touch_active() and GameState.game_mode == GameState.GameMode.TRAINING))
 		_draw_combat_badges(hud.p1_combat_badges, true, f_bold, p1_cb_has_combo)
 		_draw_combat_badges(hud.p2_combat_badges, false, f_bold, p2_cb_has_combo)
+
+		# --- ACHIEVEMENT UNLOCK TOAST ---
+		if hud._ach_toast_timer > 0.0 and not hud._ach_toast_active.is_empty():
+			var ta: Dictionary = hud._ach_toast_active
+			var rem_t: float = hud._ach_toast_timer
+			var elap_t: float = hud._ach_toast_dur - rem_t
+			var alpha_t: float = clampf(minf(elap_t / 0.22, rem_t / 0.35), 0.0, 1.0)
+			var ty_toast: float = (148.0 if GameState.is_touch_active() else 112.0) - (1.0 - alpha_t) * 14.0
+			var tr := Rect2(440.0, ty_toast, 400.0, 58.0)
+			var toast_col: Color = ta.get("color", Color("#ffd166"))
+			GameState.draw_ocean_card(self, tr, Color(0.016, 0.058, 0.135, 0.94 * alpha_t), Color(toast_col.r, toast_col.g, toast_col.b, alpha_t), 14, 2, 10)
+			GameState.draw_vector_icon(self, str(ta.get("icon", "trophy")), Vector2(tr.position.x + 30.0, tr.get_center().y), 16.0, Color(toast_col.r, toast_col.g, toast_col.b, alpha_t), not OS.has_feature("web"))
+			var is_he_t: bool = GameState.is_rtl()
+			var t_hdr: String = GameState.t("ach_unlocked_banner")
+			var t_title: String = str(ta.get("title_he" if is_he_t else "title_en", ""))
+			var t_rew: String = str(ta.get("reward_tag_he" if is_he_t else "reward_tag_en", ""))
+			if t_rew != "":
+				t_title += "  •  +" + t_rew
+			GameState.draw_ui_text(self, f_bold, Vector2(tr.position.x + 56.0, tr.position.y + 21.0), t_hdr, HORIZONTAL_ALIGNMENT_CENTER, tr.size.x - 68.0, 11, Color(toast_col.r, toast_col.g, toast_col.b, alpha_t))
+			GameState.draw_ui_text(self, f_bold, Vector2(tr.position.x + 56.0, tr.position.y + 44.0), t_title, HORIZONTAL_ALIGNMENT_CENTER, tr.size.x - 68.0, 16, Color(1.0, 1.0, 1.0, alpha_t))
 
 		# --- INK / SUPER METER FRAMES & BURST BADGES ---
 		var cd1: float = clampf(hud.p1.special_cooldown / maxf(hud.p1.special_cooldown_max, 0.1), 0.0, 1.0)

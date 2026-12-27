@@ -437,10 +437,10 @@ static func sanitize_match_cfg(raw: Dictionary) -> Dictionary:
 		s_val = 1337
 	return {
 		"seed": s_val,
-		"p1_id": clampi(int(raw.get("p1_id", 0)), 0, 7),
-		"p2_id": clampi(int(raw.get("p2_id", 1)), 0, 7),
-		"p1_pal": clampi(int(raw.get("p1_pal", 0)), 0, 2),
-		"p2_pal": clampi(int(raw.get("p2_pal", 0)), 0, 2),
+		"p1_id": clampi(int(raw.get("p1_id", 0)), 0, 8),
+		"p2_id": clampi(int(raw.get("p2_id", 1)), 0, 8),
+		"p1_pal": clampi(int(raw.get("p1_pal", 0)), 0, 4),
+		"p2_pal": clampi(int(raw.get("p2_pal", 0)), 0, 4),
 		"stage_id": clampi(int(raw.get("stage_id", 0)), 0, 3),
 		"rounds_to_win": clampi(int(raw.get("rounds_to_win", 2)), 1, 3),
 		"match_length": clampi(int(raw.get("match_length", 1)), 0, 2),
