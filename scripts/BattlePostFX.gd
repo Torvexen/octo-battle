@@ -16,6 +16,8 @@ static func world_to_screen_uv(a: BattleArena, world_pos: Vector2) -> Vector2:
 
 ## Triggers a ring-shaped underwater shockwave refraction ripple (max 2 concurrent slots).
 static func trigger_shockwave(a: BattleArena, world_pos: Vector2, strength: float, max_r: float = 0.65, dur: float = 0.32) -> void:
+	if a._is_resimulating:
+		return
 	a._shockwaves.append({
 		"center": world_to_screen_uv(a, world_pos),
 		"age": 0.0,
@@ -32,6 +34,8 @@ static func trigger_shockwave(a: BattleArena, world_pos: Vector2, strength: floa
 
 ## Triggers a 2-3 frame high-contrast anime impact flash with optional radial chromatic aberration.
 static func trigger_impact_frame(a: BattleArena, dur: float, tint: Color, invert: bool = false, chroma: float = 0.008) -> void:
+	if a._is_resimulating:
+		return
 	a._impact_dur = maxf(0.03, dur)
 	a._impact_timer = a._impact_dur
 	a._impact_tint = tint
@@ -48,6 +52,8 @@ static func trigger_impact_frame(a: BattleArena, dur: float, tint: Color, invert
 
 ## Spawns edge-anchored camera-lens ink splatters that never obscure center combat.
 static func trigger_lens_ink(a: BattleArena, col: Color, count: int = 5) -> void:
+	if a._is_resimulating:
+		return
 	for k in range(count):
 		var edge: int = k % 4
 		var ux: float = 0.08
@@ -99,6 +105,8 @@ static func reset_post_fx(a: BattleArena) -> void:
 
 ## Triggers the cinematic impact beat and character-specific flourish on the finishing hit of an 8-Arm Super.
 static func trigger_super_finisher(a: BattleArena, attacker: Fighter, defender: Fighter, hit_pt: Vector2) -> void:
+	if a._is_resimulating:
+		return
 	var acc: Color = attacker.data["colors"]["accent"]
 	var cname: String = str(attacker.data.get("codename", ""))
 	trigger_impact_frame(a, 0.060, acc, false, 0.012)

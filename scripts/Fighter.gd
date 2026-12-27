@@ -1664,6 +1664,253 @@ func _draw_expr_layer(canvas: CanvasItem) -> void:
 	_get_renderer().draw_painted_expressions(self, canvas)
 
 
+## Captures a deterministic snapshot of all simulation fields for Rollback Netcode resimulation.
+func save_state() -> Dictionary:
+	var arm_snap: Dictionary = {}
+	if arm_system != null:
+		arm_snap = {
+			"roles": arm_system.roles.duplicate(),
+			"count_move": arm_system.count_move,
+			"count_free": arm_system.count_free,
+			"count_atk": arm_system.count_atk,
+			"count_grd": arm_system.count_grd,
+			"count_grp": arm_system.count_grp,
+			"count_entangled": arm_system.count_entangled,
+			"count_wall": arm_system.count_wall,
+			"walk_phase": arm_system.walk_phase,
+			"gait_phase": arm_system.gait_phase,
+			"walk_blend": arm_system.walk_blend,
+			"anim_time": arm_system.anim_time,
+		}
+	return {
+		"position": position,
+		"velocity": velocity,
+		"facing": facing,
+		"hp": hp,
+		"max_hp": max_hp,
+		"ink": ink,
+		"state": state,
+		"state_timer": state_timer,
+		"grounded": grounded,
+		"rage_active": rage_active,
+		"rage_announced": rage_announced,
+		"burst_ready": burst_ready,
+		"arm_stance": arm_stance,
+		"stance_cooldown": stance_cooldown,
+		"stat_max_combo": stat_max_combo,
+		"stat_total_dmg": stat_total_dmg,
+		"stat_parries": stat_parries,
+		"stat_grapples": stat_grapples,
+		"stat_supers": stat_supers,
+		"air_flaps_left": air_flaps_left,
+		"air_dashes_left": air_dashes_left,
+		"dash_cooldown": dash_cooldown,
+		"dash_dir": dash_dir,
+		"last_tap_dir": last_tap_dir,
+		"last_tap_timer": last_tap_timer,
+		"light_buf_timer": light_buf_timer,
+		"heavy_buf_timer": heavy_buf_timer,
+		"invuln_timer": invuln_timer,
+		"super_armor_hits": super_armor_hits,
+		"round_armor_hits": round_armor_hits,
+		"glide_held": glide_held,
+		"venom_stacks": venom_stacks,
+		"venom_stack_timer": venom_stack_timer,
+		"camo_alpha": camo_alpha,
+		"bull_rush_hit_done": bull_rush_hit_done,
+		"is_bubble_trapped": is_bubble_trapped,
+		"wall_cling_side": wall_cling_side,
+		"wall_cling_timer": wall_cling_timer,
+		"wall_cling_used": wall_cling_used,
+		"entangle_timer": entangle_timer,
+		"entangled_arms": entangled_arms,
+		"momentum_timer": momentum_timer,
+		"in_ink_veil": in_ink_veil,
+		"in_enemy_veil": in_enemy_veil,
+		"ink_drop_cd": ink_drop_cd,
+		"ink_synergy_cd": ink_synergy_cd,
+		"grappled_by_idx": grappled_by.player_idx if (grappled_by != null and is_instance_valid(grappled_by)) else -1,
+		"grapple_target_idx": grapple_target.player_idx if (grapple_target != null and is_instance_valid(grapple_target)) else -1,
+		"grapple_hold_elapsed": grapple_hold_elapsed,
+		"grapple_pummel_done": grapple_pummel_done,
+		"vent_cooldown": vent_cooldown,
+		"trait_value": trait_value,
+		"trait_max": trait_max,
+		"trait_timer": trait_timer,
+		"trait_active_flag": trait_active_flag,
+		"buf_action": buf_action,
+		"buf_timer": buf_timer,
+		"buf_down": buf_down,
+		"buf_up": buf_up,
+		"buf_forward": buf_forward,
+		"buf_back": buf_back,
+		"counter_hits_left": counter_hits_left,
+		"light_chain_step": light_chain_step,
+		"parry_window": parry_window,
+		"parry_cooldown": parry_cooldown,
+		"reversal_window": reversal_window,
+		"prev_block_held": prev_block_held,
+		"grapple_tech_timer": grapple_tech_timer,
+		"wall_bounce_used": wall_bounce_used,
+		"wakeup_roll_dir": wakeup_roll_dir,
+		"guard_hp": guard_hp,
+		"guard_regen_delay": guard_regen_delay,
+		"guard_switch_grace": guard_switch_grace,
+		"prev_crouch_guard": prev_crouch_guard,
+		"crouch_block_held": crouch_block_held,
+		"special_cooldown": special_cooldown,
+		"special_cooldown_max": special_cooldown_max,
+		"free_proj_active": free_proj_active,
+		"ex_prime_timer": ex_prime_timer,
+		"ink_gain_lock_timer": ink_gain_lock_timer,
+		"surge_used_this_combo": surge_used_this_combo,
+		"combo_starter_scale": combo_starter_scale,
+		"post_surge_scale": post_surge_scale,
+		"overwhelm_timer": overwhelm_timer,
+		"throw_dir_choice": throw_dir_choice,
+		"current_move": current_move.duplicate(true) if not current_move.is_empty() else {},
+		"multi_hit_timer": multi_hit_timer,
+		"multi_hits_left": multi_hits_left,
+		"cancel_window": cancel_window,
+		"venom_timer": venom_timer,
+		"venom_tick": venom_tick,
+		"burn_timer": burn_timer,
+		"burn_tick": burn_tick,
+		"ink_slow_timer": ink_slow_timer,
+		"_pending_spec_mode": _pending_spec_mode,
+		"combo_hits": combo_hits,
+		"combo_damage": combo_damage,
+		"combo_display_timer": combo_display_timer,
+		"block_held": block_held,
+		"anim_time": anim_time,
+		"arm_system": arm_snap,
+	}
+
+
+## Restores all simulation fields from a snapshot produced by save_state(), re-linking grapple references via opp.
+func load_state(s: Dictionary, opp: Fighter) -> void:
+	position = Vector2(s["position"])
+	velocity = Vector2(s["velocity"])
+	facing = int(s["facing"])
+	hp = float(s["hp"])
+	max_hp = float(s["max_hp"])
+	ink = float(s["ink"])
+	state = int(s["state"])
+	state_timer = float(s["state_timer"])
+	grounded = bool(s["grounded"])
+	rage_active = bool(s["rage_active"])
+	rage_announced = bool(s["rage_announced"])
+	burst_ready = bool(s["burst_ready"])
+	arm_stance = int(s["arm_stance"])
+	stance_cooldown = float(s["stance_cooldown"])
+	stat_max_combo = int(s["stat_max_combo"])
+	stat_total_dmg = int(s["stat_total_dmg"])
+	stat_parries = int(s["stat_parries"])
+	stat_grapples = int(s["stat_grapples"])
+	stat_supers = int(s["stat_supers"])
+	air_flaps_left = int(s["air_flaps_left"])
+	air_dashes_left = int(s["air_dashes_left"])
+	dash_cooldown = float(s["dash_cooldown"])
+	dash_dir = int(s["dash_dir"])
+	last_tap_dir = int(s["last_tap_dir"])
+	last_tap_timer = float(s["last_tap_timer"])
+	light_buf_timer = float(s["light_buf_timer"])
+	heavy_buf_timer = float(s["heavy_buf_timer"])
+	invuln_timer = float(s["invuln_timer"])
+	super_armor_hits = int(s["super_armor_hits"])
+	round_armor_hits = int(s["round_armor_hits"])
+	glide_held = bool(s["glide_held"])
+	venom_stacks = int(s["venom_stacks"])
+	venom_stack_timer = float(s["venom_stack_timer"])
+	camo_alpha = float(s["camo_alpha"])
+	bull_rush_hit_done = bool(s["bull_rush_hit_done"])
+	is_bubble_trapped = bool(s["is_bubble_trapped"])
+	wall_cling_side = int(s["wall_cling_side"])
+	wall_cling_timer = float(s["wall_cling_timer"])
+	wall_cling_used = bool(s["wall_cling_used"])
+	entangle_timer = float(s["entangle_timer"])
+	entangled_arms = int(s["entangled_arms"])
+	momentum_timer = float(s["momentum_timer"])
+	in_ink_veil = bool(s["in_ink_veil"])
+	in_enemy_veil = bool(s["in_enemy_veil"])
+	ink_drop_cd = float(s["ink_drop_cd"])
+	ink_synergy_cd = float(s["ink_synergy_cd"])
+	var gby_idx: int = int(s["grappled_by_idx"])
+	grappled_by = opp if (opp != null and gby_idx == opp.player_idx) else null
+	var gtgt_idx: int = int(s["grapple_target_idx"])
+	grapple_target = opp if (opp != null and gtgt_idx == opp.player_idx) else null
+	grapple_hold_elapsed = float(s["grapple_hold_elapsed"])
+	grapple_pummel_done = bool(s["grapple_pummel_done"])
+	vent_cooldown = float(s["vent_cooldown"])
+	trait_value = float(s["trait_value"])
+	trait_max = float(s["trait_max"])
+	trait_timer = float(s["trait_timer"])
+	trait_active_flag = bool(s["trait_active_flag"])
+	buf_action = str(s["buf_action"])
+	buf_timer = float(s["buf_timer"])
+	buf_down = bool(s["buf_down"])
+	buf_up = bool(s["buf_up"])
+	buf_forward = bool(s["buf_forward"])
+	buf_back = bool(s["buf_back"])
+	counter_hits_left = int(s["counter_hits_left"])
+	light_chain_step = int(s["light_chain_step"])
+	parry_window = float(s["parry_window"])
+	parry_cooldown = float(s["parry_cooldown"])
+	reversal_window = float(s["reversal_window"])
+	prev_block_held = bool(s["prev_block_held"])
+	grapple_tech_timer = float(s["grapple_tech_timer"])
+	wall_bounce_used = bool(s["wall_bounce_used"])
+	wakeup_roll_dir = int(s["wakeup_roll_dir"])
+	guard_hp = float(s["guard_hp"])
+	guard_regen_delay = float(s["guard_regen_delay"])
+	guard_switch_grace = float(s["guard_switch_grace"])
+	prev_crouch_guard = bool(s["prev_crouch_guard"])
+	crouch_block_held = bool(s["crouch_block_held"])
+	special_cooldown = float(s["special_cooldown"])
+	special_cooldown_max = float(s["special_cooldown_max"])
+	free_proj_active = bool(s["free_proj_active"])
+	ex_prime_timer = float(s["ex_prime_timer"])
+	ink_gain_lock_timer = float(s["ink_gain_lock_timer"])
+	surge_used_this_combo = bool(s["surge_used_this_combo"])
+	combo_starter_scale = float(s["combo_starter_scale"])
+	post_surge_scale = float(s["post_surge_scale"])
+	overwhelm_timer = float(s["overwhelm_timer"])
+	throw_dir_choice = int(s["throw_dir_choice"])
+	var mv: Dictionary = s["current_move"]
+	current_move = mv.duplicate(true) if not mv.is_empty() else {}
+	multi_hit_timer = float(s["multi_hit_timer"])
+	multi_hits_left = int(s["multi_hits_left"])
+	cancel_window = bool(s["cancel_window"])
+	venom_timer = float(s["venom_timer"])
+	venom_tick = float(s["venom_tick"])
+	burn_timer = float(s["burn_timer"])
+	burn_tick = float(s["burn_tick"])
+	ink_slow_timer = float(s["ink_slow_timer"])
+	_pending_spec_mode = int(s["_pending_spec_mode"])
+	combo_hits = int(s["combo_hits"])
+	combo_damage = int(s["combo_damage"])
+	combo_display_timer = float(s["combo_display_timer"])
+	block_held = bool(s["block_held"])
+	anim_time = float(s["anim_time"])
+	var arm_snap: Dictionary = s.get("arm_system", {})
+	if arm_system != null and not arm_snap.is_empty():
+		var saved_roles: Array = arm_snap.get("roles", [])
+		if saved_roles.size() == arm_system.roles.size():
+			for ri in range(saved_roles.size()):
+				arm_system.roles[ri] = int(saved_roles[ri])
+		arm_system.count_move = int(arm_snap.get("count_move", 4))
+		arm_system.count_free = int(arm_snap.get("count_free", 4))
+		arm_system.count_atk = int(arm_snap.get("count_atk", 0))
+		arm_system.count_grd = int(arm_snap.get("count_grd", 0))
+		arm_system.count_grp = int(arm_snap.get("count_grp", 0))
+		arm_system.count_entangled = int(arm_snap.get("count_entangled", 0))
+		arm_system.count_wall = int(arm_snap.get("count_wall", 0))
+		arm_system.walk_phase = float(arm_snap.get("walk_phase", 0.0))
+		arm_system.gait_phase = float(arm_snap.get("gait_phase", 0.0))
+		arm_system.walk_blend = float(arm_snap.get("walk_blend", 0.0))
+		arm_system.anim_time = float(arm_snap.get("anim_time", 0.0))
+
+
 func _draw_overlay_layer(canvas: CanvasItem) -> void:
 	_get_renderer().draw_overlay_layer(self, canvas)
 

@@ -211,7 +211,7 @@ static func step_trait(f: Fighter, dt: float, codename: String) -> void:
 				f._vfx_accum_trait += dt
 				if f._vfx_accum_trait >= 0.070:
 					f._vfx_accum_trait = fmod(f._vfx_accum_trait, 0.070)
-					f.spawn_vfx.emit("spark", f.position + Vector2(randf_range(-24.0, 24.0), -50.0), f.data["colors"]["accent"], "")
+					f.spawn_vfx.emit("spark", f.position + Vector2(GameState.vrandf_range(-24.0, 24.0), -50.0), f.data["colors"]["accent"], "")
 			else:
 				f.trait_active_flag = false
 				if f.state == Fighter.State.JET_DASH or absf(f.velocity.x) > 230.0:

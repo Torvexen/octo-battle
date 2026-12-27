@@ -11,6 +11,12 @@ var initial_error_msg: String = ""
 var anim_t: float = 0.0
 
 var _ui_root: Control = null
+var _qm_card: PanelContainer = null
+var _qm_search_card: PanelContainer = null
+var _qm_timer_lbl: Label = null
+var _qm_elapsed: float = 0.0
+var _btn_qm: Button = null
+var _btn_qm_cancel: Button = null
 var _create_card: PanelContainer = null
 var _join_card: PanelContainer = null
 var _room_card: PanelContainer = null
@@ -76,6 +82,12 @@ func _exit_tree() -> void:
 		NetManager.peer_joined.disconnect(_on_peer_joined)
 	if NetManager.room_error.is_connected(_on_room_error):
 		NetManager.room_error.disconnect(_on_room_error)
+	if NetManager.quickmatch_queued.is_connected(_on_qm_queued):
+		NetManager.quickmatch_queued.disconnect(_on_qm_queued)
+	if NetManager.quickmatch_cancelled.is_connected(_on_qm_cancelled):
+		NetManager.quickmatch_cancelled.disconnect(_on_qm_cancelled)
+	if NetManager.quickmatch_matched.is_connected(_on_qm_matched):
+		NetManager.quickmatch_matched.disconnect(_on_qm_matched)
 
 
 func _connect_net_signals() -> void:
@@ -84,6 +96,9 @@ func _connect_net_signals() -> void:
 	NetManager.room_joined.connect(_on_room_joined)
 	NetManager.peer_joined.connect(_on_peer_joined)
 	NetManager.room_error.connect(_on_room_error)
+	NetManager.quickmatch_queued.connect(_on_qm_queued)
+	NetManager.quickmatch_cancelled.connect(_on_qm_cancelled)
+	NetManager.quickmatch_matched.connect(_on_qm_matched)
 
 
 func _build_ui() -> void:
@@ -107,11 +122,56 @@ func _build_ui() -> void:
 	)
 	_ui_root.add_child(_btn_retry)
 
+	# Quickmatch Hero Card (top full-width)
+	_qm_card = PanelContainer.new()
+	_qm_card.position = Vector2(180.0, 160.0)
+	_qm_card.size = Vector2(920.0, 128.0)
+	_qm_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#10b981"), 20, 22, Color(0.014, 0.072, 0.118, 0.92)))
+	_ui_root.add_child(_qm_card)
+
+	var qm_row := HBoxContainer.new()
+	qm_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	qm_row.add_theme_constant_override("separation", 24)
+	GameState.apply_row_dir(qm_row)
+	_qm_card.add_child(qm_row)
+
+	var qm_txt := VBoxContainer.new()
+	qm_txt.alignment = BoxContainer.ALIGNMENT_CENTER
+	qm_txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	qm_txt.add_theme_constant_override("separation", 6)
+	qm_row.add_child(qm_txt)
+
+	var qm_title := Label.new()
+	qm_title.text = GameState.t("online_qm_title")
+	GameState.apply_font(qm_title, 26, true)
+	GameState.apply_body_align(qm_title)
+	qm_title.add_theme_color_override("font_color", Color("#6ee7b7"))
+	qm_txt.add_child(qm_title)
+
+	var qm_desc := Label.new()
+	qm_desc.text = GameState.t("online_qm_desc")
+	qm_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	GameState.apply_font(qm_desc, 15, false)
+	GameState.apply_body_align(qm_desc)
+	qm_desc.add_theme_color_override("font_color", Color("#d1fae5"))
+	qm_txt.add_child(qm_desc)
+
+	_btn_qm = _make_btn(GameState.t("online_qm_btn"), Color("#059669"), true, 22)
+	_btn_qm.custom_minimum_size = Vector2(260.0, 62.0)
+	_btn_qm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_qm.pressed.connect(func():
+		SfxPlayer.play("ui_confirm", 0.04, -4.0)
+		_set_error("")
+		_qm_elapsed = 0.0
+		NetManager.join_quickmatch()
+	)
+	qm_row.add_child(_btn_qm)
+
 	# Create Room card (left)
 	_create_card = PanelContainer.new()
-	_create_card.position = Vector2(180.0, 210.0)
-	_create_card.size = Vector2(430.0, 316.0)
-	_create_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 20, 26, Color(0.020, 0.070, 0.155, 0.90)))
+	_create_card.position = Vector2(180.0, 304.0)
+	_create_card.size = Vector2(446.0, 290.0)
+	_create_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 20, 22, Color(0.020, 0.070, 0.155, 0.90)))
 	_ui_root.add_child(_create_card)
 
 	var c_box := VBoxContainer.new()
@@ -150,9 +210,9 @@ func _build_ui() -> void:
 
 	# Join Room card (right)
 	_join_card = PanelContainer.new()
-	_join_card.position = Vector2(670.0, 210.0)
-	_join_card.size = Vector2(430.0, 316.0)
-	_join_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#f59e0b"), 20, 26, Color(0.024, 0.068, 0.148, 0.90)))
+	_join_card.position = Vector2(654.0, 304.0)
+	_join_card.size = Vector2(446.0, 290.0)
+	_join_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#f59e0b"), 20, 22, Color(0.024, 0.068, 0.148, 0.90)))
 	_ui_root.add_child(_join_card)
 
 	var j_box := VBoxContainer.new()
@@ -242,6 +302,52 @@ func _build_ui() -> void:
 	_room_card.visible = false
 	_room_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#4ade80"), 22, 28, Color(0.018, 0.068, 0.148, 0.92)))
 	_ui_root.add_child(_room_card)
+
+	# Quickmatch Searching Card (centered)
+	_qm_search_card = PanelContainer.new()
+	_qm_search_card.position = Vector2(360.0, 204.0)
+	_qm_search_card.size = Vector2(560.0, 320.0)
+	_qm_search_card.visible = false
+	_qm_search_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#10b981"), 22, 28, Color(0.014, 0.072, 0.118, 0.94)))
+	_ui_root.add_child(_qm_search_card)
+
+	var qs_box := VBoxContainer.new()
+	qs_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	qs_box.add_theme_constant_override("separation", 18)
+	_qm_search_card.add_child(qs_box)
+
+	var qs_title := Label.new()
+	qs_title.text = GameState.t("online_qm_searching")
+	qs_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	GameState.apply_font(qs_title, 28, true)
+	qs_title.add_theme_color_override("font_color", Color("#6ee7b7"))
+	qs_box.add_child(qs_title)
+
+	_qm_timer_lbl = Label.new()
+	_qm_timer_lbl.text = "0:00"
+	_qm_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_qm_timer_lbl.text_direction = Control.TEXT_DIRECTION_LTR
+	GameState.apply_font(_qm_timer_lbl, 42, true)
+	_qm_timer_lbl.add_theme_color_override("font_color", Color("#fef08a"))
+	qs_box.add_child(_qm_timer_lbl)
+
+	var qs_hint := Label.new()
+	qs_hint.text = GameState.t("online_qm_hint")
+	qs_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	qs_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	GameState.apply_font(qs_hint, 15, false)
+	qs_hint.add_theme_color_override("font_color", Color("#d1fae5"))
+	qs_box.add_child(qs_hint)
+
+	_btn_qm_cancel = _make_btn(GameState.t("online_qm_cancel"), Color("#475569"), false, 18)
+	_btn_qm_cancel.custom_minimum_size = Vector2(220.0, 50.0)
+	_btn_qm_cancel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_btn_qm_cancel.pressed.connect(func():
+		SfxPlayer.play("ui_move", 0.04, -6.0)
+		NetManager.cancel_quickmatch()
+		_refresh_view()
+	)
+	qs_box.add_child(_btn_qm_cancel)
 
 	var r_box := VBoxContainer.new()
 	r_box.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -622,18 +728,44 @@ func _on_room_error(reason: String) -> void:
 	_refresh_view()
 
 
+func _on_qm_queued(_waiting: int) -> void:
+	_qm_elapsed = 0.0
+	_set_error("")
+	_refresh_view()
+
+
+func _on_qm_cancelled() -> void:
+	_refresh_view()
+
+
+func _on_qm_matched(_code: String, _slot: int) -> void:
+	if _navigated_out:
+		return
+	_navigated_out = true
+	GameState.game_mode = GameState.GameMode.VS_ONLINE
+	SfxPlayer.play("round_bell", 0.02, -5.0)
+	enter_online_select.emit()
+
+
 func _refresh_view() -> void:
 	var in_room: bool = (NetManager.state == NetManager.State.IN_ROOM and NetManager.room_code != "")
+	var in_qm: bool = NetManager.in_quickmatch and not in_room
 	var ready: bool = (NetManager.state == NetManager.State.CONNECTED)
 	var offline: bool = (NetManager.state == NetManager.State.OFFLINE)
-	if in_room and _keypad_overlay != null:
+	if (in_room or in_qm) and _keypad_overlay != null:
 		_keypad_overlay.visible = false
+	if _qm_card != null:
+		_qm_card.visible = not in_room and not in_qm
+	if _qm_search_card != null:
+		_qm_search_card.visible = in_qm
 	if _create_card != null:
-		_create_card.visible = not in_room
+		_create_card.visible = not in_room and not in_qm
 	if _join_card != null:
-		_join_card.visible = not in_room
+		_join_card.visible = not in_room and not in_qm
 	if _room_card != null:
 		_room_card.visible = in_room
+	if _btn_qm != null:
+		_btn_qm.disabled = not ready
 	if _btn_create != null:
 		_btn_create.disabled = not ready
 	if _btn_join != null:
@@ -641,7 +773,7 @@ func _refresh_view() -> void:
 	if _btn_retry != null:
 		_btn_retry.visible = offline
 	if _btn_back != null:
-		_btn_back.visible = not in_room
+		_btn_back.visible = not in_room and not in_qm
 	_refresh_keypad_view()
 	queue_redraw()
 
@@ -665,6 +797,10 @@ func _sync_viewport_layout() -> void:
 
 func _process(dt: float) -> void:
 	anim_t += dt
+	if NetManager.in_quickmatch and _qm_timer_lbl != null:
+		_qm_elapsed += dt
+		var secs: int = int(_qm_elapsed)
+		_qm_timer_lbl.text = "%d:%02d" % [secs / 60, secs % 60]
 	if _copied_timer > 0.0:
 		_copied_timer -= dt
 		if _copied_timer <= 0.0 and _btn_copy != null:

@@ -112,7 +112,7 @@ var _rec_meta: Dictionary = {}
 var _pending_just_p1: Dictionary = {}
 var _pending_just_p2: Dictionary = {}
 
-# Online 1v1 lockstep state
+# Online 1v1 rollback netcode state
 var is_online: bool = false
 var _online_waiting_round: bool = false
 var _online_rematch_local: bool = false
@@ -120,6 +120,9 @@ var _online_rematch_remote: bool = false
 var _online_stall_timer: float = 0.0
 var _online_disconnected: bool = false
 var _online_signals_connected: bool = false
+var _is_resimulating: bool = false
+var _rb_snapshots: Dictionary = {}
+var _rb_last_checksum_tick: int = -1
 
 # Phase 1 Cinematic Post-FX, Foreground Parallax & Lens Ink state
 var fg_layer: _ForegroundLayer = null
@@ -337,6 +340,9 @@ func _start_new_match() -> void:
 	_online_rematch_remote = false
 	_online_stall_timer = 0.0
 	_online_disconnected = false
+	_is_resimulating = false
+	_rb_snapshots.clear()
+	_rb_last_checksum_tick = -1
 	if is_online:
 		_connect_online_signals()
 		var cfg: Dictionary = NetManager.match_cfg
@@ -608,6 +614,9 @@ func _start_round(is_first: bool) -> void:
 	intro_cine_active = false
 	_online_waiting_round = false
 	_online_stall_timer = 0.0
+	_is_resimulating = false
+	_rb_snapshots.clear()
+	_rb_last_checksum_tick = -1
 	if hud != null:
 		hud.online_syncing = false
 		hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
@@ -891,6 +900,7 @@ func _process(raw_dt: float) -> void:
 			while _sim_accum >= FIXED_DT and substeps < 3 and phase == Phase.FIGHTING:
 				if is_online:
 					if not OnlineBattleSync.step_fighting_tick(self):
+						_sim_accum = minf(_sim_accum, FIXED_DT)
 						break
 					_sim_accum -= FIXED_DT
 					substeps += 1
@@ -923,6 +933,9 @@ func _process(raw_dt: float) -> void:
 
 		Phase.STAGE_TRANSITION:
 			if is_online:
+				if not trans_stage_swapped:
+					NetManager.poll_transport()
+					OnlineBattleSync.perform_rollback_if_needed(self)
 				_sim_accum += dt
 				var t_steps: int = 0
 				while _sim_accum >= FIXED_DT and t_steps < 3 and phase == Phase.STAGE_TRANSITION:
@@ -933,6 +946,9 @@ func _process(raw_dt: float) -> void:
 				_step_stage_transition(dt)
 
 		Phase.ROUND_OVER:
+			if is_online and phase_timer > 2.20:
+				NetManager.poll_transport()
+				OnlineBattleSync.perform_rollback_if_needed(self)
 			phase_timer -= dt
 			p1.step_fighter(dt, {}, p2, false)
 			p2.step_fighter(dt, {}, p1, false)
@@ -1261,7 +1277,8 @@ func _check_tentacle_clash() -> void:
 		BattleCinematics.pulse_camera(self, mid, 0.14, dir_x * 0.036, 0.34)
 		_trigger_impact_frame(0.050, Color("#ffd166"), false, 0.010)
 		_trigger_shockwave(mid, 0.028, 0.56, 0.30)
-		stage.scatter_wildlife(mid, 1.15)
+		if not _is_resimulating:
+			stage.scatter_wildlife(mid, 1.15)
 		SfxPlayer.play("clash", 0.05, -3.0, -1.0, mid.x)
 		SfxPlayer.rumble(0, 0.5, 0.7, 0.16)
 		SfxPlayer.rumble(1, 0.5, 0.7, 0.16)
@@ -1559,7 +1576,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_guard_crush"), Color("#fb7185"), hit_pt.x, "", 0.72, kb_dir)
 			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#fb7185"), 0.28, 0.50)
 			BattleCinematics.pulse_camera(self, hit_pt, 0.13, kb_dir * 0.044, 0.34)
-			stage.scatter_wildlife(hit_pt, 1.0)
+			if not _is_resimulating:
+				stage.scatter_wildlife(hit_pt, 1.0)
 		elif is_punish:
 			vfx.spawn("counter_flash", hit_pt, Color("#ff4d6d"))
 			_trigger_impact_frame(0.052, Color("#ff4d6d"), false, 0.008)
@@ -1568,7 +1586,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_punish"), Color("#ff4d6d"), hit_pt.x, "", 0.76, kb_dir)
 			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#ff4d6d"), 0.28, 0.52)
 			BattleCinematics.pulse_camera(self, hit_pt, 0.14, kb_dir * 0.045, 0.36)
-			stage.scatter_wildlife(hit_pt, 1.05)
+			if not _is_resimulating:
+				stage.scatter_wildlife(hit_pt, 1.05)
 		elif is_heavy and is_counter:
 			vfx.spawn("counter_flash", hit_pt, Color("#fde047"))
 			_trigger_impact_frame(0.050, Color("#fde047"), false, 0.007)
@@ -1577,9 +1596,11 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_counter"), Color("#fde047"), hit_pt.x, "", 0.72, kb_dir)
 			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#fde047"), 0.28, 0.56)
 			BattleCinematics.pulse_camera(self, hit_pt, 0.14, kb_dir * 0.048, 0.38)
-			stage.scatter_wildlife(hit_pt, 1.0)
+			if not _is_resimulating:
+				stage.scatter_wildlife(hit_pt, 1.0)
 		elif is_heavy or is_super:
-			stage.scatter_wildlife(hit_pt, 0.75)
+			if not _is_resimulating:
+				stage.scatter_wildlife(hit_pt, 0.75)
 			if is_super:
 				_trigger_shockwave(hit_pt, 0.022, 0.48, 0.28)
 		if is_heavy and active_stage_id == GameState.StageId.SUNKEN_GALLEON:
@@ -1607,8 +1628,9 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		if outcome == "ko":
 			var atk_wins_after: int = (p1_wins + 1) if attacker == p1 else (p2_wins + 1)
 			var is_match_ko: bool = (not is_training) and (atk_wins_after >= rounds_to_win)
-			stage.trigger_ko_finish(hit_pt, attacker.data["colors"]["accent"])
-			stage.scatter_wildlife(hit_pt, 1.4)
+			if not _is_resimulating:
+				stage.trigger_ko_finish(hit_pt, attacker.data["colors"]["accent"])
+				stage.scatter_wildlife(hit_pt, 1.4)
 			_trigger_impact_frame(0.085 if is_match_ko else 0.055, attacker.data["colors"]["accent"], is_match_ko, 0.016 if is_match_ko else 0.010)
 			_trigger_shockwave(hit_pt, 0.038 if is_match_ko else 0.026, 0.85, 0.42)
 			_trigger_lens_ink(attacker.data["colors"]["ink"], 7 if is_match_ko else 4)
@@ -1673,10 +1695,12 @@ func _on_super_triggered(attacker: Fighter) -> void:
 	_trigger_shockwave(sup_pt, 0.026, 0.68, 0.32)
 	_trigger_impact_frame(0.038, attacker.data["colors"]["accent"], false, 0.007)
 	_trigger_lens_ink(attacker.data["colors"]["ink"], 3)
-	stage.scatter_wildlife(sup_pt, 1.35)
+	if not _is_resimulating:
+		stage.scatter_wildlife(sup_pt, 1.35)
 	SfxPlayer.duck_music(0.95)
 	SfxPlayer.rumble(attacker.player_idx, 0.5, 0.8, 0.26)
-	stage.trigger_super_flash(attacker.data["colors"]["accent"])
+	if not _is_resimulating:
+		stage.trigger_super_flash(attacker.data["colors"]["accent"])
 	BattleCinematics.trigger_sumi_wash(self, attacker.position + Vector2(0.0, -64.0), attacker.data["colors"]["accent"], 0.36, 0.56)
 	BattleCinematics.pulse_camera(self, attacker.position + Vector2(0.0, -64.0), 0.14, float(attacker.facing) * 0.045, 0.36)
 	SfxPlayer.play_stinger("super")
@@ -1843,8 +1867,9 @@ func _step_projectiles(dt: float) -> void:
 							var k_ink: Color = owner_f.data["colors"]["ink"] if owner_f != null else Color("#1b1336")
 							var p_wins_after: int = (p1_wins + 1) if owner_f == p1 else (p2_wins + 1)
 							var p_is_match_ko: bool = (not is_training) and (p_wins_after >= rounds_to_win)
-							stage.trigger_ko_finish(proj.position, k_acc)
-							stage.scatter_wildlife(proj.position, 1.4)
+							if not _is_resimulating:
+								stage.trigger_ko_finish(proj.position, k_acc)
+								stage.scatter_wildlife(proj.position, 1.4)
 							_trigger_impact_frame(0.085 if p_is_match_ko else 0.055, k_acc, p_is_match_ko, 0.016 if p_is_match_ko else 0.010)
 							_trigger_shockwave(proj.position, 0.038 if p_is_match_ko else 0.026, 0.85, 0.42)
 							_trigger_lens_ink(k_ink, 7 if p_is_match_ko else 4)

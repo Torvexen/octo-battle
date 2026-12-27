@@ -34,8 +34,8 @@ const CODE_RE = /^[A-Z2-9]{4}$/;
 const ROOM_IDLE_TTL_MS = 30 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 60 * 1000;
 const HEARTBEAT_INTERVAL_MS = 30 * 1000;
-const MAX_PAYLOAD_BYTES = 4096;
-const MAX_RELAY_BYTES = 1024;
+const MAX_PAYLOAD_BYTES = 12288;
+const MAX_RELAY_BYTES = 8192;
 const MAX_ROOMS = 500;
 const RATE_LIMIT_PER_SEC = Number(process.env.RATE_LIMIT_PER_SEC || 240);
 const FORBIDDEN_KEYS = ['"__proto__"', '"constructor"', '"prototype"'];
@@ -47,6 +47,11 @@ const RELAY_TYPES = new Set([
   "cs",
   "rematch",
   "back_select",
+  "rtc_offer",
+  "rtc_answer",
+  "rtc_ice",
+  "p2p_ping",
+  "p2p_pong",
 ]);
 
 const DEFAULT_ALLOWED_ORIGINS = [
@@ -64,6 +69,15 @@ const EFFECTIVE_ORIGINS =
 
 /** @type {Map<string, { host: any, guest: any, lastActive: number }>} */
 const rooms = new Map();
+/** @type {Array<any>} */
+const quickmatchQueue = [];
+
+function removeFromQuickmatch(ws) {
+  const idx = quickmatchQueue.indexOf(ws);
+  if (idx >= 0) {
+    quickmatchQueue.splice(idx, 1);
+  }
+}
 
 function isOriginAllowed(originHeader) {
   if (!originHeader || originHeader === "null") {
@@ -105,6 +119,7 @@ function sendJson(ws, obj) {
 }
 
 function removeFromRoom(ws) {
+  removeFromQuickmatch(ws);
   const code = ws._roomCode;
   if (!code) {
     return;
@@ -153,14 +168,28 @@ const server = http.createServer((req, res) => {
     req.url?.startsWith("/health?")
   ) {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+    res.end(
+      JSON.stringify({
+        ok: true,
+        rooms: rooms.size,
+        queue: quickmatchQueue.length,
+      }),
+    );
     return;
   }
   res.writeHead(404, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ ok: false, error: "not_found" }));
 });
 
-const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD_BYTES });
+server.on("connection", (socket) => {
+  socket.setNoDelay(true);
+});
+
+const wss = new WebSocketServer({
+  server,
+  maxPayload: MAX_PAYLOAD_BYTES,
+  perMessageDeflate: false,
+});
 
 wss.on("connection", (ws, req) => {
   if (!isOriginAllowed(req?.headers?.origin)) {
@@ -253,6 +282,44 @@ wss.on("connection", (ws, req) => {
       if (room.host && room.host.readyState === 1) {
         sendJson(room.host, { t: "peer_joined", code });
       }
+      return;
+    }
+
+    if (msg.t === "qm_cancel") {
+      removeFromQuickmatch(ws);
+      sendJson(ws, { t: "qm_cancelled" });
+      return;
+    }
+
+    if (msg.t === "qm_join") {
+      removeFromRoom(ws);
+      while (quickmatchQueue.length > 0 && quickmatchQueue[0].readyState !== 1) {
+        quickmatchQueue.shift();
+      }
+      if (quickmatchQueue.length > 0) {
+        const waiter = quickmatchQueue.shift();
+        if (rooms.size >= MAX_ROOMS) {
+          quickmatchQueue.unshift(waiter);
+          sendJson(ws, { t: "error", reason: "server_full" });
+          return;
+        }
+        const code = generateCode();
+        if (!code) {
+          quickmatchQueue.unshift(waiter);
+          sendJson(ws, { t: "error", reason: "server_full" });
+          return;
+        }
+        rooms.set(code, { host: waiter, guest: ws, lastActive: now });
+        waiter._roomCode = code;
+        waiter._slot = 0;
+        ws._roomCode = code;
+        ws._slot = 1;
+        sendJson(waiter, { t: "qm_matched", code, slot: 0 });
+        sendJson(ws, { t: "qm_matched", code, slot: 1 });
+        return;
+      }
+      quickmatchQueue.push(ws);
+      sendJson(ws, { t: "qm_queued", waiting: quickmatchQueue.length });
       return;
     }
 

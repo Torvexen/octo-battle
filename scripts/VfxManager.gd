@@ -21,6 +21,7 @@ var transition_tunnel: Dictionary = {}
 var _was_non_empty: bool = false
 var _is_web: bool = false
 var paused: bool = false
+var resim_muted: bool = false
 var _shard_poly: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 
 
@@ -104,6 +105,8 @@ func _spawn_light_pulse(pos: Vector2, col: Color, radius: float, alpha: float, l
 
 ## Spawns a named VFX burst, ring, streak cluster, elemental explosion, or styled combat callout at pos.
 func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
+	if resim_muted:
+		return
 	match kind:
 		"hit_light":
 			_spawn_streaks(pos, col, 9, 340.0)

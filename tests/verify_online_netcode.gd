@@ -137,6 +137,9 @@ func _run() -> void:
 	host.begin_round_lockstep(1, 2)
 	guest.begin_round_lockstep(1, 2)
 
+	var rb_sync_cls = load("res://scripts/OnlineBattleSync.gd")
+	var h_snaps: Dictionary = {}
+	var g_snaps: Dictionary = {}
 	for t in range(TEST_TICKS):
 		var h_inp: Dictionary = {
 			"move_x": 1.0 if (t < 110 or (t >= 160 and t < 240)) else 0.0,
@@ -160,17 +163,69 @@ func _run() -> void:
 			await _poll_both(host, guest, 1)
 			w += 1
 		if not host.can_step_tick() or not guest.can_step_tick():
-			_chk(false, "Lockstep stalled at tick %d" % t)
+			_chk(false, "Rollback stalled at tick %d" % t)
 			break
 
+		if host.pending_rollback_tick >= 0 and h_snaps.has(host.pending_rollback_tick):
+			var hrbt: int = host.pending_rollback_tick
+			var hend: int = host.match_tick
+			a_h._is_resimulating = true
+			rb_sync_cls.load_arena_state(a_h, h_snaps[hrbt])
+			for hrt in range(hrbt, hend):
+				h_snaps[hrt] = rb_sync_cls.save_arena_state(a_h)
+				var hrp: Dictionary = host.get_inputs_for_tick(hrt)
+				a_h._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(hrp["p1"]), replay_cls.unpack_input(hrp["p2"]))
+			a_h._is_resimulating = false
+			host.clear_pending_rollback(hend - hrbt)
+
+		if guest.pending_rollback_tick >= 0 and g_snaps.has(guest.pending_rollback_tick):
+			var grbt: int = guest.pending_rollback_tick
+			var gend: int = guest.match_tick
+			a_g._is_resimulating = true
+			rb_sync_cls.load_arena_state(a_g, g_snaps[grbt])
+			for grt in range(grbt, gend):
+				g_snaps[grt] = rb_sync_cls.save_arena_state(a_g)
+				var grp: Dictionary = guest.get_inputs_for_tick(grt)
+				a_g._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(grp["p1"]), replay_cls.unpack_input(grp["p2"]))
+			a_g._is_resimulating = false
+			guest.clear_pending_rollback(gend - grbt)
+
+		h_snaps[host.match_tick] = rb_sync_cls.save_arena_state(a_h)
+		g_snaps[guest.match_tick] = rb_sync_cls.save_arena_state(a_g)
 		var ph: Dictionary = host.pop_tick_inputs()
 		var pg: Dictionary = guest.pop_tick_inputs()
 		a_h._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(ph["p1"]), replay_cls.unpack_input(ph["p2"]))
 		a_g._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(pg["p1"]), replay_cls.unpack_input(pg["p2"]))
-		if t % 30 == 0:
-			host.send_checksum(t, a_h._compute_sync_checksum())
-			guest.send_checksum(t, a_g._compute_sync_checksum())
-			await _poll_both(host, guest, 1)
+		await _poll_both(host, guest, 1)
+
+	# Drain trailing inputs and run final convergence rollback + confirmed checksum check
+	for _drain in range(12):
+		await _poll_both(host, guest, 1)
+	if host.pending_rollback_tick >= 0 and h_snaps.has(host.pending_rollback_tick):
+		var hrbt2: int = host.pending_rollback_tick
+		var hend2: int = host.match_tick
+		a_h._is_resimulating = true
+		rb_sync_cls.load_arena_state(a_h, h_snaps[hrbt2])
+		for hrt2 in range(hrbt2, hend2):
+			h_snaps[hrt2] = rb_sync_cls.save_arena_state(a_h)
+			var hrp2: Dictionary = host.get_inputs_for_tick(hrt2)
+			a_h._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(hrp2["p1"]), replay_cls.unpack_input(hrp2["p2"]))
+		a_h._is_resimulating = false
+		host.clear_pending_rollback(hend2 - hrbt2)
+	if guest.pending_rollback_tick >= 0 and g_snaps.has(guest.pending_rollback_tick):
+		var grbt2: int = guest.pending_rollback_tick
+		var gend2: int = guest.match_tick
+		a_g._is_resimulating = true
+		rb_sync_cls.load_arena_state(a_g, g_snaps[grbt2])
+		for grt2 in range(grbt2, gend2):
+			g_snaps[grt2] = rb_sync_cls.save_arena_state(a_g)
+			var grp2: Dictionary = guest.get_inputs_for_tick(grt2)
+			a_g._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(grp2["p1"]), replay_cls.unpack_input(grp2["p2"]))
+		a_g._is_resimulating = false
+		guest.clear_pending_rollback(gend2 - grbt2)
+	host.send_checksum(TEST_TICKS, a_h._compute_sync_checksum())
+	guest.send_checksum(TEST_TICKS, a_g._compute_sync_checksum())
+	await _poll_both(host, guest, 3)
 
 	var pos_err: float = maxf(a_h.p1.position.distance_to(a_g.p1.position), a_h.p2.position.distance_to(a_g.p2.position))
 	var hp_err: float = maxf(absf(a_h.p1.hp - a_g.p1.hp), absf(a_h.p2.hp - a_g.p2.hp))
@@ -275,6 +330,273 @@ func _run() -> void:
 	cs.queue_free()
 	nm_auto.disconnect_session()
 	print("ONLINE_MOBILE_UX_CHECKS_OK")
+
+	# 7. Rollback Misprediction & Bit-Exact Convergence vs Offline Ground Truth
+	var rb_cls = load("res://scripts/OnlineBattleSync.gd")
+	var a_rb_h = arena_cls.new()
+	var a_rb_g = arena_cls.new()
+	var a_ref = arena_cls.new()
+	root.add_child(a_rb_h)
+	root.add_child(a_rb_g)
+	root.add_child(a_ref)
+	await process_frame
+	await process_frame
+
+	seed(77777)
+	a_rb_h.p1.setup(0, 0, false, 360.0, 1, 0, false)
+	a_rb_h.p2.setup(1, 6, false, 920.0, -1, 1, false)
+	a_rb_h.p1.finish_round_intro()
+	a_rb_h.p2.finish_round_intro()
+	a_rb_h.phase = arena_cls.Phase.FIGHTING
+
+	seed(77777)
+	a_rb_g.p1.setup(0, 0, false, 360.0, 1, 0, false)
+	a_rb_g.p2.setup(1, 6, false, 920.0, -1, 1, false)
+	a_rb_g.p1.finish_round_intro()
+	a_rb_g.p2.finish_round_intro()
+	a_rb_g.phase = arena_cls.Phase.FIGHTING
+
+	seed(77777)
+	a_ref.p1.setup(0, 0, false, 360.0, 1, 0, false)
+	a_ref.p2.setup(1, 6, false, 920.0, -1, 1, false)
+	a_ref.p1.finish_round_intro()
+	a_ref.p2.finish_round_intro()
+	a_ref.phase = arena_cls.Phase.FIGHTING
+
+	var rb_nm_h = net_cls.new()
+	var rb_nm_g = net_cls.new()
+	rb_nm_h.local_slot = 0
+	rb_nm_g.local_slot = 1
+	rb_nm_h.begin_round_rollback(1, 1)
+	rb_nm_g.begin_round_rollback(1, 1)
+
+	var rb_h_snaps: Dictionary = {}
+	var rb_g_snaps: Dictionary = {}
+	var q_h_to_g: Array = [] # [{deliver_tick, msg}]
+	var q_g_to_h: Array = []
+	var rb_total_ticks: int = 240
+	var rb_h_count: int = 0
+	var rb_g_count: int = 0
+	var h_inputs_all: Array[int] = []
+	var g_inputs_all: Array[int] = []
+	h_inputs_all.resize(rb_total_ticks + 4)
+	g_inputs_all.resize(rb_total_ticks + 4)
+	h_inputs_all.fill(0)
+	g_inputs_all.fill(0)
+
+	for t in range(rb_total_ticks):
+		var h_dict: Dictionary = {
+			"move_x": 1.0 if (t < 80 or (t >= 110 and t < 180)) else -1.0,
+			"light_just": (t % 17 == 4),
+			"heavy_just": (t % 31 == 9),
+			"special_just": (t % 53 == 14),
+			"stance_just": (t == 60 or t == 140),
+			"dash_just": (t == 30 or t == 155),
+		}
+		var g_dict: Dictionary = {
+			"move_x": -1.0 if (t < 75 or (t >= 120 and t < 190)) else 1.0,
+			"block_held": (t >= 85 and t < 115),
+			"light_just": (t % 19 == 6),
+			"heavy_just": (t % 29 == 11),
+			"special_just": (t % 47 == 16),
+			"stance_just": (t == 50 or t == 130),
+		}
+		var hb: int = replay_cls.pack_input(h_dict)
+		var gb: int = replay_cls.pack_input(g_dict)
+		var target_t: int = t + 1
+		h_inputs_all[target_t] = hb
+		g_inputs_all[target_t] = gb
+
+		rb_nm_h._local_buf[target_t] = hb
+		rb_nm_g._local_buf[target_t] = gb
+		var h_arr: Array[int] = []
+		var g_arr: Array[int] = []
+		for k in range(5):
+			h_arr.append(int(rb_nm_h._local_buf.get(target_t - k, 0)))
+			g_arr.append(int(rb_nm_g._local_buf.get(target_t - k, 0)))
+		var lag_h: int = 3 + (t % 3)
+		var lag_g: int = 3 + ((t + 1) % 3)
+		q_h_to_g.append({"at": t + lag_h, "msg": {"t": "i", "f": target_t, "b": h_arr, "a": rb_nm_h.last_confirmed_remote_tick}})
+		q_g_to_h.append({"at": t + lag_g, "msg": {"t": "i", "f": target_t, "b": g_arr, "a": rb_nm_g.last_confirmed_remote_tick}})
+
+		# Deliver delayed packets to Host & Guest
+		var qi: int = q_g_to_h.size() - 1
+		while qi >= 0:
+			if int(q_g_to_h[qi]["at"]) <= t:
+				rb_nm_h._handle_packet(JSON.stringify(q_g_to_h[qi]["msg"]))
+				q_g_to_h.remove_at(qi)
+			qi -= 1
+		qi = q_h_to_g.size() - 1
+		while qi >= 0:
+			if int(q_h_to_g[qi]["at"]) <= t:
+				rb_nm_g._handle_packet(JSON.stringify(q_h_to_g[qi]["msg"]))
+				q_h_to_g.remove_at(qi)
+			qi -= 1
+
+		# Perform rollback on Host if mispredicted
+		if rb_nm_h.pending_rollback_tick >= 0 and rb_h_snaps.has(rb_nm_h.pending_rollback_tick):
+			var rbt: int = rb_nm_h.pending_rollback_tick
+			var end_t: int = rb_nm_h.match_tick
+			a_rb_h._is_resimulating = true
+			rb_cls.load_arena_state(a_rb_h, rb_h_snaps[rbt])
+			for rt in range(rbt, end_t):
+				rb_h_snaps[rt] = rb_cls.save_arena_state(a_rb_h)
+				var rp: Dictionary = rb_nm_h.get_inputs_for_tick(rt)
+				a_rb_h._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(rp["p1"]), replay_cls.unpack_input(rp["p2"]))
+			a_rb_h._is_resimulating = false
+			rb_nm_h.clear_pending_rollback(end_t - rbt)
+			rb_h_count += 1
+
+		# Perform rollback on Guest if mispredicted
+		if rb_nm_g.pending_rollback_tick >= 0 and rb_g_snaps.has(rb_nm_g.pending_rollback_tick):
+			var rbt2: int = rb_nm_g.pending_rollback_tick
+			var end_t2: int = rb_nm_g.match_tick
+			a_rb_g._is_resimulating = true
+			rb_cls.load_arena_state(a_rb_g, rb_g_snaps[rbt2])
+			for rt2 in range(rbt2, end_t2):
+				rb_g_snaps[rt2] = rb_cls.save_arena_state(a_rb_g)
+				var rp2: Dictionary = rb_nm_g.get_inputs_for_tick(rt2)
+				a_rb_g._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(rp2["p1"]), replay_cls.unpack_input(rp2["p2"]))
+			a_rb_g._is_resimulating = false
+			rb_nm_g.clear_pending_rollback(end_t2 - rbt2)
+			rb_g_count += 1
+
+		rb_h_snaps[rb_nm_h.match_tick] = rb_cls.save_arena_state(a_rb_h)
+		rb_g_snaps[rb_nm_g.match_tick] = rb_cls.save_arena_state(a_rb_g)
+		var ph_rb: Dictionary = rb_nm_h.pop_tick_inputs()
+		var pg_rb: Dictionary = rb_nm_g.pop_tick_inputs()
+		a_rb_h._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(ph_rb["p1"]), replay_cls.unpack_input(ph_rb["p2"]))
+		a_rb_g._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(pg_rb["p1"]), replay_cls.unpack_input(pg_rb["p2"]))
+		a_ref._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(h_inputs_all[t]), replay_cls.unpack_input(g_inputs_all[t]))
+
+	# Flush remaining in-flight packets and run final rollback convergence
+	for item in q_g_to_h:
+		rb_nm_h._handle_packet(JSON.stringify(item["msg"]))
+	for item in q_h_to_g:
+		rb_nm_g._handle_packet(JSON.stringify(item["msg"]))
+	if rb_nm_h.pending_rollback_tick >= 0 and rb_h_snaps.has(rb_nm_h.pending_rollback_tick):
+		var rbt_f: int = rb_nm_h.pending_rollback_tick
+		var end_f: int = rb_nm_h.match_tick
+		a_rb_h._is_resimulating = true
+		rb_cls.load_arena_state(a_rb_h, rb_h_snaps[rbt_f])
+		for rt_f in range(rbt_f, end_f):
+			rb_h_snaps[rt_f] = rb_cls.save_arena_state(a_rb_h)
+			var rp_f: Dictionary = rb_nm_h.get_inputs_for_tick(rt_f)
+			a_rb_h._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(rp_f["p1"]), replay_cls.unpack_input(rp_f["p2"]))
+		a_rb_h._is_resimulating = false
+		rb_nm_h.clear_pending_rollback(end_f - rbt_f)
+		rb_h_count += 1
+	if rb_nm_g.pending_rollback_tick >= 0 and rb_g_snaps.has(rb_nm_g.pending_rollback_tick):
+		var rbt_f2: int = rb_nm_g.pending_rollback_tick
+		var end_f2: int = rb_nm_g.match_tick
+		a_rb_g._is_resimulating = true
+		rb_cls.load_arena_state(a_rb_g, rb_g_snaps[rbt_f2])
+		for rt_f2 in range(rbt_f2, end_f2):
+			rb_g_snaps[rt_f2] = rb_cls.save_arena_state(a_rb_g)
+			var rp_f2: Dictionary = rb_nm_g.get_inputs_for_tick(rt_f2)
+			a_rb_g._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(rp_f2["p1"]), replay_cls.unpack_input(rp_f2["p2"]))
+		a_rb_g._is_resimulating = false
+		rb_nm_g.clear_pending_rollback(end_f2 - rbt_f2)
+		rb_g_count += 1
+
+	var rb_pos_err: float = maxf(a_rb_h.p1.position.distance_to(a_ref.p1.position), a_rb_h.p2.position.distance_to(a_ref.p2.position))
+	var rb_pos_err_g: float = maxf(a_rb_g.p1.position.distance_to(a_ref.p1.position), a_rb_g.p2.position.distance_to(a_ref.p2.position))
+	var rb_hp_err: float = maxf(absf(a_rb_h.p1.hp - a_ref.p1.hp), absf(a_rb_h.p2.hp - a_ref.p2.hp))
+	var rb_hp_err_g: float = maxf(absf(a_rb_g.p1.hp - a_ref.p1.hp), absf(a_rb_g.p2.hp - a_ref.p2.hp))
+	var rb_ink_err: float = maxf(absf(a_rb_h.p1.ink - a_ref.p1.ink), absf(a_rb_h.p2.ink - a_ref.p2.ink))
+	_chk(rb_h_count > 0 and rb_g_count > 0, "Rollback test must trigger real rollbacks (h=%d g=%d)" % [rb_h_count, rb_g_count])
+	_chk(rb_pos_err < 0.001 and rb_pos_err_g < 0.001, "Rollback position drift vs offline truth: h=%.4f g=%.4f" % [rb_pos_err, rb_pos_err_g])
+	_chk(rb_hp_err < 0.001 and rb_hp_err_g < 0.001, "Rollback HP drift vs offline truth: h=%.4f g=%.4f" % [rb_hp_err, rb_hp_err_g])
+	_chk(rb_ink_err < 0.001, "Rollback Ink drift vs offline truth: %.4f" % rb_ink_err)
+	print("ONLINE_ROLLBACK_OK ticks=%d rb_h=%d rb_g=%d pos_err=%.5f hp_err=%.5f ink_err=%.5f" % [rb_total_ticks, rb_h_count, rb_g_count, maxf(rb_pos_err, rb_pos_err_g), maxf(rb_hp_err, rb_hp_err_g), rb_ink_err])
+	a_rb_h.queue_free()
+	a_rb_g.queue_free()
+	a_ref.queue_free()
+	rb_nm_h.free()
+	rb_nm_g.free()
+
+	# 8. Quickmatch FIFO Queue & Cancel
+	var qm1 = net_cls.new()
+	var qm2 = net_cls.new()
+	root.add_child(qm1)
+	root.add_child(qm2)
+	qm1.connect_to_server(TEST_URL)
+	qm2.connect_to_server(TEST_URL)
+	wait_conn = 0
+	while (qm1.state != qm1.State.CONNECTED or qm2.state != qm2.State.CONNECTED) and wait_conn < 180:
+		await _poll_both(qm1, qm2, 1)
+		wait_conn += 1
+	var qm_cancelled_flag: Array[bool] = [false]
+	qm1.quickmatch_cancelled.connect(func(): qm_cancelled_flag[0] = true)
+	qm1.join_quickmatch()
+	wait_r = 0
+	while not qm1.in_quickmatch and wait_r < 120:
+		await _poll_both(qm1, qm2, 1)
+		wait_r += 1
+	_chk(qm1.in_quickmatch, "Quickmatch must queue first player")
+	qm1.cancel_quickmatch()
+	wait_r = 0
+	while not qm_cancelled_flag[0] and wait_r < 120:
+		await _poll_both(qm1, qm2, 1)
+		wait_r += 1
+	_chk(qm_cancelled_flag[0] and not qm1.in_quickmatch, "Quickmatch cancel must dequeue player")
+
+	var qm_matched_h: Array[String] = [""]
+	var qm_matched_g: Array[String] = [""]
+	qm1.quickmatch_matched.connect(func(c: String, _s: int): qm_matched_h[0] = c)
+	qm2.quickmatch_matched.connect(func(c: String, _s: int): qm_matched_g[0] = c)
+	qm1.join_quickmatch()
+	wait_r = 0
+	while not qm1.in_quickmatch and wait_r < 120:
+		await _poll_both(qm1, qm2, 1)
+		wait_r += 1
+	qm2.join_quickmatch()
+	wait_r = 0
+	while (qm_matched_h[0] == "" or qm_matched_g[0] == "") and wait_r < 120:
+		await _poll_both(qm1, qm2, 1)
+		wait_r += 1
+	_chk(qm_matched_h[0].length() == 4 and qm_matched_h[0] == qm_matched_g[0], "Quickmatch must pair two peers into the same 4-char room")
+	_chk(qm1.local_slot == 0 and qm2.local_slot == 1, "Quickmatch FIFO must assign slot 0 to first waiter and slot 1 to second")
+	print("ONLINE_QUICKMATCH_OK code=%s" % qm_matched_h[0])
+
+	# 9. WebRTC Signaling Relay (2.5 KB SDP payload pass-through)
+	var big_sdp: String = "v=0\r\n" + "a=candidate:".repeat(210)
+	var rtc_got_offer: Array[String] = [""]
+	qm2.set_process(false)
+	qm1._send_json({"t": "rtc_offer", "sdp": big_sdp, "type": "offer"})
+	wait_r = 0
+	while rtc_got_offer[0] == "" and wait_r < 120:
+		qm1._process(0.016)
+		qm2._ws.poll()
+		while qm2._ws.get_available_packet_count() > 0:
+			var raw_pkt: String = qm2._ws.get_packet().get_string_from_utf8()
+			var p_obj: Variant = JSON.parse_string(raw_pkt)
+			if p_obj is Dictionary and str((p_obj as Dictionary).get("t", "")) == "rtc_offer":
+				rtc_got_offer[0] = str((p_obj as Dictionary).get("sdp", ""))
+		await process_frame
+		wait_r += 1
+	qm2.set_process(true)
+	_chk(rtc_got_offer[0] == big_sdp, "Relay must pass through 2.5KB rtc_offer SDP verbatim (got len=%d want=%d)" % [rtc_got_offer[0].length(), big_sdp.length()])
+	print("ONLINE_WEBRTC_SIGNAL_RELAY_OK bytes=%d" % big_sdp.length())
+	qm1.disconnect_session()
+	qm2.disconnect_session()
+	qm1.queue_free()
+	qm2.queue_free()
+
+	# 10. OnlineLobby Quickmatch UI state checks
+	var qm_lobby = lobby_cls.new()
+	root.add_child(qm_lobby)
+	await process_frame
+	_chk(qm_lobby._qm_card != null and qm_lobby._btn_qm != null and qm_lobby._qm_search_card != null, "OnlineLobby must build Quickmatch Hero and Searching cards")
+	_chk(qm_lobby._qm_card.visible and not qm_lobby._qm_search_card.visible, "OnlineLobby default state must show Quickmatch Hero and hide Searching card")
+	qm_lobby._on_qm_queued(1)
+	nm_auto.in_quickmatch = true
+	qm_lobby._refresh_view()
+	_chk(qm_lobby._qm_search_card.visible and not qm_lobby._qm_card.visible and not qm_lobby._create_card.visible, "Searching state must hide Create/Join/Quickmatch cards")
+	nm_auto.in_quickmatch = false
+	qm_lobby._refresh_view()
+	qm_lobby.queue_free()
+	print("ONLINE_LOBBY_QM_UI_OK")
 
 	a_h.queue_free()
 	a_g.queue_free()

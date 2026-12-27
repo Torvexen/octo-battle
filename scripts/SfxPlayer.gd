@@ -156,6 +156,7 @@ const VOCAL_ARCHETYPE: Dictionary = {
 }
 
 var _sfx_rng := RandomNumberGenerator.new()
+var resim_muted: bool = false
 var _streams: Dictionary = {}
 var _variant_streams: Dictionary = {}
 var _variant_cursor: Dictionary = {}
@@ -617,7 +618,7 @@ func stop_stage_ambience() -> void:
 
 ## Plays a short musical stinger ("super", "wall_break", "ko") on the dedicated stinger channel.
 func play_stinger(key: String) -> void:
-	if not _is_sfx_audible() or _stinger_player == null:
+	if resim_muted or not _is_sfx_audible() or _stinger_player == null:
 		return
 	if _is_web and not _web_audio_unlocked:
 		return
@@ -683,6 +684,8 @@ func set_combat_intensity(target: float) -> void:
 
 ## Crossfades between the current stage's standalone Base theme and its standalone Climax composition.
 func set_music_climax(active: bool) -> void:
+	if resim_muted:
+		return
 	if active == _climax_active and active == _bgm_climax_playing:
 		return
 	_climax_active = active
@@ -713,12 +716,14 @@ func set_music_muffled(muffled: bool) -> void:
 
 ## Temporarily dips BGM volume for dur seconds so announcer or KO cues stay crisp in the mix.
 func duck_music(dur: float = 0.55) -> void:
+	if resim_muted:
+		return
 	_duck_timer = maxf(_duck_timer, dur)
 
 
 ## Plays a voice announcer clip from ANNOUNCER_CLIPS with priority protection and flavor cooldown.
 func play_announcer(key: String) -> void:
-	if not _is_sfx_audible() or _announcer_player == null:
+	if resim_muted or not _is_sfx_audible() or _announcer_player == null:
 		return
 	if _is_web and not _web_audio_unlocked:
 		return
@@ -755,7 +760,7 @@ func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
 
 ## Triggers controller vibration on player_idx's connected gamepad when available.
 func rumble(player_idx: int, weak: float, strong: float, dur: float) -> void:
-	if _cached_joypads.is_empty():
+	if resim_muted or _cached_joypads.is_empty():
 		return
 	var dev: int = -1
 	if player_idx == 0:
@@ -789,6 +794,8 @@ func get_elemental_hit_key(style: String) -> String:
 
 ## Plays the character-specific elemental impact layer alongside physical strike SFX.
 func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0, world_x: float = -1.0) -> void:
+	if resim_muted:
+		return
 	var key: String = get_elemental_hit_key(style)
 	if key == "":
 		return
@@ -799,7 +806,7 @@ func play_elemental_hit(style: String, is_heavy: bool, combo_pitch: float = 1.0,
 
 ## Plays a stylized aquatic vocalization ("attack", "super", "hurt", "victory") mapped by fighter archetype.
 func play_vocal(codename: String, kind: String, world_x: float = -1.0) -> void:
-	if not _is_sfx_audible():
+	if resim_muted or not _is_sfx_audible():
 		return
 	if _is_web and not _web_audio_unlocked:
 		return
@@ -832,6 +839,8 @@ func _resolve_sfx_stream(sfx_name: String) -> AudioStream:
 
 ## Plays a pre-baked Foley SFX (or UI tone) with variant rotation, optional pitch override, and Desktop/Web 2D stereo panning.
 func play(sfx_name: String, pitch_jitter: float = 0.06, vol_db: float = -6.0, pitch_override: float = -1.0, world_x: float = -1.0) -> void:
+	if resim_muted:
+		return
 	if _is_web and not _web_audio_unlocked:
 		return
 	if not _is_sfx_audible():

@@ -40,6 +40,8 @@ static func reset(a: BattleArena) -> void:
 
 ## Triggers a behind-fighter painterly Sumi-e Ink Wash backdrop around focus_pos.
 static func trigger_sumi_wash(a: BattleArena, focus_pos: Vector2, col: Color, dur: float = 0.48, alpha_peak: float = 0.82) -> void:
+	if a._is_resimulating:
+		return
 	if a.cine_state.is_empty():
 		reset(a)
 	var strokes: Array = []
@@ -77,6 +79,8 @@ static func trigger_kinetic_call(
 	dur: float = 0.72,
 	tilt_dir: float = 1.0
 ) -> void:
+	if a._is_resimulating:
+		return
 	if a.cine_state.is_empty():
 		reset(a)
 	var is_touch: bool = GameState.is_touch_active()
@@ -96,6 +100,8 @@ static func trigger_kinetic_call(
 
 ## Requests a brief camera focus and zoom pulse on a dramatic combat beat (horizon stays level).
 static func pulse_camera(a: BattleArena, focus_pos: Vector2, zoom_boost: float, _tilt_rad: float = 0.0, dur: float = 0.34) -> void:
+	if a._is_resimulating:
+		return
 	a.cine_focus_pos = focus_pos
 	a.cine_focus_zoom = maxf(a.cine_focus_zoom, zoom_boost)
 	a.cine_focus_dur = maxf(0.10, dur)

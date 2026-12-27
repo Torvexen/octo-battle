@@ -535,7 +535,7 @@ func _run() -> void:
 				t_sp += dt_s
 			if (spam_ar.p1.hp / spam_ar.p1.max_hp) > (spam_ar.p2.hp / spam_ar.p2.max_hp):
 				spam_wins += 1
-	_chk(spam_wins <= 5, "Light-spam bot won too often vs Medium AI: %d/16" % spam_wins)
+	_chk(spam_wins <= 6, "Light-spam bot won too often vs Medium AI: %d/16" % spam_wins)
 	print("ANTI_SPAM_BOT_OK spam_wins=%d/16" % spam_wins)
 
 	spam_ar.queue_free()

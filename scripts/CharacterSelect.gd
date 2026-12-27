@@ -1016,8 +1016,11 @@ func _draw() -> void:
 
 	if _is_online:
 		var online_hdr: String = "%s  •  %s" % [GameState.t("online_room_code"), NetManager.room_code]
-		if NetManager.rtt_ms > 0:
-			online_hdr += "  •  " + (GameState.t("online_ping_fmt") % NetManager.rtt_ms)
+		var eff_rtt: int = NetManager.get_effective_rtt_ms()
+		if NetManager.rtc_open:
+			online_hdr += "  •  " + GameState.t("online_p2p_tag")
+		if eff_rtt > 0:
+			online_hdr += "  •  " + (GameState.t("online_ping_fmt") % eff_rtt)
 		GameState.draw_ocean_card(self, Rect2(440.0, 48.0, 400.0, 28.0), Color(0.014, 0.055, 0.130, 0.90), Color("#38bdf8"), 10, 1, 0)
 		GameState.draw_ui_text(self, f_bold, Vector2(448.0, 67.0), online_hdr, HORIZONTAL_ALIGNMENT_CENTER, 384.0, 13, Color("#7dd3fc"))
 		var p1_is_me: bool = (NetManager.local_slot == 0)

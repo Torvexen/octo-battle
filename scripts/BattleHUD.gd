@@ -110,6 +110,7 @@ var is_replay_mode: bool = false
 var is_online: bool = false
 var local_slot: int = 0
 var online_syncing: bool = false
+var resim_muted: bool = false
 var confirm_overlay: ColorRect
 var _confirm_panel: PanelContainer = null
 var _confirm_stay_btn: Button
@@ -382,6 +383,8 @@ func bind_fighters(f1: Fighter, f2: Fighter) -> void:
 
 ## Displays an animated center battle banner (Round X, FIGHT!, KO, or pre-fight VS banner).
 func show_banner(main_txt: String, sub_txt: String = "", col: Color = Color("#ffd166"), dur: float = 1.3, is_vs: bool = false) -> void:
+	if resim_muted:
+		return
 	banner_text = main_txt
 	banner_subtext = sub_txt
 	banner_color = col
@@ -392,6 +395,8 @@ func show_banner(main_txt: String, sub_txt: String = "", col: Color = Color("#ff
 
 ## Pushes a sleek SF6-style side combat feed badge (max 2 stacked per side to prevent visual clutter).
 func push_combat_badge(player_idx: int, label: String, col: Color) -> void:
+	if resim_muted:
+		return
 	var list: Array[Dictionary] = p1_combat_badges if player_idx == 0 else p2_combat_badges
 	list.push_front({"label": label, "col": col, "age": 0.0, "life": 1.65})
 	while list.size() > 2:
@@ -400,6 +405,8 @@ func push_combat_badge(player_idx: int, label: String, col: Color) -> void:
 
 ## Triggers the full-width anime portrait slash Cut-in when a fighter unleashes an 8-Arm Super.
 func trigger_super_cutin(attacker: Fighter) -> void:
+	if resim_muted:
+		return
 	cutin_timer = cutin_duration
 	cutin_from_left = (attacker.player_idx == 0)
 	cutin_portrait = p1_portrait if attacker.player_idx == 0 else p2_portrait
@@ -1546,12 +1553,16 @@ class _HudDrawCanvas extends Control:
 		_draw_arm_status_bar(Vector2(720.0, 70.0), hud.p2.arm_system, false, f_reg, hud.p2.arm_stance)
 		_draw_trait_gauge(Vector2(720.0, 88.0), hud.p2, false, f_bold)
 
-		# --- ONLINE 1v1 PING PILL & LOCAL PLAYER INDICATOR ---
+		# --- ONLINE 1v1 TRANSPORT / PING / ROLLBACK PILL & LOCAL PLAYER INDICATOR ---
 		if hud.is_online:
-			var rtt: int = NetManager.rtt_ms
-			var p_col: Color = Color("#4ade80") if (rtt > 0 and rtt < 80) else (Color("#fbbf24") if rtt < 150 else Color("#fb7185"))
-			var ping_txt: String = (GameState.t("online_ping_fmt") % rtt) if rtt > 0 else "-- ms"
-			var pp := Rect2(592.0, 72.0, 96.0, 22.0)
+			var rtt: int = NetManager.get_effective_rtt_ms()
+			var is_p2p: bool = NetManager.rtc_open
+			var p_col: Color = Color("#4ade80") if (is_p2p or (rtt > 0 and rtt < 80)) else (Color("#fbbf24") if rtt < 150 else Color("#fb7185"))
+			var transport_tag: String = GameState.t("online_p2p_tag") if is_p2p else GameState.t("online_relay_tag")
+			var ping_txt: String = ("%s %d ms" % [transport_tag, rtt]) if rtt > 0 else ("%s -- ms" % transport_tag)
+			if NetManager.last_rollback_frames > 0:
+				ping_txt += "  " + (GameState.t("online_rb_fmt") % NetManager.last_rollback_frames)
+			var pp := Rect2(552.0, 72.0, 176.0, 22.0)
 			GameState.draw_ocean_card(self, pp, Color(0.015, 0.055, 0.130, 0.90), Color(p_col.r, p_col.g, p_col.b, 0.72), 8, 1, 0)
 			draw_circle(Vector2(pp.position.x + 12.0, pp.get_center().y), 3.8, p_col)
 			GameState.draw_ui_text(self, f_bold, Vector2(pp.position.x + 18.0, pp.position.y + 15.5), ping_txt, HORIZONTAL_ALIGNMENT_CENTER, pp.size.x - 22.0, 11, Color("#e0f2fe"), TextServer.DIRECTION_LTR)

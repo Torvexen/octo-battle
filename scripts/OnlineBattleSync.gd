@@ -1,7 +1,7 @@
 class_name OnlineBattleSync
 extends RefCounted
-## Coordinates online 1v1 lockstep synchronization, signal wiring, deterministic hitstop/clash ticks,
-## round-ready barriers, rematch negotiation, disconnect handling, and state checksums for BattleArena.
+## Coordinates online 1v1 Rollback Netcode synchronization, deterministic state snapshots/restores,
+## signal wiring, hitstop/clash ticks, round-ready barriers, rematch negotiation, and checksums.
 
 
 ## Computes a lightweight deterministic state hash for periodic desync verification across online peers.
@@ -17,6 +17,26 @@ static func compute_sync_checksum(p1: Fighter, p2: Fighter) -> int:
 	h = (h * 31 + int(roundf(p2.hp))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(p2.ink))) & 0x7FFFFFFF
 	h = (h * 31 + int(p2.state)) & 0x7FFFFFFF
+	return h
+
+
+## Computes the same deterministic checksum directly from a saved arena snapshot dictionary.
+static func compute_sync_checksum_from_snapshot(snap: Dictionary) -> int:
+	var s1: Dictionary = snap.get("p1", {})
+	var s2: Dictionary = snap.get("p2", {})
+	var pos1: Vector2 = Vector2(s1.get("position", Vector2.ZERO))
+	var pos2: Vector2 = Vector2(s2.get("position", Vector2.ZERO))
+	var h: int = 17
+	h = (h * 31 + int(roundf(pos1.x * 10.0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(pos1.y * 10.0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(float(s1.get("hp", 0.0))))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(float(s1.get("ink", 0.0))))) & 0x7FFFFFFF
+	h = (h * 31 + int(s1.get("state", 0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(pos2.x * 10.0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(pos2.y * 10.0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(float(s2.get("hp", 0.0))))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(float(s2.get("ink", 0.0))))) & 0x7FFFFFFF
+	h = (h * 31 + int(s2.get("state", 0))) & 0x7FFFFFFF
 	return h
 
 
@@ -57,9 +77,11 @@ static func on_round_ready_both(a: BattleArena, r_num: int) -> void:
 		return
 	a._online_waiting_round = false
 	a._online_stall_timer = 0.0
+	a._rb_snapshots.clear()
+	a._rb_last_checksum_tick = -1
 	if a.hud != null:
 		a.hud.online_syncing = false
-	var delay_cfg: int = int(NetManager.match_cfg.get("delay", 3))
+	var delay_cfg: int = int(NetManager.match_cfg.get("delay", NetManager.compute_recommended_delay()))
 	NetManager.begin_round_lockstep(r_num, delay_cfg)
 	a.p1.finish_round_intro()
 	a.p2.finish_round_intro()
@@ -104,10 +126,259 @@ static func on_peer_left(a: BattleArena) -> void:
 	)
 
 
-## Attempts to execute one synchronized 60Hz online combat tick; returns false when stalled waiting on peer input.
+static func _serialize_projectile(proj: Projectile) -> Dictionary:
+	return {
+		"owner_idx": proj.owner_idx,
+		"kind": proj.kind,
+		"position": proj.position,
+		"velocity": proj.velocity,
+		"radius": proj.radius,
+		"damage": proj.damage,
+		"knockback": proj.knockback,
+		"hitstun": proj.hitstun,
+		"color_main": proj.color_main,
+		"color_dark": proj.color_dark,
+		"lifetime": proj.lifetime,
+		"age": proj.age,
+		"hits_remaining": proj.hits_remaining,
+		"hit_cooldown": proj.hit_cooldown,
+		"alive": proj.alive,
+		"applies_ink_debuff": proj.applies_ink_debuff,
+		"applies_venom": proj.applies_venom,
+		"applies_burn": proj.applies_burn,
+		"just_bounced": proj.just_bounced,
+		"hit_target": proj.hit_target,
+		"telegraph_duration": proj.telegraph_duration,
+		"is_free_shot": proj.is_free_shot,
+		"hit_height": proj.hit_height,
+	}
+
+
+static func _restore_projectile(proj: Projectile, d: Dictionary) -> void:
+	proj.owner_idx = int(d["owner_idx"])
+	proj.kind = str(d["kind"])
+	proj.position = Vector2(d["position"])
+	proj.velocity = Vector2(d["velocity"])
+	proj.radius = float(d["radius"])
+	proj.damage = float(d["damage"])
+	proj.knockback = Vector2(d["knockback"])
+	proj.hitstun = float(d["hitstun"])
+	proj.color_main = d["color_main"]
+	proj.color_dark = d["color_dark"]
+	proj.lifetime = float(d["lifetime"])
+	proj.age = float(d["age"])
+	proj.hits_remaining = int(d["hits_remaining"])
+	proj.hit_cooldown = float(d["hit_cooldown"])
+	proj.alive = bool(d["alive"])
+	proj.applies_ink_debuff = bool(d["applies_ink_debuff"])
+	proj.applies_venom = bool(d["applies_venom"])
+	proj.applies_burn = bool(d["applies_burn"])
+	proj.just_bounced = bool(d["just_bounced"])
+	proj.hit_target = bool(d["hit_target"])
+	proj.telegraph_duration = float(d["telegraph_duration"])
+	proj.is_free_shot = bool(d["is_free_shot"])
+	proj.hit_height = int(d["hit_height"])
+
+
+## Captures a full deterministic snapshot of BattleArena simulation state for rollback.
+static func save_arena_state(a: BattleArena) -> Dictionary:
+	var proj_snaps: Array = []
+	for p in a.projectiles:
+		if is_instance_valid(p) and p.alive:
+			proj_snaps.append(_serialize_projectile(p))
+	var sup_raw: Variant = a.cine_state.get("super", {}) if a.super_cine_active else {}
+	var sup_snap: Dictionary = {}
+	if sup_raw is Dictionary and not (sup_raw as Dictionary).is_empty():
+		var sd: Dictionary = (sup_raw as Dictionary).duplicate(true)
+		var atk_ref: Variant = sd.get("attacker", null)
+		var def_ref: Variant = sd.get("defender", null)
+		sd["attacker_idx"] = 0 if atk_ref == a.p1 else (1 if atk_ref == a.p2 else -1)
+		sd["defender_idx"] = 0 if def_ref == a.p1 else (1 if def_ref == a.p2 else -1)
+		sd.erase("attacker")
+		sd.erase("defender")
+		sup_snap = sd
+	return {
+		"p1": a.p1.save_state(),
+		"p2": a.p2.save_state(),
+		"round_clock": a.round_clock,
+		"phase": a.phase,
+		"phase_timer": a.phase_timer,
+		"p1_wins": a.p1_wins,
+		"p2_wins": a.p2_wins,
+		"hitstop_timer": a.hitstop_timer,
+		"clash_cooldown": a.clash_cooldown,
+		"frame_parity": a.frame_parity,
+		"active_stage_id": a.active_stage_id,
+		"wall_integrity": a.wall_integrity.duplicate(),
+		"wall_hit_cd": a.wall_hit_cd.duplicate(),
+		"wall_break_used_match": a.wall_break_used_match,
+		"stage_props": a.stage_props.duplicate(true),
+		"ink_veils": a.ink_veils.duplicate(true),
+		"ink_hazards": a.ink_hazards.duplicate(true),
+		"first_strike_awarded": a._first_strike_awarded,
+		"super_cine_active": a.super_cine_active,
+		"super_cine_data": sup_snap,
+		"trans_timer": a.trans_timer,
+		"trans_wall_idx": a.trans_wall_idx,
+		"trans_break_dir": a.trans_break_dir,
+		"trans_stage_swapped": a.trans_stage_swapped,
+		"trans_landed": a.trans_landed,
+		"trans_target_stage": a.trans_target_stage,
+		"trans_attacker_idx": 0 if a.trans_attacker == a.p1 else (1 if a.trans_attacker == a.p2 else -1),
+		"trans_victim_idx": 0 if a.trans_victim == a.p1 else (1 if a.trans_victim == a.p2 else -1),
+		"projectiles": proj_snaps,
+	}
+
+
+## Restores BattleArena simulation state from a snapshot produced by save_arena_state(), reusing projectile nodes.
+static func load_arena_state(a: BattleArena, s: Dictionary) -> void:
+	var prev_phase: int = a.phase
+	a.p1.load_state(s["p1"], a.p2)
+	a.p2.load_state(s["p2"], a.p1)
+	a.round_clock = float(s["round_clock"])
+	a.phase = int(s["phase"])
+	a.phase_timer = float(s["phase_timer"])
+	a.p1_wins = int(s["p1_wins"])
+	a.p2_wins = int(s["p2_wins"])
+	a.hitstop_timer = float(s["hitstop_timer"])
+	a.clash_cooldown = float(s["clash_cooldown"])
+	a.frame_parity = int(s["frame_parity"])
+	a.active_stage_id = int(s["active_stage_id"])
+	var wi: Array = s["wall_integrity"]
+	a.wall_integrity = [int(wi[0]), int(wi[1])]
+	var wh: Array = s["wall_hit_cd"]
+	a.wall_hit_cd = [float(wh[0]), float(wh[1])]
+	a.wall_break_used_match = bool(s["wall_break_used_match"])
+	a.stage_props = (s["stage_props"] as Dictionary).duplicate(true)
+	a.ink_veils = (s["ink_veils"] as Array).duplicate(true)
+	a.ink_hazards = (s["ink_hazards"] as Array).duplicate(true)
+	a._first_strike_awarded = bool(s["first_strike_awarded"])
+	a.super_cine_active = bool(s["super_cine_active"])
+	if a.super_cine_active and s.has("super_cine_data"):
+		var sd: Dictionary = (s["super_cine_data"] as Dictionary).duplicate(true)
+		var atk_i: int = int(sd.get("attacker_idx", -1))
+		var def_i: int = int(sd.get("defender_idx", -1))
+		sd["attacker"] = a.p1 if atk_i == 0 else (a.p2 if atk_i == 1 else null)
+		sd["defender"] = a.p1 if def_i == 0 else (a.p2 if def_i == 1 else null)
+		sd.erase("attacker_idx")
+		sd.erase("defender_idx")
+		a.cine_state["super"] = sd
+	else:
+		a.cine_state["super"] = {}
+
+	a.trans_timer = float(s["trans_timer"])
+	a.trans_wall_idx = int(s["trans_wall_idx"])
+	a.trans_break_dir = float(s["trans_break_dir"])
+	a.trans_stage_swapped = bool(s["trans_stage_swapped"])
+	a.trans_landed = bool(s["trans_landed"])
+	a.trans_target_stage = int(s["trans_target_stage"])
+	var ta_idx: int = int(s["trans_attacker_idx"])
+	var tv_idx: int = int(s["trans_victim_idx"])
+	a.trans_attacker = a.p1 if ta_idx == 0 else (a.p2 if ta_idx == 1 else null)
+	a.trans_victim = a.p1 if tv_idx == 0 else (a.p2 if tv_idx == 1 else null)
+
+	var proj_snaps: Array = s.get("projectiles", [])
+	var keep_n: int = proj_snaps.size()
+	while a.projectiles.size() > keep_n:
+		var extra: Projectile = a.projectiles.pop_back()
+		if is_instance_valid(extra):
+			extra.queue_free()
+	for i in range(keep_n):
+		var pd: Dictionary = proj_snaps[i]
+		var proj: Projectile = null
+		if i < a.projectiles.size() and is_instance_valid(a.projectiles[i]):
+			proj = a.projectiles[i]
+		else:
+			proj = Projectile.new()
+			a.proj_container.add_child(proj)
+			if i < a.projectiles.size():
+				a.projectiles[i] = proj
+			else:
+				a.projectiles.append(proj)
+		_restore_projectile(proj, pd)
+
+	if a.vfx != null:
+		a.vfx.set_ink_veils(a.ink_veils)
+		a.vfx.set_ink_hazards(a.ink_hazards)
+		if prev_phase == BattleArena.Phase.STAGE_TRANSITION and a.phase == BattleArena.Phase.FIGHTING:
+			a.vfx.set_transition_tunnel({})
+	if a.stage != null:
+		a.stage.set_interactive_state(a.stage_props, a.ink_veils)
+	if a.hud != null:
+		a.hud.p1_wins = a.p1_wins
+		a.hud.p2_wins = a.p2_wins
+		a.hud.round_timer = a.round_clock
+		if prev_phase == BattleArena.Phase.ROUND_OVER and a.phase == BattleArena.Phase.FIGHTING:
+			a.hud.banner_timer = 0.0
+
+
+static func _execute_combat_tick(a: BattleArena, net_pair: Dictionary) -> void:
+	if a.clash_cooldown > 0.0:
+		a.clash_cooldown = maxf(0.0, a.clash_cooldown - BattleArena.FIXED_DT)
+	if a.hitstop_timer > 0.0:
+		a.hitstop_timer -= BattleArena.FIXED_DT
+		if not a._is_resimulating and a._hitstop_defender != null and is_instance_valid(a._hitstop_defender):
+			a._hitstop_osc_t += BattleArena.FIXED_DT
+			var decay_on: float = clampf(a.hitstop_timer / 0.12, 0.0, 1.0)
+			a._hitstop_defender.hitstop_shake_x = sin(a._hitstop_osc_t * 95.0) * a._hitstop_shake_amp * maxf(0.45, decay_on)
+			a._hitstop_defender._update_body_shader_uniforms()
+			a._hitstop_defender._queue_all_redraws()
+		if a.hitstop_timer <= 0.0 and not a._is_resimulating:
+			a._clear_hitstop_shake()
+	else:
+		if not a._is_resimulating and a._hitstop_defender != null:
+			a._clear_hitstop_shake()
+		var n1_bits: int = int(net_pair["p1"])
+		var n2_bits: int = int(net_pair["p2"])
+		if not a._is_resimulating and a._rec_p1.size() < ReplaySystem.MAX_REPLAY_FRAMES:
+			a._rec_p1.append(n1_bits)
+			a._rec_p2.append(n2_bits)
+		a._step_fighting_tick(BattleArena.FIXED_DT, ReplaySystem.unpack_input(n1_bits), ReplaySystem.unpack_input(n2_bits))
+
+
+## Rolls back and silently resimulates from the earliest mispredicted tick up to NetManager.match_tick.
+static func perform_rollback_if_needed(a: BattleArena) -> bool:
+	var rb_tick: int = NetManager.pending_rollback_tick
+	if rb_tick < 0:
+		return false
+	if not a._rb_snapshots.has(rb_tick):
+		NetManager.pending_rollback_tick = -1
+		return false
+	var target_tick: int = NetManager.match_tick
+	var frames_rolled: int = maxi(1, target_tick - rb_tick)
+	a._is_resimulating = true
+	SfxPlayer.resim_muted = true
+	if a.vfx != null:
+		a.vfx.resim_muted = true
+	if a.hud != null:
+		a.hud.resim_muted = true
+	load_arena_state(a, a._rb_snapshots[rb_tick])
+	for t in range(rb_tick, target_tick):
+		a._rb_snapshots[t] = save_arena_state(a)
+		var pair: Dictionary = NetManager.get_inputs_for_tick(t)
+		_execute_combat_tick(a, pair)
+	a._is_resimulating = false
+	SfxPlayer.resim_muted = false
+	if a.vfx != null:
+		a.vfx.resim_muted = false
+	if a.hud != null:
+		a.hud.resim_muted = false
+	a.p1._update_body_shader_uniforms()
+	a.p1._queue_all_redraws()
+	a.p2._update_body_shader_uniforms()
+	a.p2._queue_all_redraws()
+	NetManager.clear_pending_rollback(frames_rolled)
+	return true
+
+
+## Executes one rollback-capable 60Hz online combat tick; returns false only when remote drift exceeds MAX_ROLLBACK_FRAMES.
 static func step_fighting_tick(a: BattleArena) -> bool:
 	if a._online_disconnected:
 		return false
+	NetManager.poll_transport()
+	perform_rollback_if_needed(a)
+	if NetManager.consume_sync_skip():
+		return true
 	if not NetManager.has_local_input_for_current_tick():
 		var local_bits: int = 0
 		if a.hud == null or not a.hud.pause_overlay.visible:
@@ -125,28 +396,19 @@ static func step_fighting_tick(a: BattleArena) -> bool:
 	a._online_stall_timer = 0.0
 	if a.hud != null:
 		a.hud.online_syncing = false
+	a._rb_snapshots[NetManager.match_tick] = save_arena_state(a)
+	var prune_below: int = NetManager.last_confirmed_remote_tick - (NetManager.MAX_ROLLBACK_FRAMES + 3)
+	if prune_below >= 0:
+		for key in a._rb_snapshots.keys():
+			if int(key) < prune_below:
+				a._rb_snapshots.erase(key)
 	var net_pair: Dictionary = NetManager.pop_tick_inputs()
-	if a.clash_cooldown > 0.0:
-		a.clash_cooldown = maxf(0.0, a.clash_cooldown - BattleArena.FIXED_DT)
-	if a.hitstop_timer > 0.0:
-		a.hitstop_timer -= BattleArena.FIXED_DT
-		if a._hitstop_defender != null and is_instance_valid(a._hitstop_defender):
-			a._hitstop_osc_t += BattleArena.FIXED_DT
-			var decay_on: float = clampf(a.hitstop_timer / 0.12, 0.0, 1.0)
-			a._hitstop_defender.hitstop_shake_x = sin(a._hitstop_osc_t * 95.0) * a._hitstop_shake_amp * maxf(0.45, decay_on)
-			a._hitstop_defender._update_body_shader_uniforms()
-			a._hitstop_defender._queue_all_redraws()
-		if a.hitstop_timer <= 0.0:
-			a._clear_hitstop_shake()
-	else:
-		if a._hitstop_defender != null:
-			a._clear_hitstop_shake()
-		var n1_bits: int = int(net_pair["p1"])
-		var n2_bits: int = int(net_pair["p2"])
-		if a._rec_p1.size() < ReplaySystem.MAX_REPLAY_FRAMES:
-			a._rec_p1.append(n1_bits)
-			a._rec_p2.append(n2_bits)
-		a._step_fighting_tick(BattleArena.FIXED_DT, ReplaySystem.unpack_input(n1_bits), ReplaySystem.unpack_input(n2_bits))
-	if int(net_pair["tick"]) % 30 == 0:
-		NetManager.send_checksum(int(net_pair["tick"]), compute_sync_checksum(a.p1, a.p2))
+	_execute_combat_tick(a, net_pair)
+	var conf_top: int = NetManager.last_confirmed_remote_tick
+	var next_cs: int = ((a._rb_last_checksum_tick + 30) / 30) * 30 if a._rb_last_checksum_tick >= 0 else 0
+	while next_cs <= conf_top:
+		if a._rb_snapshots.has(next_cs):
+			NetManager.send_checksum(next_cs, compute_sync_checksum_from_snapshot(a._rb_snapshots[next_cs]))
+			a._rb_last_checksum_tick = next_cs
+		next_cs += 30
 	return true

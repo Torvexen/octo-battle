@@ -88,6 +88,7 @@ func _ready() -> void:
 	_sync_viewport_layout()
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.play_bgm("menu_title")
+	NetManager.prewarm_server()
 
 
 func _exit_tree() -> void:
