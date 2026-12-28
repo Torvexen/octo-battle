@@ -323,7 +323,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["down"] = false
 				return _with_parry_intent(inp, me)
 		if opp.state == Fighter.State.ATTACK_RECOVERY and dist < 185.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
-			var pun_ch: float = 0.94 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else minf(0.95, 0.78 + _opp_mash_pressure * 0.20)
+			var pun_ch: float = (0.98 if _opp_mash_pressure > 0.30 else 0.94) if (difficulty == GameState.AIDifficulty.HARD or is_boss) else minf(0.96, 0.80 + _opp_mash_pressure * 0.45)
 			if randf() < pun_ch:
 				_guard_react_cd = 0.06
 				block_timer = 0.0
@@ -374,7 +374,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			_guard_react_cd = 0.02 if (_opp_mash_pressure > 0.30 and difficulty == GameState.AIDifficulty.HARD) else (0.03 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.04)
 			var react_blk: float = minf(0.99 if _opp_mash_pressure > 0.35 else (0.96 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.94), block_prob + _opp_mash_pressure * (0.72 if _opp_mash_pressure > 0.35 else 0.54))
 			if randf() < react_blk:
-				block_timer = randf_range(0.30, 0.38) if _opp_mash_pressure > 0.48 else (randf_range(0.28, 0.36) if _opp_mash_pressure > 0.28 else randf_range(0.20, 0.28))
+				block_timer = randf_range(0.16, 0.22) if _opp_mash_pressure > 0.38 else (randf_range(0.24, 0.32) if _opp_mash_pressure > 0.24 else randf_range(0.20, 0.28))
 				inp["block_held"] = true
 				move_hold = 0.0
 				var r_opp_h: int = int(opp.current_move.get("hit_height", Fighter.HitHeight.MID))
@@ -784,24 +784,26 @@ func _maybe_switch_stance(dt: float, me: Fighter, opp: Fighter, dist: float, inp
 	var my_hp_pct: float = me.hp / maxf(me.max_hp, 1.0)
 	var opp_hp_pct: float = opp.hp / maxf(opp.max_hp, 1.0)
 	var want_st: int = me.arm_stance
-	# Tactical 8-Arm Stance selection with mid-range hysteresis (avoids oscillating back to BALANCED):
-	# - ANCHOR when low HP, under mash pressure, or countering a BARRAGE opponent.
-	# - BARRAGE when shattering ANCHOR guard, pressing hitstun/low-guard, or riding Momentum.
-	# - BALANCED at far spacing (> 420px) for full neutral approach speed & sharp startup.
-	if opp.arm_stance == Fighter.ArmStance.BARRAGE or _opp_mash_pressure > 0.44:
+	# Tactical 8-Arm Stance selection (RPS counter-play: BALANCED > BARRAGE > ANCHOR > BALANCED):
+	# - ANCHOR under heavy mash pressure, critical HP/guard, or to weather BALANCED neutral pokes.
+	# - BARRAGE to crack ANCHOR defense, during hitstun/knockdown/Momentum, or close guard-break pressure.
+	# - BALANCED to out-frame BARRAGE with -0.015s startup & +6% speed, or at far spacing (> 420px).
+	if _opp_mash_pressure > 0.28 or my_hp_pct < 0.34 or me.guard_hp < 48.0:
 		want_st = Fighter.ArmStance.ANCHOR
+	elif opp.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] or me.momentum_timer > 0.0:
+		want_st = Fighter.ArmStance.BARRAGE
 	elif opp.arm_stance == Fighter.ArmStance.ANCHOR:
 		want_st = Fighter.ArmStance.BARRAGE
-	elif my_hp_pct < 0.36:
+	elif opp.arm_stance == Fighter.ArmStance.BARRAGE:
 		want_st = Fighter.ArmStance.ANCHOR
-	elif dist < 280.0 and (opp.guard_hp < 62.0 or opp.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] or me.momentum_timer > 0.0 or (my_hp_pct > opp_hp_pct + 0.12 and me.ink >= 40.0)):
-		want_st = Fighter.ArmStance.BARRAGE
+	elif opp.arm_stance == Fighter.ArmStance.BALANCED and dist < 400.0:
+		want_st = Fighter.ArmStance.ANCHOR
 	elif dist > 420.0:
 		want_st = Fighter.ArmStance.BALANCED
 	if want_st != me.arm_stance:
 		inp["stance_just"] = true
 		var steps_needed: int = (want_st - me.arm_stance + 3) % 3
-		_stance_cd = 0.68 if steps_needed == 2 else 2.20
+		_stance_cd = 0.38 if steps_needed == 2 else 1.80
 
 
 func _with_parry_intent(inp: Dictionary, me: Fighter) -> Dictionary:

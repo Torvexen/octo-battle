@@ -1203,7 +1203,6 @@ func _draw_arena_walls(aa: bool) -> void:
 	var wb: Vector2 = _get_world_x_bounds()
 	var outer_left: float = wb.x - 120.0
 	var outer_right: float = wb.y + 120.0
-	var outer_rock_col: Color = wall_fill.darkened(0.35)
 
 	for side_idx in range(2):
 		if wall_hidden[side_idx]:
@@ -1231,24 +1230,23 @@ func _draw_arena_walls(aa: bool) -> void:
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		if side_idx == 0:
-			var left_ext_edge: float = x_sh - draw_w + 18.0
-			if left_ext_edge > outer_left and wall_tex != null:
-				# Seamlessly continue the painted cliff silhouette outward across ultrawide screens (zero flat navy block!)
-				var tile_x_l: float = left_ext_edge
+			var left_join_x: float = x_sh - draw_w
+			if left_join_x > outer_left and wall_tex != null:
+				# Mirror u=0 directly onto u=0 at full brightness for a C0-continuous rock extension across ultrawide screens.
+				var tile_x_l: float = left_join_x
 				var tile_idx_l: int = 0
 				while tile_x_l > outer_left and tile_idx_l < 4:
-					var dim_l: float = clampf(0.88 - float(tile_idx_l) * 0.12, 0.46, 0.92)
-					var t_col_l := Color(dim_l, dim_l * 1.01, dim_l * 1.03, 1.0)
-					var overlap_l: float = 42.0
+					var dim_l: float = 1.0 if tile_idx_l == 0 else clampf(0.94 - float(tile_idx_l - 1) * 0.10, 0.62, 0.94)
+					var t_col_l := Color(dim_l, dim_l, dim_l, 1.0)
 					if tile_idx_l % 2 == 0:
-						draw_set_transform(Vector2(tile_x_l + overlap_l, 0.0), 0.0, Vector2(-1.0, 1.0))
+						draw_set_transform(Vector2(tile_x_l + 1.5, 0.0), 0.0, Vector2(-1.0, 1.0))
 						draw_texture_rect(wall_tex, Rect2(0.0, y_top, draw_w, draw_h), false, t_col_l)
 						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 					else:
-						draw_texture_rect(wall_tex, Rect2(tile_x_l - draw_w + overlap_l, y_top, draw_w, draw_h), false, t_col_l)
+						draw_texture_rect(wall_tex, Rect2(tile_x_l - draw_w + 1.5, y_top, draw_w, draw_h), false, t_col_l)
 					if GameState.tex_glow != null:
-						draw_texture_rect(GameState.tex_glow, Rect2(tile_x_l - draw_w, Fighter.FLOOR_Y - 14.0, draw_w + 40.0, 52.0), false, Color(0.0, 0.02, 0.05, 0.48))
-					tile_x_l -= (draw_w - overlap_l)
+						draw_texture_rect(GameState.tex_glow, Rect2(tile_x_l - draw_w, Fighter.FLOOR_Y - 14.0, draw_w + 40.0, 52.0), false, Color(0.0, 0.02, 0.05, 0.44))
+					tile_x_l -= (draw_w - 2.0)
 					tile_idx_l += 1
 			var w_rect_l := Rect2(x_sh - draw_w, y_top, draw_w, draw_h)
 			if wall_tex != null:
@@ -1258,23 +1256,22 @@ func _draw_arena_walls(aa: bool) -> void:
 				if imp_f > 0.01:
 					draw_texture_rect(wall_cracked_tex, w_rect_l, false, Color(1.0, 0.96, 0.85, imp_f * 0.42))
 		else:
-			var right_start: float = x_sh + draw_w - 18.0
-			if right_start < outer_right and wall_tex != null:
-				var tile_x_r: float = right_start
+			var right_join_x: float = x_sh + draw_w
+			if right_join_x < outer_right and wall_tex != null:
+				var tile_x_r: float = right_join_x
 				var tile_idx_r: int = 0
 				while tile_x_r < outer_right and tile_idx_r < 4:
-					var dim_r: float = clampf(0.88 - float(tile_idx_r) * 0.12, 0.46, 0.92)
-					var t_col_r := Color(dim_r, dim_r * 1.01, dim_r * 1.03, 1.0)
-					var overlap_r: float = 42.0
+					var dim_r: float = 1.0 if tile_idx_r == 0 else clampf(0.94 - float(tile_idx_r - 1) * 0.10, 0.62, 0.94)
+					var t_col_r := Color(dim_r, dim_r, dim_r, 1.0)
 					if tile_idx_r % 2 == 0:
-						draw_texture_rect(wall_tex, Rect2(tile_x_r - overlap_r, y_top, draw_w, draw_h), false, t_col_r)
+						draw_texture_rect(wall_tex, Rect2(tile_x_r - 1.5, y_top, draw_w, draw_h), false, t_col_r)
 					else:
-						draw_set_transform(Vector2(tile_x_r + draw_w - overlap_r, 0.0), 0.0, Vector2(-1.0, 1.0))
+						draw_set_transform(Vector2(tile_x_r + draw_w - 1.5, 0.0), 0.0, Vector2(-1.0, 1.0))
 						draw_texture_rect(wall_tex, Rect2(0.0, y_top, draw_w, draw_h), false, t_col_r)
 						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 					if GameState.tex_glow != null:
-						draw_texture_rect(GameState.tex_glow, Rect2(tile_x_r - 40.0, Fighter.FLOOR_Y - 14.0, draw_w + 40.0, 52.0), false, Color(0.0, 0.02, 0.05, 0.48))
-					tile_x_r += (draw_w - overlap_r)
+						draw_texture_rect(GameState.tex_glow, Rect2(tile_x_r - 40.0, Fighter.FLOOR_Y - 14.0, draw_w + 40.0, 52.0), false, Color(0.0, 0.02, 0.05, 0.44))
+					tile_x_r += (draw_w - 2.0)
 					tile_idx_r += 1
 			var w_rect_r := Rect2(-draw_w, y_top, draw_w, draw_h)
 			draw_set_transform(Vector2(x_sh, 0.0), 0.0, Vector2(-1.0, 1.0))

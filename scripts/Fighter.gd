@@ -799,7 +799,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	# Rising edge of Guard opens a crisp Perfect Parry window (Aqua has an extended hydro-parry window!)
 	if block_held and not prev_block_held and parry_cooldown <= 0.0 and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR]:
 		if not is_ai or bool(inp.get("ai_allow_parry", false)):
-			var st_parry_adj: float = 0.065 if arm_stance == ArmStance.ANCHOR else (-0.03 if arm_stance == ArmStance.BARRAGE else 0.0)
+			var st_parry_adj: float = 0.050 if arm_stance == ArmStance.ANCHOR else (-0.03 if arm_stance == ArmStance.BARRAGE else 0.0)
 			parry_window = maxf(0.08, (0.22 if codename == "aqua" else 0.13) + parry_bonus_window + st_parry_adj)
 			parry_cooldown = 0.36
 	prev_block_held = block_held

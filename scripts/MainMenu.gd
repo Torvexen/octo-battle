@@ -1393,10 +1393,14 @@ class _GuideCanvas extends Control:
 			GameState.draw_ui_text(self, f_bold, Vector2(sg_pos.x - 95.0, sg_pos.y), "50 SURGE" if not is_he else "50 זינוק דיו", HORIZONTAL_ALIGNMENT_CENTER, 190.0, 14, Color("#c084fc"))
 			GameState.draw_ui_text(self, f_bold, Vector2(sp_pos.x - 95.0, sp_pos.y), "100 SUPER" if not is_he else "100 סופר", HORIZONTAL_ALIGNMENT_CENTER, 190.0, 14, Color("#fde047"))
 
-			var burst_r := Rect2(692.0, 58.0, 154.0, 44.0)
+			var burst_r := Rect2(686.0, 58.0, 162.0, 44.0)
 			GameState.draw_ocean_card(self, burst_r, Color("#701a75"), Color("#e879f9"), 10, 2, 6)
-			GameState.draw_vector_icon(self, "burst_ring", Vector2(burst_r.position.x + 24.0, burst_r.get_center().y), 11.0, Color("#f0abfc"), aa)
-			GameState.draw_ui_text(self, f_bold, Vector2(burst_r.position.x + 42.0, burst_r.position.y + 28.0), "BURST (1/Rnd)" if not is_he else "חילוץ (פעם בסיבוב)", HORIZONTAL_ALIGNMENT_LEFT, 106.0, 12, Color.WHITE)
+			if is_he:
+				GameState.draw_vector_icon(self, "burst_ring", Vector2(burst_r.end.x - 22.0, burst_r.get_center().y), 11.0, Color("#f0abfc"), aa)
+				GameState.draw_ui_text(self, f_bold, Vector2(burst_r.position.x + 8.0, burst_r.position.y + 28.0), "חילוץ (\u20661\u2069/סיבוב)", HORIZONTAL_ALIGNMENT_CENTER, burst_r.size.x - 44.0, 12, Color.WHITE)
+			else:
+				GameState.draw_vector_icon(self, "burst_ring", Vector2(burst_r.position.x + 22.0, burst_r.get_center().y), 11.0, Color("#f0abfc"), aa)
+				GameState.draw_ui_text(self, f_bold, Vector2(burst_r.position.x + 38.0, burst_r.position.y + 28.0), "BURST (1/Rnd)", HORIZONTAL_ALIGNMENT_CENTER, burst_r.size.x - 46.0, 12, Color.WHITE)
 
 			var ink_sub: String = "לחץ דיו לפני מיוחד ל-EX (25), בזמן פגיעה לביטול זינוק דיו (50), וב-100 לסופר. בזמן ספיגה לחץ לחילוץ." if is_he else "Tap INK before a Special for EX (25), on hit to cancel with Surge (50), or at 100 for Super. Press during hitstun to Burst."
 			GameState.draw_ui_text(self, f_reg, Vector2(24.0, 168.0), ink_sub, HORIZONTAL_ALIGNMENT_CENTER, 824.0, 14, Color("#e0f2fe"))
@@ -1410,9 +1414,9 @@ class _GuideCanvas extends Control:
 			GameState.draw_ui_text(self, f_bold, Vector2(18.0 if is_he else 70.0, 236.0), hdr_arm, align, 760.0, 18, Color("#38bdf8"))
 
 			var pillars: Array = [
-				[Color("#38bdf8"), "מאוזן 4/4" if is_he else "4/4 BALANCED", "מהירות מלאה, +6% נזק וסטארטאפ חד" if is_he else "Full speed, +6% DMG & sharp startup", 4],
-				[Color("#f97316"), "הסתערות 6" if is_he else "6-ARM BARRAGE", "+16% נזק ודיו • מגן ותנועה חשופים" if is_he else "+16% DMG & Ink • Riskier guard", 6],
-				[Color("#2dd4bf"), "עיגון 6" if is_he else "6-ARM ANCHOR", "הדיפה רחבה, -10% נזק ספוג ומגן חזק" if is_he else "Wide Parry, -10% DMG taken & guard", 6],
+				[Color("#38bdf8"), "מאוזן \u20664/4\u2069" if is_he else "4/4 BALANCED", "מהירות מלאה, \u2066+8%\u2069 נזק וסטארטאפ חד" if is_he else "Full speed, +8% DMG & sharp startup", 4],
+				[Color("#f97316"), "הסתערות 6" if is_he else "6-ARM BARRAGE", "\u2066+16%\u2069 נזק ודיו • מגן ותנועה חשופים" if is_he else "+16% DMG & Ink • Riskier guard", 6],
+				[Color("#2dd4bf"), "עיגון 6" if is_he else "6-ARM ANCHOR", "הדיפה רחבה, \u2066-9%\u2069 נזק ספוג ומגן חזק" if is_he else "Wide Parry, -9% DMG taken & guard", 6],
 			]
 			for p_i in range(pillars.size()):
 				var p_col: Color = pillars[p_i][0]

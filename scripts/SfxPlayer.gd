@@ -200,6 +200,7 @@ var _web_audio_unlocked: bool = false
 var _is_web: bool = false
 var _cached_joypads: Array[int] = []
 var _bgm_http: HTTPRequest = null
+var _bgm_req_id: int = 0
 var _bgm_fetching_path: String = ""
 var _bgm_desired_path: String = ""
 
@@ -358,8 +359,9 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	stop_bgm()
 	stop_stage_ambience()
-	if _bgm_http != null:
+	if _bgm_http != null and is_instance_valid(_bgm_http):
 		_bgm_http.cancel_request()
+		_bgm_http.queue_free()
 		_bgm_http = null
 	if _announcer_player != null:
 		_announcer_player.stop()
@@ -503,20 +505,29 @@ func _cache_bgm_stream(res_path: String, st: AudioStream) -> void:
 				break
 
 
+func _cancel_web_bgm_http() -> void:
+	_bgm_req_id += 1
+	_bgm_fetching_path = ""
+	if _bgm_http != null and is_instance_valid(_bgm_http):
+		_bgm_http.cancel_request()
+		_bgm_http.queue_free()
+	_bgm_http = null
+
+
 func _request_web_bgm(res_path: String) -> void:
 	if not _is_web or res_path == "":
 		return
 	_bgm_desired_path = res_path
-	if _bgm_fetching_path == res_path:
+	if _bgm_fetching_path == res_path and _bgm_http != null and is_instance_valid(_bgm_http):
 		return
-	if _bgm_http == null:
-		_bgm_http = HTTPRequest.new()
-		_bgm_http.name = "WebBgmFetcher"
-		_bgm_http.timeout = 20.0
-		_bgm_http.request_completed.connect(_on_bgm_http_completed)
-		add_child(_bgm_http)
-	else:
-		_bgm_http.cancel_request()
+	_cancel_web_bgm_http()
+	var req_id: int = _bgm_req_id
+	var http := HTTPRequest.new()
+	http.name = "WebBgmFetcher_%d" % req_id
+	http.timeout = 20.0
+	http.request_completed.connect(_on_bgm_http_completed.bind(http, req_id, res_path))
+	add_child(http)
+	_bgm_http = http
 	var file_name: String = res_path.get_file()
 	var url: String = "music/" + file_name
 	if OS.has_feature("web"):
@@ -524,13 +535,18 @@ func _request_web_bgm(res_path: String) -> void:
 		if base_url != "" and base_url != "null":
 			url = base_url + file_name
 	_bgm_fetching_path = res_path
-	var err: int = _bgm_http.request(url)
+	var err: int = http.request(url)
 	if err != OK:
-		_bgm_fetching_path = ""
+		_cancel_web_bgm_http()
 
 
-func _on_bgm_http_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	var fetched: String = _bgm_fetching_path
+func _on_bgm_http_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, req_node: HTTPRequest, req_id: int, fetched: String) -> void:
+	if req_node != null and is_instance_valid(req_node):
+		req_node.queue_free()
+	if _bgm_http == req_node:
+		_bgm_http = null
+	if req_id != _bgm_req_id:
+		return
 	_bgm_fetching_path = ""
 	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200 and not body.is_empty():
 		var ogg_st: AudioStreamOggVorbis = AudioStreamOggVorbis.load_from_buffer(body)
@@ -628,9 +644,7 @@ func _switch_desktop_bgm_stream(next_st: AudioStream) -> void:
 func stop_bgm() -> void:
 	_current_bgm = ""
 	_bgm_desired_path = ""
-	_bgm_fetching_path = ""
-	if _bgm_http != null:
-		_bgm_http.cancel_request()
+	_cancel_web_bgm_http()
 	_climax_active = false
 	_bgm_climax_playing = false
 	_intensity_target = 0.0

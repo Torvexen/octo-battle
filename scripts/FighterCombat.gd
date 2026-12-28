@@ -37,14 +37,14 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 	if s_inv > 0.0:
 		f.invuln_timer = maxf(f.invuln_timer, s_inv)
 
-	# 8-Arm Biomechanical Reserve Bonus: in BALANCED stance, 4+ free reserve arms (and zero entangled) sharpen startup & boost power (+6%).
+	# 8-Arm Biomechanical Reserve Bonus: in BALANCED stance, 3+ free reserve arms (and zero entangled) sharpen startup & boost power (+8%).
 	if f.arm_system != null and f.arm_stance == Fighter.ArmStance.BALANCED and not bool(m.get("is_super", false)):
-		if f.arm_system.count_free >= 4 and f.entangled_arms == 0:
+		if f.arm_system.count_free >= 3 and f.entangled_arms == 0:
 			m["startup"] = maxf(0.06, float(m.get("startup", 0.12)) - 0.015)
 			if float(m.get("damage", 0.0)) > 0.0:
-				m["damage"] = float(m["damage"]) * 1.06
+				m["damage"] = float(m["damage"]) * 1.08
 			if float(m.get("proj_dmg", 0.0)) > 0.0:
-				m["proj_dmg"] = float(m["proj_dmg"]) * 1.06
+				m["proj_dmg"] = float(m["proj_dmg"]) * 1.08
 
 	# Active 8-Arm Stance Tradeoffs (Barrage: high-risk offense; Anchor: defensive stability; Balanced: reserve speed/power)
 	if not bool(m.get("is_super", false)):
@@ -53,7 +53,7 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 				m["damage"] = float(m["damage"]) * 1.16
 			if float(m.get("proj_dmg", 0.0)) > 0.0:
 				m["proj_dmg"] = float(m["proj_dmg"]) * 1.16
-			m["recovery"] = float(m.get("recovery", 0.20)) * 0.98
+			m["recovery"] = float(m.get("recovery", 0.20)) * 0.99
 			m["ink_gain"] = float(m.get("ink_gain", 0.0)) * 1.10
 		elif f.arm_stance == Fighter.ArmStance.ANCHOR:
 			if float(m.get("damage", 0.0)) > 0.0:
@@ -787,7 +787,7 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 	if guts_mult < 1.0:
 		f.spawn_vfx.emit("guts_glint", f.position + Vector2(0.0, -56.0), Color("#fde047"), "")
 	var ch_mult: float = 1.18 if is_punish else (1.15 if is_counter else 1.0)
-	var stance_def_mult: float = 1.00 if f.arm_stance == Fighter.ArmStance.BARRAGE else (0.89 if f.arm_stance == Fighter.ArmStance.ANCHOR else 1.0)
+	var stance_def_mult: float = 1.00 if f.arm_stance == Fighter.ArmStance.BARRAGE else (0.91 if f.arm_stance == Fighter.ArmStance.ANCHOR else 1.0)
 	var final_dmg: int = int(roundf(raw_damage * combo_scale * s_proration * surge_proration * mom_dmg_mult * guts_mult * ch_mult * stance_def_mult))
 	if is_punish:
 		hitstun_dur += 0.10

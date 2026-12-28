@@ -386,6 +386,32 @@ static func _execute_combat_tick(a: BattleArena, net_pair: Dictionary) -> void:
 		a._step_fighting_tick(BattleArena.FIXED_DT, ReplaySystem.unpack_input(n1_bits), ReplaySystem.unpack_input(n2_bits))
 
 
+static func _replay_round_end_banner_after_resim(a: BattleArena) -> void:
+	if a == null or a.hud == null:
+		return
+	a.hud.p1_wins = a.p1_wins
+	a.hud.p2_wins = a.p2_wins
+	a.hud.round_timer = a.round_clock
+	var p1_dead: bool = (a.p1.hp <= 0.0)
+	var p2_dead: bool = (a.p2.hp <= 0.0)
+	var time_up: bool = (a.round_clock <= 0.0)
+	var k_name: String = "name_he" if GameState.language == "he" else "name_en"
+	if p1_dead and p2_dead:
+		a.hud.show_banner(GameState.t("draw"), "", Color("#cbd5e1"), 2.1)
+	elif p2_dead or (time_up and (a.p1.hp / maxf(a.p1.max_hp, 1.0)) > (a.p2.hp / maxf(a.p2.max_hp, 1.0))):
+		var is_perf_1: bool = (not time_up) and (a.p1.hp >= a.p1.max_hp)
+		var main_b1: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_1 else GameState.t("ko"))
+		a.hud.show_banner(main_b1, str(a.p1.data[k_name]) + " " + GameState.t("wins"), Color("#38bdf8"), 2.2)
+		SfxPlayer.play_announcer("perfect" if is_perf_1 else "ko")
+	elif p1_dead or (time_up and (a.p2.hp / maxf(a.p2.max_hp, 1.0)) > (a.p1.hp / maxf(a.p1.max_hp, 1.0))):
+		var is_perf_2: bool = (not time_up) and (a.p2.hp >= a.p2.max_hp)
+		var main_b2: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_2 else GameState.t("ko"))
+		a.hud.show_banner(main_b2, str(a.p2.data[k_name]) + " " + GameState.t("wins"), Color("#f43f5e"), 2.2)
+		SfxPlayer.play_announcer("perfect" if is_perf_2 else "ko")
+	else:
+		a.hud.show_banner(GameState.t("draw"), "", Color("#cbd5e1"), 2.1)
+
+
 ## Rolls back and silently resimulates from the earliest mispredicted tick up to NetManager.match_tick.
 static func perform_rollback_if_needed(a: BattleArena) -> bool:
 	var rb_tick: int = NetManager.pending_rollback_tick
@@ -394,6 +420,7 @@ static func perform_rollback_if_needed(a: BattleArena) -> bool:
 	if not a._rb_snapshots.has(rb_tick):
 		NetManager.pending_rollback_tick = -1
 		return false
+	var phase_before: int = a.phase
 	var target_tick: int = NetManager.match_tick
 	var frames_rolled: int = maxi(1, target_tick - rb_tick)
 	a._is_resimulating = true
@@ -415,6 +442,8 @@ static func perform_rollback_if_needed(a: BattleArena) -> bool:
 		a.vfx.resim_muted = false
 	if a.hud != null:
 		a.hud.resim_muted = false
+	if phase_before == BattleArena.Phase.FIGHTING and a.phase == BattleArena.Phase.ROUND_OVER:
+		_replay_round_end_banner_after_resim(a)
 	a.p1._update_body_shader_uniforms()
 	a.p1._queue_all_redraws()
 	a.p2._update_body_shader_uniforms()
@@ -429,6 +458,8 @@ static func step_fighting_tick(a: BattleArena) -> bool:
 		return false
 	NetManager.poll_transport()
 	perform_rollback_if_needed(a)
+	if a.phase != BattleArena.Phase.FIGHTING:
+		return false
 	if NetManager.consume_sync_skip():
 		return true
 	if not NetManager.has_local_input_for_current_tick():

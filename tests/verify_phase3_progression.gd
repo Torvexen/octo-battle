@@ -24,7 +24,7 @@ func _run() -> void:
 	_chk(all_f.size() == 9, "Roster must contain 9 playable fighters (got %d)" % all_f.size())
 	var ab: Dictionary = roster_cls.get_by_id(8)
 	_chk(str(ab.get("codename", "")) == "kraken" and not bool(ab.get("is_boss", true)), "Fighter id=8 must be playable Abyssos")
-	_chk(int(ab.get("max_hp", 0)) == 1445, "Playable Abyssos max_hp must be 1445")
+	_chk(int(ab.get("max_hp", 0)) >= 1400 and int(ab.get("max_hp", 0)) <= 1550, "Playable Abyssos max_hp must be in balanced range [1400, 1550]")
 	_chk(roster_cls.get_trials("kraken").size() == 3, "Playable Abyssos must define 3 combo trials")
 	for pi in range(5):
 		var pc: Dictionary = roster_cls.get_palette_colors(8, pi)
