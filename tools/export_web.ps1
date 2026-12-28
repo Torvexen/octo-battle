@@ -37,8 +37,17 @@ if ($LASTEXITCODE -ne 0) { throw "Godot Web export failed with exit code $LASTEX
 New-Item -ItemType File -Force -Path (Join-Path $DocsDir ".gdignore") | Out-Null
 New-Item -ItemType File -Force -Path (Join-Path $DocsDir ".nojekyll") | Out-Null
 
+# Stage lazy-loaded OGG soundtrack files under docs/music/ outside index.pck.
+$MusicSrcDir = Join-Path $ProjectDir "assets\music"
+$MusicDstDir = Join-Path $DocsDir "music"
+New-Item -ItemType Directory -Force -Path $MusicDstDir | Out-Null
+Get-ChildItem $MusicDstDir -Filter "*.ogg" -ErrorAction SilentlyContinue | Remove-Item -Force
+Copy-Item -Path (Join-Path $MusicSrcDir "*.ogg") -Destination $MusicDstDir -Force
+
 Write-Host "=== Exported files in docs/ ==="
-Get-ChildItem $DocsDir -Force | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB, 2)}} | Format-Table -AutoSize
+Get-ChildItem $DocsDir -Force -File | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB, 2)}} | Format-Table -AutoSize
+$musicFiles = Get-ChildItem $MusicDstDir -Filter "*.ogg"
+Write-Host ("Lazy-loaded BGM in docs/music/: {0} tracks ({1:N2} MB total)" -f $musicFiles.Count, (($musicFiles | Measure-Object Length -Sum).Sum / 1MB))
 
 if ($Deploy) {
     & (Join-Path $PSScriptRoot "deploy_pages.ps1")

@@ -1166,10 +1166,12 @@ func _handle_neutral_state(
 	var spd: float = float(data["move_speed"]) * move_speed_bonus * (0.62 if ink_slow_timer > 0.0 else 1.0)
 	if arm_system != null:
 		if arm_stance == ArmStance.BARRAGE:
-			spd *= 0.86
+			spd *= 0.93
+		elif arm_stance == ArmStance.ANCHOR:
+			spd *= 0.95
 		elif arm_system.count_move >= 4 and entangled_arms == 0:
 			spd *= 1.06
-		elif entangled_arms == 1:
+		if entangled_arms == 1:
 			spd *= 0.92
 		elif entangled_arms >= 2:
 			spd *= 0.84

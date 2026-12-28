@@ -80,13 +80,13 @@ func _update_layout() -> void:
 		_stick_knob = _stick_origin
 
 	_buttons = [
-		{"act": "dash", "side": "left", "pos": Vector2(left_pad + 224.0 * sc, by - 68.0 * sc), "r": 40.0 * sc, "col": Color("#06b6d4"), "lbl": "t_dash", "contextual": false},
-		{"act": "stance", "side": "left", "pos": Vector2(left_pad + 224.0 * sc, by - 148.0 * sc), "r": 32.0 * sc, "col": Color("#38bdf8"), "lbl": "t_stance", "contextual": false},
+		{"act": "dash", "side": "left", "pos": Vector2(left_pad + 224.0 * sc, by - 66.0 * sc), "r": 43.0 * sc, "col": Color("#06b6d4"), "lbl": "t_dash", "contextual": false},
+		{"act": "stance", "side": "left", "pos": Vector2(left_pad + 224.0 * sc, by - 166.0 * sc), "r": 44.0 * sc, "col": Color("#38bdf8"), "lbl": "t_stance", "contextual": false},
 		{"act": "light", "side": "right", "pos": Vector2(rx - 168.0 * sc, by - 84.0 * sc), "r": 52.0 * sc, "col": Color("#38bdf8"), "lbl": "t_light", "contextual": false},
 		{"act": "heavy", "side": "right", "pos": Vector2(rx - 66.0 * sc, by - 146.0 * sc), "r": 50.0 * sc, "col": Color("#f59e0b"), "lbl": "t_heavy", "contextual": false},
 		{"act": "special", "side": "right", "pos": Vector2(rx - 66.0 * sc, by - 56.0 * sc), "r": 46.0 * sc, "col": Color("#a855f7"), "lbl": "t_special", "contextual": false},
 		{"act": "block", "side": "right", "pos": Vector2(rx - 268.0 * sc, by - 68.0 * sc), "r": 44.0 * sc, "col": Color("#14b8a6"), "lbl": "t_block", "contextual": false},
-		{"act": "grapple", "side": "right", "pos": Vector2(rx - 168.0 * sc, by - 186.0 * sc), "r": 42.0 * sc, "col": Color("#f43f5e"), "lbl": "t_grab", "contextual": false},
+		{"act": "grapple", "side": "right", "pos": Vector2(rx - 168.0 * sc, by - 186.0 * sc), "r": 43.0 * sc, "col": Color("#f43f5e"), "lbl": "t_grab", "contextual": false},
 		{"act": "ink_act", "side": "right", "pos": Vector2(rx - 268.0 * sc, by - 168.0 * sc), "r": 46.0 * sc, "col": Color("#fbbf24"), "lbl": "t_ink_ex", "contextual": false},
 	]
 	queue_redraw()
@@ -157,7 +157,7 @@ func _process(dt: float) -> void:
 	if lf != null:
 		if lf.special_cooldown > 0.0 or lf.ex_prime_timer > 0.0 or lf.ink >= Fighter.INK_MAX:
 			need_pulse = true
-		sig = "%d|%d|%d|%d" % [lf.state, int(lf.ink >= 25.0) + int(lf.ink >= 50.0) + int(lf.ink >= Fighter.INK_MAX), int(lf.cancel_window), int(lf.burst_ready)]
+		sig = "%d|%d|%d|%d|%d" % [lf.state, int(lf.ink >= 25.0) + int(lf.ink >= 50.0) + int(lf.ink >= Fighter.INK_MAX), int(lf.cancel_window), int(lf.burst_ready), lf.arm_stance]
 	if need_pulse or sig != _last_draw_sig:
 		_last_draw_sig = sig
 		queue_redraw()
@@ -426,10 +426,13 @@ func _draw() -> void:
 			_draw_btn_icon(act, icon_center, icon_r, icon_col, aa)
 
 		var lbl_txt: String = GameState.t(lbl_key)
-		var fsz: int = 16 if br >= 48.0 else 14
-		var lbl_pos: Vector2 = bp + Vector2(-r_draw, r_draw * 0.56)
-		GameState.draw_ui_text(self, f_bold, lbl_pos + Vector2(1.5, 1.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 2.0, fsz, Color(0.0, 0.0, 0.0, 0.90 * content_a))
-		GameState.draw_ui_text(self, f_bold, lbl_pos, lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 2.0, fsz, Color(1.0, 1.0, 1.0, content_a))
+		var fsz: int = 16 if br >= 48.0 else 13
+		var max_lbl_w: float = r_draw * 1.66
+		while fsz > 10 and f_bold.get_string_size(lbl_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x > max_lbl_w:
+			fsz -= 1
+		var lbl_pos: Vector2 = bp + Vector2(-r_draw * 0.90, r_draw * 0.54)
+		GameState.draw_ui_text(self, f_bold, lbl_pos + Vector2(1.5, 1.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 1.80, fsz, Color(0.0, 0.0, 0.0, 0.90 * content_a))
+		GameState.draw_ui_text(self, f_bold, lbl_pos, lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 1.80, fsz, Color(1.0, 1.0, 1.0, content_a))
 
 
 func _draw_btn_icon(act: String, c: Vector2, r: float, col: Color, aa: bool) -> void:
@@ -446,6 +449,16 @@ func _draw_btn_icon(act: String, c: Vector2, r: float, col: Color, aa: bool) -> 
 			GameState.draw_vector_icon(self, "grab_claw", c, r, col, aa)
 		"dash":
 			GameState.draw_vector_icon(self, "combo", c, r, col, aa)
+		"stance":
+			# 8-Arm Stance triad emblem: central ring + 3 radiating directional tentacle arcs/spokes
+			draw_arc(c, r * 0.88, -PI * 0.85, PI * 0.15, 14, col, 2.4, aa)
+			draw_arc(c, r * 0.88, PI * 0.35, PI * 1.05, 10, col, 2.4, aa)
+			draw_circle(c, r * 0.24, col)
+			for k in range(3):
+				var ang: float = -PI * 0.5 + float(k) * (TAU / 3.0)
+				var tip := c + Vector2(cos(ang), sin(ang)) * (r * 0.86)
+				draw_line(c + Vector2(cos(ang), sin(ang)) * (r * 0.26), tip, col, 2.6, aa)
+				draw_circle(tip, r * 0.17, col)
 		"super":
 			GameState.draw_star_poly(self, c, r * 1.06, r * 0.46, 8, _anim_t * 1.5, col)
 		"burst":

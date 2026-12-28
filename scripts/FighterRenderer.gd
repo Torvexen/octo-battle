@@ -241,20 +241,29 @@ func _get_mantle_vis_squash(f: Fighter) -> Vector2:
 		return Vector2.ONE
 	var is_sup: bool = _is_super_move(f)
 	if is_sup and f.state == Fighter.State.ATTACK_STARTUP:
-		return Vector2(0.90, 1.12)
+		return Vector2(0.84, 1.18)
 	if is_sup and f.state == Fighter.State.ATTACK_ACTIVE:
-		return Vector2(1.13, 0.90)
+		return Vector2(1.20, 0.84)
+	if f.state == Fighter.State.HITSTUN:
+		return Vector2(0.84, 1.18)
 	if f.state == Fighter.State.BLOCKSTUN:
-		return Vector2(1.09, 0.90)
+		return Vector2(1.13, 0.87)
 	if f.is_guarding():
-		return Vector2(1.05, 0.94)
+		return Vector2(1.07, 0.92)
 	if f.state == Fighter.State.ATTACK_STARTUP:
-		return Vector2(0.95, 1.05)
+		return Vector2(0.89, 1.11)
 	if f.state == Fighter.State.ATTACK_ACTIVE:
-		return Vector2(1.06, 0.95)
+		return Vector2(1.12, 0.90)
+	if f.state == Fighter.State.JET_DASH:
+		return Vector2(1.16, 0.86)
 	if f.rage_active or (f.is_boss and f.boss_phase >= 2):
 		var pulse: float = sin(f.anim_time * 13.0)
-		return Vector2(1.0 + 0.032 * pulse, 1.0 - 0.024 * pulse)
+		return Vector2(1.0 + 0.036 * pulse, 1.0 - 0.028 * pulse)
+	if f.arm_stance == Fighter.ArmStance.BARRAGE:
+		var bp: float = sin(f.anim_time * 10.0)
+		return Vector2(1.03 + 0.022 * bp, 0.97 - 0.018 * bp)
+	if f.arm_stance == Fighter.ArmStance.ANCHOR:
+		return Vector2(1.05, 0.94)
 	return Vector2.ONE
 
 
@@ -298,14 +307,14 @@ func step_visual_springs(f: Fighter, dt: float) -> void:
 				target_tilt = -dir_f * 0.24 * rage_boost
 				target_shear = -0.022
 			else:
-				target_off = Vector2(-dir_f * 8.0 * s, -3.5 * s)
-				target_tilt = -dir_f * 0.17 * rage_boost
-				target_shear = -0.018
+				target_off = Vector2(-dir_f * 10.5 * s, -4.5 * s)
+				target_tilt = -dir_f * 0.22 * rage_boost
+				target_shear = -0.026
 		Fighter.State.ATTACK_ACTIVE:
 			if is_sup:
-				target_off = Vector2(dir_f * 13.0 * s, 2.5 * s)
-				target_tilt = dir_f * 0.32
-				target_shear = 0.032
+				target_off = Vector2(dir_f * 16.0 * s, 3.0 * s)
+				target_tilt = dir_f * 0.34
+				target_shear = 0.038
 			elif m_tag in ["anti_air", "special_updraft", "air_cutter", "geyser", "cmd_8h_clamp", "cmd_8h_spin_up", "cmd_8h_halo", "cmd_4h_launcher"]:
 				target_off = Vector2(dir_f * 4.5 * s, -7.0 * s)
 				target_tilt = -dir_f * 0.20 * rage_boost
@@ -319,13 +328,13 @@ func step_visual_springs(f: Fighter, dt: float) -> void:
 				target_tilt = -dir_f * 0.16 * rage_boost
 				target_shear = -0.014
 			else:
-				target_off = Vector2(dir_f * 10.5 * s, 2.0 * s)
-				target_tilt = dir_f * 0.21 * rage_boost
-				target_shear = 0.022
+				target_off = Vector2(dir_f * 14.0 * s, 2.8 * s)
+				target_tilt = dir_f * 0.26 * rage_boost
+				target_shear = 0.030
 		Fighter.State.BLOCKSTUN:
-			target_off = Vector2(-dir_f * 8.0 * s, 5.5 * s)
-			target_tilt = -dir_f * 0.22
-			target_shear = -0.020
+			target_off = Vector2(-dir_f * 10.5 * s, 6.5 * s)
+			target_tilt = -dir_f * 0.26
+			target_shear = -0.026
 		Fighter.State.AIRBORNE:
 			if f.velocity.y < -95.0:
 				target_off = Vector2(dir_f * 4.0 * s, -5.0 * s)
@@ -340,13 +349,13 @@ func step_visual_springs(f: Fighter, dt: float) -> void:
 				target_tilt = dir_f * 0.11 + clampf(f.velocity.x * 0.00032, -0.14, 0.14)
 				target_shear = 0.008
 		Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN:
-			target_off = Vector2(-dir_f * 9.5 * s, -4.0 * s)
-			target_tilt = -dir_f * 0.30
-			target_shear = -0.022
+			target_off = Vector2(-dir_f * 12.5 * s, -5.0 * s)
+			target_tilt = -dir_f * 0.34
+			target_shear = -0.032
 		Fighter.State.JET_DASH:
-			target_off = Vector2(dir_f * 8.5 * s, 4.0 * s)
-			target_tilt = dir_f * 0.22
-			target_shear = 0.018
+			target_off = Vector2(dir_f * 11.5 * s, 4.5 * s)
+			target_tilt = dir_f * 0.26
+			target_shear = 0.024
 		Fighter.State.TAUNT, Fighter.State.VICTORY:
 			target_off = Vector2(-dir_f * 2.5 * s, -4.0 * s)
 			target_tilt = -dir_f * 0.14
@@ -355,9 +364,16 @@ func step_visual_springs(f: Fighter, dt: float) -> void:
 			target_tilt = dir_f * 0.15
 		_:
 			if f.is_guarding():
-				target_off = Vector2(-dir_f * 4.8 * s, 4.2 * s)
-				target_tilt = -dir_f * 0.14
-				target_shear = -0.012
+				target_off = Vector2(-dir_f * 5.6 * s, 4.8 * s)
+				target_tilt = -dir_f * 0.16
+				target_shear = -0.015
+			elif f.arm_stance == Fighter.ArmStance.BARRAGE:
+				target_off = Vector2(dir_f * 4.5 * s, -2.0 * s)
+				target_tilt += dir_f * 0.10
+				target_shear += 0.010
+			elif f.arm_stance == Fighter.ArmStance.ANCHOR:
+				target_off = Vector2(-dir_f * 2.0 * s, 4.5 * s)
+				target_tilt -= dir_f * 0.05
 			elif is_rage:
 				target_off = Vector2(dir_f * 2.5 * s, -1.5 * s)
 				target_tilt += dir_f * 0.06
@@ -650,6 +666,35 @@ func draw_base_aura(f: Fighter) -> void:
 
 	var neck_h: float = get_neck_height(f.data)
 	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 23.0) * s + f._cached_bob_y + f._vis_head_off.y)
+
+	# Active 8-Arm Stance Visual Auras: BARRAGE (fiery orange battle flame) / ANCHOR (teal seafloor stability ring)
+	if f.state != Fighter.State.KO and not f.preview_mode:
+		if f.arm_stance == Fighter.ArmStance.BARRAGE:
+			var bar_p: float = 0.68 + 0.32 * sin(f.anim_time * 13.0)
+			if glow_tex != null:
+				var bg_r: float = (66.0 + sin(f.anim_time * 10.0) * 5.0) * s
+				f.draw_texture_rect(glow_tex, Rect2(mantle_pos.x - bg_r, mantle_pos.y - bg_r, bg_r * 2.0, bg_r * 2.0), false, Color(0.98, 0.45, 0.09, 0.28 * bar_p))
+			if mist_tex != null:
+				var bm_r: float = 52.0 * s
+				var bm_lift: float = fmod(f.anim_time * 28.0, 22.0) * s
+				f.draw_texture_rect(mist_tex, Rect2(mantle_pos.x - bm_r, mantle_pos.y - bm_r * 1.15 - bm_lift, bm_r * 2.0, bm_r * 1.85), false, Color(1.0, 0.56, 0.14, 0.24 * bar_p))
+			if slash_tex != null:
+				var bs_r: float = 54.0 * s
+				f.draw_set_transform(mantle_pos, f.anim_time * 2.8, Vector2.ONE)
+				f.draw_texture_rect(slash_tex, Rect2(-bs_r, -bs_r, bs_r * 2.0, bs_r * 2.0), false, Color(1.0, 0.62, 0.16, 0.34 * bar_p))
+				f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		elif f.arm_stance == Fighter.ArmStance.ANCHOR:
+			var an_p: float = 0.72 + 0.28 * sin(f.anim_time * 6.5)
+			var an_w: float = (132.0 + sin(f.anim_time * 4.5) * 5.0) * s
+			var an_h: float = 38.0 * s
+			if glow_tex != null:
+				f.draw_texture_rect(glow_tex, Rect2(-an_w * 0.65, h_above - an_h * 0.65, an_w * 1.30, an_h * 1.30), false, Color(0.18, 0.83, 0.75, 0.26 * an_p))
+			if vortex_tex != null:
+				f.draw_texture_rect(vortex_tex, Rect2(-an_w * 0.5, h_above - an_h * 0.50, an_w, an_h), false, Color(0.18, 0.83, 0.75, 0.58 * an_p))
+			else:
+				f.draw_set_transform(Vector2(0.0, h_above), 0.0, Vector2(1.0, 0.28))
+				f.draw_arc(Vector2.ZERO, an_w * 0.48, 0.0, TAU, 20, Color(0.18, 0.83, 0.75, 0.62 * an_p), 3.0, aa)
+				f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Abyssal Rage / Gatekeeper Void / Phase 2 Boss Aura
 	if f.is_sub_boss and f.state != Fighter.State.KO:

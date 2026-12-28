@@ -158,15 +158,18 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	_right_fighter.setup_preview(right_id, -1, 0, false)
 
 	# 1. Clean Top Utility Bar (Globe Language Switcher + Quick Mute + Records + Guide + Settings)
+	var tb_touch: bool = _last_touch_layout
+	var tb_h: float = 82.0 if tb_touch else 46.0
+	var tb_fsz: int = 20 if tb_touch else 16
 	_top_bar = HBoxContainer.new()
-	_top_bar.position = Vector2(28.0, 20.0)
-	_top_bar.size = Vector2(1224.0, 46.0)
+	_top_bar.position = Vector2(24.0 if tb_touch else 28.0, 10.0 if tb_touch else 20.0)
+	_top_bar.size = Vector2(1232.0 if tb_touch else 1224.0, tb_h)
 	_top_bar.add_theme_constant_override("separation", 10)
 	GameState.apply_row_dir(_top_bar)
 	add_child(_top_bar)
 
 	var target_lang_dir: int = Control.TEXT_DIRECTION_RTL if GameState.language == "en" else Control.TEXT_DIRECTION_LTR
-	_btn_lang = _make_icon_btn(GameState.t("lang_toggle"), "globe", Color("#0369a1"), 150.0, 46.0, 17, false, target_lang_dir, target_lang_dir == Control.TEXT_DIRECTION_RTL)
+	_btn_lang = _make_icon_btn(GameState.t("lang_toggle"), "globe", Color("#0369a1"), 192.0 if tb_touch else 162.0, tb_h, 20 if tb_touch else 17, false, target_lang_dir, target_lang_dir == Control.TEXT_DIRECTION_RTL)
 	_btn_lang.pressed.connect(func():
 		SfxPlayer.play("ui_move", 0.04, -6.0)
 		GameState.language = "he" if GameState.language == "en" else "en"
@@ -182,23 +185,23 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_bar.add_child(top_spacer)
 
-	_btn_records = _make_icon_btn(GameState.t("records_btn"), "trophy", Color("#0f3b5f"), 138.0, 46.0, 16, false, -1, is_he)
+	_btn_records = _make_icon_btn(GameState.t("records_btn"), "trophy", Color("#0f3b5f"), 196.0 if tb_touch else 156.0, tb_h, tb_fsz, false, -1, is_he)
 	_btn_records.pressed.connect(func(): _open_modal("records"))
 	_top_bar.add_child(_btn_records)
 	_focus_map["records"] = _btn_records
 
-	_btn_guide = _make_icon_btn(GameState.t("guide_btn"), "help", Color("#0f766e"), 130.0, 46.0, 16, false, -1, is_he)
+	_btn_guide = _make_icon_btn(GameState.t("guide_btn"), "help", Color("#0f766e"), 182.0 if tb_touch else 146.0, tb_h, tb_fsz, false, -1, is_he)
 	_btn_guide.pressed.connect(func(): _open_modal("guide"))
 	_top_bar.add_child(_btn_guide)
 	_focus_map["guide"] = _btn_guide
 
-	_btn_settings = _make_icon_btn(GameState.t("settings_btn"), "gear", Color("#1e3a5f"), 142.0, 46.0, 16, false, -1, is_he)
+	_btn_settings = _make_icon_btn(GameState.t("settings_btn"), "gear", Color("#1e3a5f"), 198.0 if tb_touch else 158.0, tb_h, tb_fsz, false, -1, is_he)
 	_btn_settings.pressed.connect(func(): _open_modal("settings"))
 	_top_bar.add_child(_btn_settings)
 	_focus_map["settings"] = _btn_settings
 
 	var any_audio: bool = GameState.sound_enabled or GameState.music_enabled
-	_btn_mute = _make_icon_btn("", "sound_on" if any_audio else "sound_off", Color("#0f3b5f") if any_audio else Color("#475569"), 52.0, 46.0, 16, false, -1, false, true)
+	_btn_mute = _make_icon_btn("", "sound_on" if any_audio else "sound_off", Color("#0f3b5f") if any_audio else Color("#475569"), 84.0 if tb_touch else 52.0, tb_h, tb_fsz, false, -1, false, true)
 	_btn_mute.pressed.connect(func():
 		var now_any: bool = GameState.sound_enabled or GameState.music_enabled
 		if now_any:
@@ -1020,7 +1023,7 @@ func _make_icon_btn(
 	ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ov.icon_kind = icon_kind
 	ov.icon_col = Color("#fef9c3") if is_primary else Color("#bae6fd")
-	ov.icon_r = clampf(h * 0.24, 9.0, 14.0)
+	ov.icon_r = clampf(h * 0.21, 9.0, 13.0)
 	ov.align_right = align_icon_right
 	ov.center_icon = center_icon
 	btn.add_child(ov)
@@ -1129,12 +1132,14 @@ func _draw() -> void:
 	draw_circle(Vector2(640.0, 108.0 + bob), 145.0, Color(0.18, 0.72, 0.96, 0.07))
 	draw_circle(Vector2(640.0, 108.0 + bob), 92.0, Color(1.0, 0.82, 0.35, 0.07))
 
+	var title_fsz: int = 64 if is_touch_view else 78
+	var title_y: float = (146.0 if is_touch_view else 134.0) + bob
 	for off in [Vector2(-3, 0), Vector2(3, 0), Vector2(0, -3), Vector2(0, 4), Vector2(4, 5)]:
-		GameState.draw_ui_text(self, f_bold, Vector2(0.0, 134.0 + bob) + off, GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 78, Color(0.02, 0.06, 0.14, 0.90), TextServer.DIRECTION_LTR)
-	GameState.draw_ui_text(self, f_bold, Vector2(0.0, 134.0 + bob), GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 78, Color("#ffd166"), TextServer.DIRECTION_LTR)
-	GameState.draw_ui_text(self, f_bold, Vector2(0.0, 132.5 + bob), GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 78, Color(1.0, 0.95, 0.65, 0.38), TextServer.DIRECTION_LTR)
+		GameState.draw_ui_text(self, f_bold, Vector2(0.0, title_y) + off, GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, title_fsz, Color(0.02, 0.06, 0.14, 0.90), TextServer.DIRECTION_LTR)
+	GameState.draw_ui_text(self, f_bold, Vector2(0.0, title_y), GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, title_fsz, Color("#ffd166"), TextServer.DIRECTION_LTR)
+	GameState.draw_ui_text(self, f_bold, Vector2(0.0, title_y - 1.5), GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, title_fsz, Color(1.0, 0.95, 0.65, 0.38), TextServer.DIRECTION_LTR)
 
-	var fil_y: float = 172.0 + bob * 0.4
+	var fil_y: float = (178.0 if is_touch_view else 172.0) + bob * 0.4
 	draw_line(Vector2(300.0, fil_y), Vector2(448.0, fil_y), Color(0.45, 0.85, 1.0, 0.42), 1.6)
 	draw_line(Vector2(832.0, fil_y), Vector2(980.0, fil_y), Color(0.45, 0.85, 1.0, 0.42), 1.6)
 	for dx in [454.0, 826.0]:
@@ -1146,8 +1151,9 @@ func _draw() -> void:
 		])
 		draw_colored_polygon(pearl, Color("#ffd166"))
 
-	GameState.draw_ui_text(self, f_bold, Vector2(1.5, 182.0 + bob * 0.4), GameState.t("subtitle"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 26, Color(0.0, 0.0, 0.0, 0.82))
-	GameState.draw_ui_text(self, f_bold, Vector2(0.0, 180.0 + bob * 0.4), GameState.t("subtitle"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 26, Color("#bae6fd"))
+	var sub_y: float = (188.0 if is_touch_view else 180.0) + bob * 0.4
+	GameState.draw_ui_text(self, f_bold, Vector2(1.5, sub_y + 2.0), GameState.t("subtitle"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 22 if is_touch_view else 26, Color(0.0, 0.0, 0.0, 0.82))
+	GameState.draw_ui_text(self, f_bold, Vector2(0.0, sub_y), GameState.t("subtitle"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 22 if is_touch_view else 26, Color("#bae6fd"))
 
 
 class _BtnIconOverlay extends Control:
@@ -1158,7 +1164,7 @@ class _BtnIconOverlay extends Control:
 	var center_icon: bool = false
 
 	func _draw() -> void:
-		var ix: float = (size.x * 0.5) if center_icon else ((size.x - icon_r - 16.0) if align_right else (icon_r + 16.0))
+		var ix: float = (size.x * 0.5) if center_icon else ((size.x - icon_r - 12.0) if align_right else (icon_r + 12.0))
 		GameState.draw_vector_icon(self, icon_kind, Vector2(ix, size.y * 0.5), icon_r, icon_col, not OS.has_feature("web"))
 
 
@@ -1340,22 +1346,22 @@ class _GuideCanvas extends Control:
 			GameState.draw_ocean_card(self, foot_r, Color(0.015, 0.05, 0.12, 0.82), Color("#38bdf8"), 14, 1, 0)
 			if is_touch:
 				var foot_items: Array = [
+					{"key": GameState.t("t_stance"), "label": "עמידת 8 זרועות" if is_he else "8-Arm Stance", "col": Color("#2dd4bf")},
 					{"key": "למעלה + מיוחד" if is_he else "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
 					{"key": "אוויר + קיר" if is_he else "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
-					{"key": "קלה-קלה-חזקה" if is_he else "L-L-H", "label": "קומבו מסתעף" if is_he else "Branch Combo", "col": Color("#f59e0b")},
 				]
 				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 30.0, foot_items, 13, foot_r.size.x - 28.0)
 			else:
 				var f_row1: Array = [
 					{"key": "WASD / חצים" if is_he else "WASD + Space", "label": "תנועה" if is_he else "Move", "col": Color("#94a3b8")},
 					{"key": "Shift", "label": "סילון" if is_he else "Dash", "col": Color("#38bdf8")},
-					{"key": "למעלה + מיוחד" if is_he else "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
+					{"key": "N", "label": "עמידת 8 זרועות" if is_he else "8-Arm Stance", "col": Color("#2dd4bf")},
 					{"key": "V", "label": "התגרות (\u2066+6\u2069 דיו)" if is_he else "Taunt (+6 Ink)", "col": Color("#fbbf24")},
 				]
 				var f_row2: Array = [
-					{"key": "F G R T Q", "label": "שחקן 1 (מקומי)" if is_he else "2P P1", "col": Color("#38bdf8")},
-					{"key": "J K U I P", "label": "שחקן 2 (מקומי)" if is_he else "2P P2", "col": Color("#f43f5e")},
-					{"key": "אוויר + קיר" if is_he else "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
+					{"key": "F G R T Q / E", "label": "שחקן 1 (עמידה E)" if is_he else "2P P1 (E Stance)", "col": Color("#38bdf8")},
+					{"key": "J K U I P / ;", "label": "שחקן 2 (עמידה ;)" if is_he else "2P P2 (; Stance)", "col": Color("#f43f5e")},
+					{"key": "למעלה + מיוחד" if is_he else "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
 				]
 				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 15.0, f_row1, 13, foot_r.size.x - 28.0)
 				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 47.0, f_row2, 13, foot_r.size.x - 28.0)
@@ -1395,17 +1401,18 @@ class _GuideCanvas extends Control:
 			var ink_sub: String = "לחץ דיו לפני מיוחד ל-EX (25), בזמן פגיעה לביטול זינוק דיו (50), וב-100 לסופר. בזמן ספיגה לחץ לחילוץ." if is_he else "Tap INK before a Special for EX (25), on hit to cancel with Surge (50), or at 100 for Super. Press during hitstun to Burst."
 			GameState.draw_ui_text(self, f_reg, Vector2(24.0, 168.0), ink_sub, HORIZONTAL_ALIGNMENT_CENTER, 824.0, 14, Color("#e0f2fe"))
 
-			# Bottom Card: 8-Arm Real-Time Economy + Diegetic Guard Gauge
+			# Bottom Card: Active 8-Arm Stance Switching (N / E / ; / STANCE) + Guard Integrity
 			var arm_card := Rect2(8.0, 202.0, 856.0, 184.0)
 			GameState.draw_ocean_card(self, arm_card, Color(0.018, 0.06, 0.14, 0.88), Color("#38bdf8"), 16, 2, 8)
 			GameState.draw_vector_icon(self, "players", Vector2(822.0 if is_he else 42.0, 230.0), 14.0, Color("#38bdf8"), aa)
-			var hdr_arm: String = "כלכלת 8 הזרועות ושחיקת מגן" if is_he else "8-ARM REAL-TIME ECONOMY & GUARD HEALTH"
+			var st_bind: String = GameState.t("t_stance") if is_touch else "N / E / ;"
+			var hdr_arm: String = ("עמידות 8 הזרועות (%s) ושחיקת מגן" % st_bind) if is_he else ("8-ARM STANCES (%s) & GUARD INTEGRITY" % st_bind)
 			GameState.draw_ui_text(self, f_bold, Vector2(18.0 if is_he else 70.0, 236.0), hdr_arm, align, 760.0, 18, Color("#38bdf8"))
 
 			var pillars: Array = [
-				[Color("#4ade80"), "4 זרועות הליכה" if is_he else "4 MOVEMENT LEGS", "תנועה, קפיצה והצמדות לקיר" if is_he else "Walk, leap & wall cling", 4],
-				[Color("#facc15"), "2 זרועות מגן" if is_he else "2 GUARD TENTACLES", "חסימות שוחקות את המגן עד שבירה" if is_he else "Blocks wear down to Guard Crush", 3],
-				[Color("#f97316"), "2 זרועות מכה" if is_he else "2 STRIKE ARMS", "זינוק קיר או סילון: +10% טווח" if is_he else "Wall or Dash Flow: +10% Reach", 2],
+				[Color("#38bdf8"), "מאוזן 4/4" if is_he else "4/4 BALANCED", "מהירות מלאה, +6% נזק וסטארטאפ חד" if is_he else "Full speed, +6% DMG & sharp startup", 4],
+				[Color("#f97316"), "הסתערות 6" if is_he else "6-ARM BARRAGE", "+16% נזק ודיו • מגן ותנועה חשופים" if is_he else "+16% DMG & Ink • Riskier guard", 6],
+				[Color("#2dd4bf"), "עיגון 6" if is_he else "6-ARM ANCHOR", "הדיפה רחבה, -10% נזק ספוג ומגן חזק" if is_he else "Wide Parry, -10% DMG taken & guard", 6],
 			]
 			for p_i in range(pillars.size()):
 				var p_col: Color = pillars[p_i][0]
@@ -1414,14 +1421,14 @@ class _GuideCanvas extends Control:
 				GameState.draw_ocean_card(self, pr, Color(0.015, 0.045, 0.10, 0.88), p_col, 12, 2, 4)
 				GameState.draw_ui_text(self, f_bold, Vector2(px + 10.0, pr.position.y + 26.0), str(pillars[p_i][1]), HORIZONTAL_ALIGNMENT_CENTER, pr.size.x - 20.0, 16, p_col)
 				var pips_n: int = int(pillars[p_i][3])
-				var pip_w: float = 34.0
-				var start_px: float = px + (pr.size.x - (float(pips_n) * pip_w + float(pips_n - 1) * 8.0)) * 0.5
+				var pip_w: float = 26.0 if pips_n >= 6 else 34.0
+				var pip_gap: float = 6.0 if pips_n >= 6 else 8.0
+				var start_px: float = px + (pr.size.x - (float(pips_n) * pip_w + float(pips_n - 1) * pip_gap)) * 0.5
 				for pk in range(pips_n):
-					var p_r := Rect2(start_px + float(pk) * (pip_w + 8.0), pr.position.y + 42.0, pip_w, 14.0)
-					var draw_c: Color = p_col if p_i != 1 else (Color("#22d3ee") if pk == 0 else (Color("#f59e0b") if pk == 1 else Color("#ef4444")))
-					draw_rect(p_r, draw_c)
+					var p_r := Rect2(start_px + float(pk) * (pip_w + pip_gap), pr.position.y + 42.0, pip_w, 14.0)
+					draw_rect(p_r, p_col)
 					draw_rect(p_r, Color.WHITE, false, 1.5)
-				GameState.draw_ui_text(self, f_reg, Vector2(px + 10.0, pr.position.y + 88.0), str(pillars[p_i][2]), HORIZONTAL_ALIGNMENT_CENTER, pr.size.x - 20.0, 14, Color("#e0f2fe"))
+				GameState.draw_ui_text(self, f_reg, Vector2(px + 10.0, pr.position.y + 88.0), str(pillars[p_i][2]), HORIZONTAL_ALIGNMENT_CENTER, pr.size.x - 20.0, 13, Color("#e0f2fe"))
 
 		else:
 			# Tab 2: High/Low/Overhead Visual Diagrams + Wall Break & Stage Hazards

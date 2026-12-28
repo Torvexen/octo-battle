@@ -370,10 +370,10 @@ static func apply_wall_impact(a: BattleArena, victim: Fighter, attacker: Fighter
 	a.wall_break_used_match = true
 	a.trans_duration = 2.45
 	a.phase = BattleArena.Phase.STAGE_TRANSITION
-	if not a.is_training and not a.is_replay_mode and not a._is_resimulating:
+	if not a.is_training and not a.is_replay_mode:
 		var local_atk_w: Fighter = a.p2 if (a.is_online and NetManager.local_slot == 1) else a.p1
 		if attacker == local_atk_w:
-			GameState.unlock_achievement("wall_breaker")
+			a.queue_or_unlock_achievement("wall_breaker", false)
 	if a.hud != null and a.hud.touch_controls != null:
 		a.hud.touch_controls.reset_touches()
 	else:
@@ -417,20 +417,49 @@ static func step_stage_transition(a: BattleArena, dt: float) -> void:
 	)
 
 	if prog < 0.20:
-		# Beat 1: Shatter launch through broken wall
-		a.dramatic_zoom = lerpf(0.24, 0.16, prog / 0.20)
+		# Beat 1: Shatter launch through broken wall (victim blasts inward/upward into plunge trajectory while staying framed!)
+		var b1_k: float = prog / 0.20
+		a.dramatic_zoom = lerpf(0.24, 0.14, b1_k)
 		if a.trans_victim != null:
-			a.trans_victim.position.x += a.trans_break_dir * 620.0 * dt
-			a.trans_victim.position.y = lerpf(a.trans_victim.position.y, Fighter.FLOOR_Y - 125.0, clampf(dt * 8.0, 0.0, 1.0))
-	elif prog < 0.54:
-		# Beat 2: Deep underwater abyssal plunge with tumbling planks & coins
-		a.dramatic_zoom = lerpf(0.16, 0.04, (prog - 0.20) / 0.34)
-		if a.trans_victim != null:
-			a.trans_victim.position.x += a.trans_break_dir * 640.0 * dt
-			a.trans_victim.position.y += 420.0 * dt
+			var v_t1_x: float = 640.0 + a.trans_break_dir * 210.0
+			a.trans_victim.position.x = lerpf(a.trans_victim.position.x, v_t1_x, clampf(dt * 9.0, 0.0, 1.0))
+			a.trans_victim.position.y = lerpf(a.trans_victim.position.y, 340.0, clampf(dt * 9.0, 0.0, 1.0))
+			a.trans_victim.grounded = false
+			a.trans_victim.state = Fighter.State.HITSTUN
+			a.trans_victim._vis_wobble = 1.0
 		if a.trans_attacker != null:
-			a.trans_attacker.position.x += a.trans_break_dir * 520.0 * dt
-			a.trans_attacker.position.y += 340.0 * dt
+			var a_t1_x: float = 640.0 - a.trans_break_dir * 120.0
+			a.trans_attacker.position.x = lerpf(a.trans_attacker.position.x, a_t1_x, clampf(dt * 7.5, 0.0, 1.0))
+			a.trans_attacker.position.y = lerpf(a.trans_attacker.position.y, 370.0, clampf(dt * 7.5, 0.0, 1.0))
+			a.trans_attacker.grounded = false
+			a.trans_attacker.facing = int(a.trans_break_dir)
+	elif prog < 0.54:
+		# Beat 2: Deep underwater abyssal plunge — BOTH fighters stay visible tumbling & pursuing dynamically in-frame!
+		var b2_k: float = (prog - 0.20) / 0.34
+		a.dramatic_zoom = lerpf(0.14, 0.06, b2_k)
+		if a.trans_victim != null:
+			var vx_tgt: float = 640.0 + a.trans_break_dir * lerpf(210.0, 140.0, b2_k) + sin(b2_k * PI * 3.0) * 26.0
+			var vy_tgt: float = lerpf(320.0, 415.0, b2_k) + sin(b2_k * PI * 4.0) * 24.0
+			a.trans_victim.position = a.trans_victim.position.lerp(Vector2(vx_tgt, vy_tgt), clampf(dt * 12.0, 0.0, 1.0))
+			a.trans_victim.grounded = false
+			a.trans_victim.state = Fighter.State.HITSTUN
+			a.trans_victim.facing = int(-a.trans_break_dir)
+			a.trans_victim.squash = Vector2(0.86 + 0.14 * sin(b2_k * PI * 6.0), 1.14 - 0.14 * sin(b2_k * PI * 6.0))
+			a.trans_victim._vis_wobble = 0.95
+			a.trans_victim.step_cutscene_visual(dt, {}, Vector2(a.trans_break_dir * 420.0, 260.0), false)
+		if a.trans_attacker != null:
+			var ax_tgt: float = 640.0 - a.trans_break_dir * lerpf(150.0, 195.0, b2_k) + cos(b2_k * PI * 2.5) * 18.0
+			var ay_tgt: float = lerpf(280.0, 355.0, b2_k) + sin(b2_k * PI * 3.0 + 1.0) * 18.0
+			a.trans_attacker.position = a.trans_attacker.position.lerp(Vector2(ax_tgt, ay_tgt), clampf(dt * 11.0, 0.0, 1.0))
+			a.trans_attacker.grounded = false
+			a.trans_attacker.state = Fighter.State.JET_DASH
+			a.trans_attacker.dash_dir = int(a.trans_break_dir)
+			a.trans_attacker.facing = int(a.trans_break_dir)
+			a.trans_attacker.step_cutscene_visual(dt, {}, Vector2(a.trans_break_dir * 540.0, 220.0), false)
+		if int(a.trans_timer * 24.0) != int((a.trans_timer - dt) * 24.0) and a.trans_victim != null:
+			a.vfx.spawn("bubble_pop", a.trans_victim.position + Vector2(-a.trans_break_dir * 26.0, -40.0), Color("#7dd3fc"))
+			if a.trans_attacker != null:
+				a.vfx.spawn("bubble_pop", a.trans_attacker.position + Vector2(-a.trans_break_dir * 32.0, -42.0), a.trans_attacker.data["colors"]["accent"])
 	else:
 		# Beat 3 & 4: Swap to Sunken Galleon Hold, crash down through shattered deck ceiling, reveal!
 		if not a.trans_stage_swapped:

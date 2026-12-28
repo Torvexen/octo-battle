@@ -52,6 +52,7 @@ var input_delay: int = 2
 var last_error: String = ""
 var desync_count: int = 0
 var last_peer_sel: Dictionary = {}
+var custom_ice_servers: Array = []
 var last_confirmed_remote_tick: int = -1
 var remote_latest_tick: int = -1
 var pending_rollback_tick: int = -1
@@ -245,6 +246,49 @@ func poll_transport() -> void:
 				var pkt: PackedByteArray = _ws.get_packet()
 				_handle_packet(pkt.get_string_from_utf8())
 	_poll_rtc()
+
+
+func _rtc_set_ice_servers(servers: Array) -> void:
+	custom_ice_servers = sanitize_ice_servers(servers)
+	if not OS.has_feature("web") or custom_ice_servers.is_empty():
+		return
+	var win: Variant = JavaScriptBridge.get_interface("window")
+	if win != null and win.octoRtc != null and win.octoRtc.setIceServers != null:
+		win.octoRtc.setIceServers(JSON.stringify(custom_ice_servers))
+
+
+static func sanitize_ice_servers(raw_list: Variant) -> Array:
+	var out: Array = []
+	if not (raw_list is Array):
+		return out
+	for item in (raw_list as Array):
+		if not (item is Dictionary):
+			continue
+		var d: Dictionary = item
+		var urls_val: Variant = d.get("urls", null)
+		var valid_urls: Array[String] = []
+		if urls_val is String:
+			var u: String = (urls_val as String).strip_edges()
+			if u.begins_with("stun:") or u.begins_with("turn:") or u.begins_with("turns:"):
+				valid_urls.append(u)
+		elif urls_val is Array:
+			for u_item in (urls_val as Array):
+				var us: String = str(u_item).strip_edges()
+				if us.begins_with("stun:") or us.begins_with("turn:") or us.begins_with("turns:"):
+					valid_urls.append(us)
+		if valid_urls.is_empty():
+			continue
+		var clean_entry: Dictionary = {"urls": valid_urls[0] if valid_urls.size() == 1 else valid_urls}
+		var uname: String = str(d.get("username", "")).strip_edges()
+		var cred: String = str(d.get("credential", "")).strip_edges()
+		if uname != "":
+			clean_entry["username"] = uname
+		if cred != "":
+			clean_entry["credential"] = cred
+		out.append(clean_entry)
+		if out.size() >= 8:
+			break
+	return out
 
 
 func _rtc_start(is_host: bool) -> void:
@@ -636,6 +680,9 @@ func _handle_packet(raw: String) -> void:
 				ping_updated.emit(get_effective_rtt_ms())
 		"rtc_offer", "rtc_answer", "rtc_ice":
 			_rtc_handle_signal(raw)
+		"ice_config":
+			if msg.has("iceServers") and msg["iceServers"] is Array:
+				_rtc_set_ice_servers(msg["iceServers"] as Array)
 		"qm_queued":
 			in_quickmatch = true
 			quickmatch_queued.emit(int(msg.get("waiting", 1)))

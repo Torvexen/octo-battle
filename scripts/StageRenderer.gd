@@ -1040,9 +1040,13 @@ func _draw() -> void:
 			])
 			draw_colored_polygon(m_poly, Color(col.r, col.g, col.b, 0.30))
 
+	var hide_old_floor: bool = bool(transition_state.get("active", false)) and float(transition_state.get("prog", 0.0)) > 0.16 and float(transition_state.get("prog", 0.0)) < 0.62
 	# 1c. Persistent Battle Scars (kept across rounds) & Temporary Floor Impact Decals
-	_draw_battle_scars()
+	if not hide_old_floor:
+		_draw_battle_scars()
 	for dec in decals:
+		if hide_old_floor:
+			break
 		var d_a: float = 1.0 - (float(dec["age"]) / float(dec["life"]))
 		var dx: float = float(dec["x"])
 		var d_col: Color = dec["col"]
@@ -1099,10 +1103,12 @@ func _draw() -> void:
 	_draw_transition_visual(aa)
 	_draw_arena_walls(aa)
 	_draw_wall_chunks()
-	_draw_interactive_stage_elements(aa)
+	if not hide_old_floor:
+		_draw_interactive_stage_elements(aa)
 	_draw_wall_silt_and_rings(aa)
 	_draw_wall_crumbs(aa)
-	_draw_ink_veil_backdrops(aa)
+	if not hide_old_floor:
+		_draw_ink_veil_backdrops(aa)
 
 	# 2. Ambient underwater volumetric bubbles rising across the stage (1 textured quad each!)
 	for em in _embers:
@@ -1226,26 +1232,24 @@ func _draw_arena_walls(aa: bool) -> void:
 
 		if side_idx == 0:
 			var left_ext_edge: float = x_sh - draw_w + 18.0
-			if left_ext_edge > outer_left:
-				var ext_w_l: float = left_ext_edge - outer_left
-				var ext_top_l: float = y_top - 40.0
-				var body_bottom_l: float = Fighter.FLOOR_Y - 34.0
-				var body_h_l: float = maxf(0.0, body_bottom_l - ext_top_l)
-				# Solid deep cavern rock extension (zero pixel stretching, zero coral mirror stripes!)
-				draw_rect(Rect2(outer_left, ext_top_l, ext_w_l, body_h_l), outer_rock_col.darkened(0.18))
-				# Smooth 6-step horizontal cavern vignette feathering seamlessly into the main wall silhouette
-				var g_alphas: Array[float] = [0.16, 0.30, 0.45, 0.60, 0.74, 0.86]
-				var band_w_l: float = ext_w_l / 6.0
-				for bi in range(6):
-					var bx_l: float = left_ext_edge - band_w_l * float(bi + 1)
-					draw_rect(Rect2(bx_l, ext_top_l, band_w_l + 1.5, body_h_l), Color(outer_rock_col.r * 0.62, outer_rock_col.g * 0.66, outer_rock_col.b * 0.74, g_alphas[bi]))
-				# Soft 4-step vertical bottom fade into the seabed contact shadow
-				var f_alphas_l: Array[float] = [0.68, 0.44, 0.22, 0.08]
-				var f_col_l: Color = outer_rock_col.darkened(0.28)
-				for fi in range(4):
-					draw_rect(Rect2(outer_left, body_bottom_l + float(fi) * 10.0, ext_w_l, 10.5), Color(f_col_l.r, f_col_l.g, f_col_l.b, f_alphas_l[fi]))
-				if GameState.tex_glow != null:
-					draw_texture_rect(GameState.tex_glow, Rect2(outer_left - 20.0, Fighter.FLOOR_Y - 18.0, ext_w_l + 90.0, 56.0), false, Color(0.0, 0.02, 0.05, 0.56))
+			if left_ext_edge > outer_left and wall_tex != null:
+				# Seamlessly continue the painted cliff silhouette outward across ultrawide screens (zero flat navy block!)
+				var tile_x_l: float = left_ext_edge
+				var tile_idx_l: int = 0
+				while tile_x_l > outer_left and tile_idx_l < 4:
+					var dim_l: float = clampf(0.88 - float(tile_idx_l) * 0.12, 0.46, 0.92)
+					var t_col_l := Color(dim_l, dim_l * 1.01, dim_l * 1.03, 1.0)
+					var overlap_l: float = 42.0
+					if tile_idx_l % 2 == 0:
+						draw_set_transform(Vector2(tile_x_l + overlap_l, 0.0), 0.0, Vector2(-1.0, 1.0))
+						draw_texture_rect(wall_tex, Rect2(0.0, y_top, draw_w, draw_h), false, t_col_l)
+						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					else:
+						draw_texture_rect(wall_tex, Rect2(tile_x_l - draw_w + overlap_l, y_top, draw_w, draw_h), false, t_col_l)
+					if GameState.tex_glow != null:
+						draw_texture_rect(GameState.tex_glow, Rect2(tile_x_l - draw_w, Fighter.FLOOR_Y - 14.0, draw_w + 40.0, 52.0), false, Color(0.0, 0.02, 0.05, 0.48))
+					tile_x_l -= (draw_w - overlap_l)
+					tile_idx_l += 1
 			var w_rect_l := Rect2(x_sh - draw_w, y_top, draw_w, draw_h)
 			if wall_tex != null:
 				draw_texture_rect(wall_tex, w_rect_l, false)
@@ -1255,23 +1259,23 @@ func _draw_arena_walls(aa: bool) -> void:
 					draw_texture_rect(wall_cracked_tex, w_rect_l, false, Color(1.0, 0.96, 0.85, imp_f * 0.42))
 		else:
 			var right_start: float = x_sh + draw_w - 18.0
-			if right_start < outer_right:
-				var ext_w_r: float = outer_right - right_start
-				var ext_top_r: float = y_top - 40.0
-				var body_bottom_r: float = Fighter.FLOOR_Y - 34.0
-				var body_h_r: float = maxf(0.0, body_bottom_r - ext_top_r)
-				draw_rect(Rect2(right_start, ext_top_r, ext_w_r, body_h_r), outer_rock_col.darkened(0.18))
-				var g_alphas_r: Array[float] = [0.16, 0.30, 0.45, 0.60, 0.74, 0.86]
-				var band_w_r: float = ext_w_r / 6.0
-				for bi in range(6):
-					var bx_r: float = right_start + band_w_r * float(bi)
-					draw_rect(Rect2(bx_r, ext_top_r, band_w_r + 1.5, body_h_r), Color(outer_rock_col.r * 0.62, outer_rock_col.g * 0.66, outer_rock_col.b * 0.74, g_alphas_r[bi]))
-				var f_alphas_r: Array[float] = [0.68, 0.44, 0.22, 0.08]
-				var f_col_r: Color = outer_rock_col.darkened(0.28)
-				for fi in range(4):
-					draw_rect(Rect2(right_start, body_bottom_r + float(fi) * 10.0, ext_w_r, 10.5), Color(f_col_r.r, f_col_r.g, f_col_r.b, f_alphas_r[fi]))
-				if GameState.tex_glow != null:
-					draw_texture_rect(GameState.tex_glow, Rect2(right_start - 70.0, Fighter.FLOOR_Y - 18.0, ext_w_r + 90.0, 56.0), false, Color(0.0, 0.02, 0.05, 0.56))
+			if right_start < outer_right and wall_tex != null:
+				var tile_x_r: float = right_start
+				var tile_idx_r: int = 0
+				while tile_x_r < outer_right and tile_idx_r < 4:
+					var dim_r: float = clampf(0.88 - float(tile_idx_r) * 0.12, 0.46, 0.92)
+					var t_col_r := Color(dim_r, dim_r * 1.01, dim_r * 1.03, 1.0)
+					var overlap_r: float = 42.0
+					if tile_idx_r % 2 == 0:
+						draw_texture_rect(wall_tex, Rect2(tile_x_r - overlap_r, y_top, draw_w, draw_h), false, t_col_r)
+					else:
+						draw_set_transform(Vector2(tile_x_r + draw_w - overlap_r, 0.0), 0.0, Vector2(-1.0, 1.0))
+						draw_texture_rect(wall_tex, Rect2(0.0, y_top, draw_w, draw_h), false, t_col_r)
+						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					if GameState.tex_glow != null:
+						draw_texture_rect(GameState.tex_glow, Rect2(tile_x_r - 40.0, Fighter.FLOOR_Y - 14.0, draw_w + 40.0, 52.0), false, Color(0.0, 0.02, 0.05, 0.48))
+					tile_x_r += (draw_w - overlap_r)
+					tile_idx_r += 1
 			var w_rect_r := Rect2(-draw_w, y_top, draw_w, draw_h)
 			draw_set_transform(Vector2(x_sh, 0.0), 0.0, Vector2(-1.0, 1.0))
 			if wall_tex != null:
@@ -1445,71 +1449,72 @@ func _draw_transition_visual(aa: bool) -> void:
 	var wb: Vector2 = _get_world_x_bounds()
 	var span_w: float = wb.y - wb.x
 
-	# Layered deep-to-bright underwater pressure current gradient
-	draw_rect(Rect2(wb.x, -140.0, span_w, 1020.0), Color(0.02, 0.09, 0.20, 0.80 * tun_a))
-	draw_rect(Rect2(wb.x, -140.0, span_w, 240.0), Color(0.01, 0.04, 0.10, 0.42 * tun_a))
-	draw_rect(Rect2(wb.x, 520.0, span_w, 320.0), Color(0.01, 0.04, 0.10, 0.42 * tun_a))
-	draw_rect(Rect2(wb.x, 195.0, span_w, 310.0), Color(acc.r * 0.38, acc.g * 0.52, acc.b * 0.72, 0.44 * tun_a))
+	# Layered deep abyssal plunge atmosphere (opaque enough during peak plunge to feel like a true underwater vortex)
+	draw_rect(Rect2(wb.x, -160.0, span_w, 1060.0), Color(0.015, 0.075, 0.165, 0.90 * tun_a))
+	draw_rect(Rect2(wb.x, -160.0, span_w, 250.0), Color(0.008, 0.032, 0.085, 0.55 * tun_a))
+	draw_rect(Rect2(wb.x, 510.0, span_w, 340.0), Color(0.008, 0.032, 0.085, 0.55 * tun_a))
+	if GameState.tex_glow != null:
+		draw_texture_rect(GameState.tex_glow, Rect2(200.0, 60.0, 880.0, 600.0), false, Color(0.16, 0.78, 0.96, 0.26 * tun_a))
 
-	# Parallax Layer A: 6 wide feathered water-stream ribbons (tex_slash_arc + tex_mist_puff)
-	for r_i in range(6):
-		var cy_r: float = 110.0 + float(r_i) * 96.0
-		var rib_spd: float = 1050.0 + float(r_i % 3) * 260.0
-		var rx_head: float = fmod(time * rib_spd * (-dir_x) + float(r_i) * 340.0 + 4800.0, 1980.0) - 340.0
-		var r_col := Color(acc.r, acc.g, acc.b, 0.36 * tun_a) if r_i % 2 == 0 else Color(0.75, 0.96, 1.0, 0.28 * tun_a)
-		if GameState.tex_slash_arc != null:
-			draw_set_transform(Vector2(rx_head, cy_r), sin(time * 4.0 + float(r_i)) * 0.05, Vector2(dir_x, 1.0 if r_i % 2 == 0 else -1.0))
-			draw_texture_rect(GameState.tex_slash_arc, Rect2(-260.0, -34.0, 520.0, 68.0), false, r_col)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Parallax Layer A: Sweeping curved hydrodynamic vortex ribbons + soft billowing mist plumes (zero flat diamond bars!)
+	var flow_slope: float = -0.34 * dir_x
+	for r_i in range(7):
+		var cy_r: float = 95.0 + float(r_i) * 86.0
+		var rib_spd: float = 1280.0 + float(r_i % 3) * 280.0
+		var rx_head: float = fmod(time * rib_spd * (-dir_x) + float(r_i) * 320.0 + 5200.0, 2040.0) - 380.0
+		var r_col := Color(0.24, 0.92, 0.88, 0.42 * tun_a) if r_i % 2 == 0 else Color(0.84, 0.98, 1.0, 0.34 * tun_a)
+		var rib_pts := PackedVector2Array()
+		rib_pts.resize(7)
+		for s_k in range(7):
+			var fk: float = float(s_k) / 6.0
+			var px_k: float = rx_head - dir_x * (fk * 360.0)
+			var py_k: float = cy_r + (px_k - rx_head) * flow_slope + sin(fk * PI * 2.0 + time * 12.0 + float(r_i)) * 14.0
+			rib_pts[s_k] = Vector2(px_k, py_k)
+		draw_polyline(rib_pts, r_col, 6.5 if r_i % 2 == 0 else 4.0, aa)
+		draw_polyline(rib_pts, Color(1.0, 1.0, 1.0, 0.36 * tun_a), 2.2, aa)
 		if GameState.tex_mist_puff != null:
-			draw_texture_rect(GameState.tex_mist_puff, Rect2(rx_head - 90.0, cy_r - 36.0, 180.0, 72.0), false, Color(0.82, 0.96, 1.0, 0.22 * tun_a))
+			draw_texture_rect(GameState.tex_mist_puff, Rect2(rx_head - 92.0, cy_r - 44.0, 184.0, 88.0), false, Color(0.65, 0.95, 1.0, 0.28 * tun_a))
 
-	# Parallax Layer B: 10 tumbling dark-oak ship planks / debris shards flying past
-	var deb_col := Color(0.24, 0.15, 0.08, 0.88 * tun_a)
-	for d_i in range(10):
-		var dy: float = fmod(time * (980.0 + float(d_i % 4) * 260.0) + float(d_i) * 140.0, 960.0) - 120.0
-		var dx: float = 80.0 + fmod(float(d_i) * 137.0 + time * 140.0 * dir_x, 1120.0)
-		var dr: float = 11.0 + float(d_i % 3) * 6.0
-		var rot_d: float = time * (5.0 + float(d_i % 3) * 2.5) * (-dir_x)
-		var cs_d: float = cos(rot_d)
-		var sn_d: float = sin(rot_d)
-		var d_poly := PackedVector2Array([
-			Vector2(dx, dy) + Vector2(-dr * 1.45 * cs_d, -dr * 1.45 * sn_d),
-			Vector2(dx, dy) + Vector2(dr * 1.45 * cs_d - dr * 0.42 * sn_d, dr * 1.45 * sn_d + dr * 0.42 * cs_d),
-			Vector2(dx, dy) + Vector2(dr * 1.45 * cs_d + dr * 0.42 * sn_d, dr * 1.45 * sn_d - dr * 0.42 * cs_d),
-			Vector2(dx, dy) + Vector2(-dr * 1.45 * cs_d + dr * 0.42 * sn_d, -dr * 1.45 * sn_d - dr * 0.42 * cs_d),
-		])
-		draw_colored_polygon(d_poly, deb_col)
-
-	# Parallax Layer B2: Vertical abyssal plunge streaks with spectral sea-green and antique gold glints
-	for p_i in range(10):
-		var px_v: float = 70.0 + float(p_i) * 118.0 + sin(time * 2.0 + float(p_i)) * 18.0
-		var py_v: float = fmod(time * (1520.0 + float(p_i % 3) * 320.0) + float(p_i) * 190.0, 1080.0) - 180.0
-		var p_col := Color(0.96, 0.84, 0.42, 0.48 * tun_a) if p_i % 3 == 0 else Color(0.24, 0.94, 0.76, 0.44 * tun_a)
-		if GameState.tex_slash_arc != null:
-			draw_set_transform(Vector2(px_v, py_v), PI * 0.5, Vector2(0.85, 0.45))
-			draw_texture_rect(GameState.tex_slash_arc, Rect2(-140.0, -14.0, 280.0, 28.0), false, p_col)
+	# Parallax Layer B: Spinning rock & dark-oak ship debris shards flying across the plunge
+	for d_i in range(12):
+		var dy: float = fmod(time * (820.0 + float(d_i % 4) * 210.0) + float(d_i) * 135.0, 960.0) - 120.0
+		var dx: float = fmod(time * (1050.0 + float(d_i % 3) * 240.0) * (-dir_x) + float(d_i) * 230.0 + 4800.0, 1720.0) - 220.0
+		var dr: float = 12.0 + float(d_i % 3) * 7.0
+		var rot_d: float = time * (6.0 + float(d_i % 3) * 2.5) * (-dir_x) + float(d_i)
+		if GameState.tex_rock_shard != null and d_i % 2 == 0:
+			draw_set_transform(Vector2(dx, dy), rot_d, Vector2(1.35, 0.85))
+			draw_texture_rect(GameState.tex_rock_shard, Rect2(-dr, -dr, dr * 2.0, dr * 2.0), false, Color(0.45, 0.36, 0.28, 0.88 * tun_a))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		else:
+			var cs_d: float = cos(rot_d)
+			var sn_d: float = sin(rot_d)
+			var d_poly := PackedVector2Array([
+				Vector2(dx, dy) + Vector2(-dr * 1.45 * cs_d, -dr * 1.45 * sn_d),
+				Vector2(dx, dy) + Vector2(dr * 1.45 * cs_d - dr * 0.42 * sn_d, dr * 1.45 * sn_d + dr * 0.42 * cs_d),
+				Vector2(dx, dy) + Vector2(dr * 1.45 * cs_d + dr * 0.42 * sn_d, dr * 1.45 * sn_d - dr * 0.42 * cs_d),
+				Vector2(dx, dy) + Vector2(-dr * 1.45 * cs_d + dr * 0.42 * sn_d, -dr * 1.45 * sn_d - dr * 0.42 * cs_d),
+			])
+			draw_colored_polygon(d_poly, Color(0.28, 0.18, 0.10, 0.88 * tun_a))
 
-	# Parallax Layer C: 14 feathered specular hydro-foam streaks + trailing bubbles
-	for i in range(14):
-		var sy: float = 55.0 + float(i) * 44.0
-		var spd: float = 1950.0 + float(i % 4) * 420.0
-		var sx: float = fmod(time * spd * (-dir_x) + float(i) * 290.0 + 4800.0, 1960.0) - 340.0
-		var len_s: float = 200.0 + float(i % 3) * 95.0
-		var col_s := Color(0.92, 0.99, 1.0, 0.52 * tun_a) if i % 2 == 0 else Color(acc.r, acc.g, acc.b, 0.54 * tun_a)
-		if GameState.tex_slash_arc != null:
-			draw_set_transform(Vector2(sx, sy), 0.0, Vector2(dir_x, 0.7))
-			draw_texture_rect(GameState.tex_slash_arc, Rect2(-len_s * 0.5, -10.0, len_s, 20.0), false, col_s)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		if GameState.tex_bubble != null and i % 2 == 0:
-			var br_t: float = 7.0 + float(i % 3) * 3.0
-			draw_texture_rect(GameState.tex_bubble, Rect2(sx - br_t, sy - br_t, br_t * 2.0, br_t * 2.0), false, Color(0.92, 0.99, 1.0, 0.72 * tun_a))
+	# Parallax Layer C: Crisp diagonal anime speed-streaks + cascading foam bubble streams
+	var streak_dir := Vector2(-dir_x, 0.36).normalized()
+	for i in range(18):
+		var sy: float = 40.0 + fmod(float(i) * 41.0 + time * 420.0, 660.0)
+		var spd: float = 1950.0 + float(i % 4) * 380.0
+		var sx: float = fmod(time * spd * (-dir_x) + float(i) * 260.0 + 4800.0, 1920.0) - 320.0
+		var len_s: float = 130.0 + float(i % 3) * 85.0
+		var p_a := Vector2(sx, sy)
+		var p_b: Vector2 = p_a + streak_dir * len_s
+		var col_s := Color(0.92, 0.99, 1.0, 0.62 * tun_a) if i % 2 == 0 else Color(acc.r, acc.g, acc.b, 0.56 * tun_a)
+		draw_line(p_a, p_b, col_s, 3.2 if i % 3 == 0 else 1.8, aa)
+		if GameState.tex_bubble != null:
+			var br_t: float = 6.0 + float(i % 4) * 3.5
+			draw_texture_rect(GameState.tex_bubble, Rect2(p_a.x - br_t, p_a.y - br_t, br_t * 2.0, br_t * 2.0), false, Color(0.92, 0.99, 1.0, 0.82 * tun_a))
 
 	# Hydro-breakthrough lens flash around mid-transition stage swap
-	var swap_flash: float = exp(-pow((prog - 0.50) / 0.085, 2.0)) * 0.56
+	var swap_flash: float = exp(-pow((prog - 0.54) / 0.085, 2.0)) * 0.62
 	if swap_flash > 0.01:
-		draw_rect(Rect2(-480.0, -140.0, 2240.0, 1020.0), Color(0.84, 0.98, 1.0, swap_flash))
+		draw_rect(Rect2(wb.x, -160.0, span_w, 1060.0), Color(0.84, 0.98, 1.0, swap_flash))
 
 
 func _draw_interactive_stage_elements(aa: bool) -> void:

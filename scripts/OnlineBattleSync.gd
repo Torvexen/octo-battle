@@ -5,18 +5,36 @@ extends RefCounted
 
 
 ## Computes a lightweight deterministic state hash for periodic desync verification across online peers.
-static func compute_sync_checksum(p1: Fighter, p2: Fighter) -> int:
+static func compute_sync_checksum(p1: Fighter, p2: Fighter, a: BattleArena = null) -> int:
 	var h: int = 17
 	h = (h * 31 + int(roundf(p1.position.x * 10.0))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(p1.position.y * 10.0))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(p1.hp))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(p1.ink))) & 0x7FFFFFFF
 	h = (h * 31 + int(p1.state)) & 0x7FFFFFFF
+	h = (h * 31 + int(p1.arm_stance)) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(p1.guard_hp))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(p2.position.x * 10.0))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(p2.position.y * 10.0))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(p2.hp))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(p2.ink))) & 0x7FFFFFFF
 	h = (h * 31 + int(p2.state)) & 0x7FFFFFFF
+	h = (h * 31 + int(p2.arm_stance)) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(p2.guard_hp))) & 0x7FFFFFFF
+	if a != null:
+		h = (h * 31 + int(a.p1_wins)) & 0x7FFFFFFF
+		h = (h * 31 + int(a.p2_wins)) & 0x7FFFFFFF
+		h = (h * 31 + int(roundf(a.round_clock * 60.0))) & 0x7FFFFFFF
+		var alive_projs: Array[Projectile] = []
+		for pr in a.projectiles:
+			if is_instance_valid(pr) and pr.alive:
+				alive_projs.append(pr)
+		h = (h * 31 + alive_projs.size()) & 0x7FFFFFFF
+		for pr in alive_projs:
+			h = (h * 31 + int(pr.owner_idx)) & 0x7FFFFFFF
+			h = (h * 31 + int(roundf(pr.position.x * 10.0))) & 0x7FFFFFFF
+			h = (h * 31 + int(roundf(pr.position.y * 10.0))) & 0x7FFFFFFF
+			h = (h * 31 + int(pr.hits_remaining)) & 0x7FFFFFFF
 	return h
 
 
@@ -32,11 +50,26 @@ static func compute_sync_checksum_from_snapshot(snap: Dictionary) -> int:
 	h = (h * 31 + int(roundf(float(s1.get("hp", 0.0))))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(float(s1.get("ink", 0.0))))) & 0x7FFFFFFF
 	h = (h * 31 + int(s1.get("state", 0))) & 0x7FFFFFFF
+	h = (h * 31 + int(s1.get("arm_stance", 0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(float(s1.get("guard_hp", 100.0))))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(pos2.x * 10.0))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(pos2.y * 10.0))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(float(s2.get("hp", 0.0))))) & 0x7FFFFFFF
 	h = (h * 31 + int(roundf(float(s2.get("ink", 0.0))))) & 0x7FFFFFFF
 	h = (h * 31 + int(s2.get("state", 0))) & 0x7FFFFFFF
+	h = (h * 31 + int(s2.get("arm_stance", 0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(float(s2.get("guard_hp", 100.0))))) & 0x7FFFFFFF
+	h = (h * 31 + int(snap.get("p1_wins", 0))) & 0x7FFFFFFF
+	h = (h * 31 + int(snap.get("p2_wins", 0))) & 0x7FFFFFFF
+	h = (h * 31 + int(roundf(float(snap.get("round_clock", 0.0)) * 60.0))) & 0x7FFFFFFF
+	var proj_snaps: Array = snap.get("projectiles", [])
+	h = (h * 31 + proj_snaps.size()) & 0x7FFFFFFF
+	for pd in proj_snaps:
+		var ppos: Vector2 = Vector2(pd.get("position", Vector2.ZERO))
+		h = (h * 31 + int(pd.get("owner_idx", 0))) & 0x7FFFFFFF
+		h = (h * 31 + int(roundf(ppos.x * 10.0))) & 0x7FFFFFFF
+		h = (h * 31 + int(roundf(ppos.y * 10.0))) & 0x7FFFFFFF
+		h = (h * 31 + int(pd.get("hits_remaining", 1))) & 0x7FFFFFFF
 	return h
 
 
@@ -227,6 +260,10 @@ static func save_arena_state(a: BattleArena) -> Dictionary:
 		"trans_attacker_idx": 0 if a.trans_attacker == a.p1 else (1 if a.trans_attacker == a.p2 else -1),
 		"trans_victim_idx": 0 if a.trans_victim == a.p1 else (1 if a.trans_victim == a.p2 else -1),
 		"projectiles": proj_snaps,
+		"rec_len": a._rec_p1.size(),
+		"local_blocked_this_round": a._local_blocked_this_round,
+		"local_last_ko_was_super": a._local_last_ko_was_super,
+		"pending_online_achievements": a._pending_online_achievements.duplicate(true),
 	}
 
 
@@ -310,6 +347,19 @@ static func load_arena_state(a: BattleArena, s: Dictionary) -> void:
 		a.hud.round_timer = a.round_clock
 		if prev_phase == BattleArena.Phase.ROUND_OVER and a.phase == BattleArena.Phase.FIGHTING:
 			a.hud.banner_timer = 0.0
+	if s.has("rec_len"):
+		var rl: int = int(s["rec_len"])
+		if rl >= 0 and rl <= a._rec_p1.size():
+			a._rec_p1.resize(rl)
+			a._rec_p2.resize(rl)
+	if s.has("local_blocked_this_round"):
+		a._local_blocked_this_round = bool(s["local_blocked_this_round"])
+	if s.has("local_last_ko_was_super"):
+		a._local_last_ko_was_super = bool(s["local_last_ko_was_super"])
+	if s.has("pending_online_achievements"):
+		a._pending_online_achievements.clear()
+		for pa in s["pending_online_achievements"]:
+			a._pending_online_achievements.append((pa as Dictionary).duplicate(true))
 
 
 static func _execute_combat_tick(a: BattleArena, net_pair: Dictionary) -> void:
@@ -330,7 +380,7 @@ static func _execute_combat_tick(a: BattleArena, net_pair: Dictionary) -> void:
 			a._clear_hitstop_shake()
 		var n1_bits: int = int(net_pair["p1"])
 		var n2_bits: int = int(net_pair["p2"])
-		if not a._is_resimulating and a._rec_p1.size() < ReplaySystem.MAX_REPLAY_FRAMES:
+		if a._rec_p1.size() < ReplaySystem.MAX_REPLAY_FRAMES:
 			a._rec_p1.append(n1_bits)
 			a._rec_p2.append(n2_bits)
 		a._step_fighting_tick(BattleArena.FIXED_DT, ReplaySystem.unpack_input(n1_bits), ReplaySystem.unpack_input(n2_bits))
@@ -354,6 +404,8 @@ static func perform_rollback_if_needed(a: BattleArena) -> bool:
 		a.hud.resim_muted = true
 	load_arena_state(a, a._rb_snapshots[rb_tick])
 	for t in range(rb_tick, target_tick):
+		if a.phase != BattleArena.Phase.FIGHTING:
+			break
 		a._rb_snapshots[t] = save_arena_state(a)
 		var pair: Dictionary = NetManager.get_inputs_for_tick(t)
 		_execute_combat_tick(a, pair)
@@ -404,6 +456,7 @@ static func step_fighting_tick(a: BattleArena) -> bool:
 				a._rb_snapshots.erase(key)
 	var net_pair: Dictionary = NetManager.pop_tick_inputs()
 	_execute_combat_tick(a, net_pair)
+	a.flush_confirmed_online_achievements(false)
 	var conf_top: int = NetManager.last_confirmed_remote_tick
 	var next_cs: int = ((a._rb_last_checksum_tick + 30) / 30) * 30 if a._rb_last_checksum_tick >= 0 else 0
 	while next_cs <= conf_top:

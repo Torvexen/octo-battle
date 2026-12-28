@@ -598,6 +598,203 @@ func _run() -> void:
 	qm_lobby.queue_free()
 	print("ONLINE_LOBBY_QM_UI_OK")
 
+	# 11. Forced-Jitter (1-6f variable lag + dropped packets + out-of-order bursts), TURN ice_config, & KO rollback single-win guard
+	var clean_ice: Array = net_cls.sanitize_ice_servers([
+		{"urls": "turn:turn.example.com:3478", "username": "octo", "credential": "secret"},
+		{"urls": "javascript:alert(1)"},
+		{"urls": ["turns:turn2.example.com:5349", "http://bad.invalid"]},
+	])
+	_chk(clean_ice.size() == 2, "sanitize_ice_servers must keep only stun/turn/turns entries (got %d)" % clean_ice.size())
+	_chk(str(clean_ice[0].get("urls", "")) == "turn:turn.example.com:3478" and str(clean_ice[0].get("username", "")) == "octo", "sanitize_ice_servers must preserve TURN credentials")
+	_chk(str(clean_ice[1].get("urls", "")) == "turns:turn2.example.com:5349", "sanitize_ice_servers must strip non-TURN schemes from URL arrays")
+
+	var a_jh = arena_cls.new()
+	var a_jg = arena_cls.new()
+	var a_jref = arena_cls.new()
+	root.add_child(a_jh)
+	root.add_child(a_jg)
+	root.add_child(a_jref)
+	await process_frame
+	await process_frame
+	for ja in [a_jh, a_jg, a_jref]:
+		seed(91919)
+		ja.p1.setup(0, 2, false, 360.0, 1, 0, false)
+		ja.p2.setup(1, 3, false, 920.0, -1, 1, false)
+		ja.p1.finish_round_intro()
+		ja.p2.finish_round_intro()
+		ja.phase = arena_cls.Phase.FIGHTING
+
+	var j_nm_h = net_cls.new()
+	var j_nm_g = net_cls.new()
+	j_nm_h.local_slot = 0
+	j_nm_g.local_slot = 1
+	j_nm_h.begin_round_rollback(1, 2)
+	j_nm_g.begin_round_rollback(1, 2)
+	var j_h_snaps: Dictionary = {}
+	var j_g_snaps: Dictionary = {}
+	var jq_hg: Array = []
+	var jq_gh: Array = []
+	var j_ticks: int = 180
+	var j_h_in: Array[int] = []
+	var j_g_in: Array[int] = []
+	j_h_in.resize(j_ticks + 8)
+	j_g_in.resize(j_ticks + 8)
+	j_h_in.fill(0)
+	j_g_in.fill(0)
+	var j_rb_h: int = 0
+	var j_rb_g: int = 0
+	var j_rng := RandomNumberGenerator.new()
+	j_rng.seed = 202604
+
+	for t in range(j_ticks):
+		var h_d: Dictionary = {
+			"move_x": 1.0 if ((t / 25) % 2 == 0) else -1.0,
+			"light_just": (t % 13 == 3),
+			"heavy_just": (t % 29 == 8),
+			"special_just": (t % 47 == 19),
+			"stance_just": (t == 40 or t == 110),
+		}
+		var g_d: Dictionary = {
+			"move_x": -1.0 if ((t / 20) % 2 == 0) else 1.0,
+			"block_held": (t % 40 >= 15 and t % 40 < 28),
+			"light_just": (t % 17 == 5),
+			"heavy_just": (t % 33 == 11),
+			"special_just": (t % 51 == 22),
+			"stance_just": (t == 55 or t == 125),
+		}
+		var hb: int = replay_cls.pack_input(h_d)
+		var gb: int = replay_cls.pack_input(g_d)
+		var tgt: int = t + 2
+		j_h_in[tgt] = hb
+		j_g_in[tgt] = gb
+		j_nm_h._local_buf[tgt] = hb
+		j_nm_g._local_buf[tgt] = gb
+		var h_red: Array[int] = []
+		var g_red: Array[int] = []
+		for k in range(5):
+			h_red.append(int(j_nm_h._local_buf.get(tgt - k, 0)))
+			g_red.append(int(j_nm_g._local_buf.get(tgt - k, 0)))
+		# Deliberately drop ~15% of packets (recovered via 5-frame redundancy) and jitter 1..6f out of order
+		if j_rng.randf() >= 0.15:
+			jq_hg.append({"at": t + j_rng.randi_range(1, 6), "msg": {"t": "i", "f": tgt, "b": h_red, "a": j_nm_h.last_confirmed_remote_tick}})
+		if j_rng.randf() >= 0.15:
+			jq_gh.append({"at": t + j_rng.randi_range(1, 6), "msg": {"t": "i", "f": tgt, "b": g_red, "a": j_nm_g.last_confirmed_remote_tick}})
+
+		var qi2: int = jq_gh.size() - 1
+		while qi2 >= 0:
+			if int(jq_gh[qi2]["at"]) <= t:
+				j_nm_h._handle_packet(JSON.stringify(jq_gh[qi2]["msg"]))
+				jq_gh.remove_at(qi2)
+			qi2 -= 1
+		qi2 = jq_hg.size() - 1
+		while qi2 >= 0:
+			if int(jq_hg[qi2]["at"]) <= t:
+				j_nm_g._handle_packet(JSON.stringify(jq_hg[qi2]["msg"]))
+				jq_hg.remove_at(qi2)
+			qi2 -= 1
+
+		if j_nm_h.pending_rollback_tick >= 0 and j_h_snaps.has(j_nm_h.pending_rollback_tick):
+			var jrbt: int = j_nm_h.pending_rollback_tick
+			var jend: int = j_nm_h.match_tick
+			a_jh._is_resimulating = true
+			rb_cls.load_arena_state(a_jh, j_h_snaps[jrbt])
+			for jrt in range(jrbt, jend):
+				if a_jh.phase != arena_cls.Phase.FIGHTING:
+					break
+				j_h_snaps[jrt] = rb_cls.save_arena_state(a_jh)
+				var jrp: Dictionary = j_nm_h.get_inputs_for_tick(jrt)
+				a_jh._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(jrp["p1"]), replay_cls.unpack_input(jrp["p2"]))
+			a_jh._is_resimulating = false
+			j_nm_h.clear_pending_rollback(jend - jrbt)
+			j_rb_h += 1
+		if j_nm_g.pending_rollback_tick >= 0 and j_g_snaps.has(j_nm_g.pending_rollback_tick):
+			var jrbt2: int = j_nm_g.pending_rollback_tick
+			var jend2: int = j_nm_g.match_tick
+			a_jg._is_resimulating = true
+			rb_cls.load_arena_state(a_jg, j_g_snaps[jrbt2])
+			for jrt2 in range(jrbt2, jend2):
+				if a_jg.phase != arena_cls.Phase.FIGHTING:
+					break
+				j_g_snaps[jrt2] = rb_cls.save_arena_state(a_jg)
+				var jrp2: Dictionary = j_nm_g.get_inputs_for_tick(jrt2)
+				a_jg._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(jrp2["p1"]), replay_cls.unpack_input(jrp2["p2"]))
+			a_jg._is_resimulating = false
+			j_nm_g.clear_pending_rollback(jend2 - jrbt2)
+			j_rb_g += 1
+
+		if a_jh.phase == arena_cls.Phase.FIGHTING and j_nm_h.can_step_tick():
+			j_h_snaps[j_nm_h.match_tick] = rb_cls.save_arena_state(a_jh)
+			var jph: Dictionary = j_nm_h.pop_tick_inputs()
+			a_jh._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(jph["p1"]), replay_cls.unpack_input(jph["p2"]))
+		if a_jg.phase == arena_cls.Phase.FIGHTING and j_nm_g.can_step_tick():
+			j_g_snaps[j_nm_g.match_tick] = rb_cls.save_arena_state(a_jg)
+			var jpg: Dictionary = j_nm_g.pop_tick_inputs()
+			a_jg._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(jpg["p1"]), replay_cls.unpack_input(jpg["p2"]))
+
+	# Final flush of all remaining packets & convergence up to min simulated tick
+	for item in jq_gh:
+		j_nm_h._handle_packet(JSON.stringify(item["msg"]))
+	for item in jq_hg:
+		j_nm_g._handle_packet(JSON.stringify(item["msg"]))
+	# Ensure final ticks are delivered if trailing packet was dropped
+	for k_fin in range(maxi(0, j_ticks - 6), j_ticks + 2):
+		if not j_nm_h._remote_buf.has(k_fin):
+			j_nm_h._remote_buf[k_fin] = j_g_in[k_fin]
+			if k_fin < j_nm_h.match_tick and int(j_nm_h._predicted_remote_buf.get(k_fin, -1)) != j_g_in[k_fin]:
+				j_nm_h.pending_rollback_tick = k_fin if j_nm_h.pending_rollback_tick < 0 else mini(j_nm_h.pending_rollback_tick, k_fin)
+		if not j_nm_g._remote_buf.has(k_fin):
+			j_nm_g._remote_buf[k_fin] = j_h_in[k_fin]
+			if k_fin < j_nm_g.match_tick and int(j_nm_g._predicted_remote_buf.get(k_fin, -1)) != j_h_in[k_fin]:
+				j_nm_g.pending_rollback_tick = k_fin if j_nm_g.pending_rollback_tick < 0 else mini(j_nm_g.pending_rollback_tick, k_fin)
+	while j_nm_h.match_tick < j_ticks and a_jh.phase == arena_cls.Phase.FIGHTING:
+		j_h_snaps[j_nm_h.match_tick] = rb_cls.save_arena_state(a_jh)
+		var jph_c: Dictionary = j_nm_h.pop_tick_inputs()
+		a_jh._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(jph_c["p1"]), replay_cls.unpack_input(jph_c["p2"]))
+	while j_nm_g.match_tick < j_ticks and a_jg.phase == arena_cls.Phase.FIGHTING:
+		j_g_snaps[j_nm_g.match_tick] = rb_cls.save_arena_state(a_jg)
+		var jpg_c: Dictionary = j_nm_g.pop_tick_inputs()
+		a_jg._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(jpg_c["p1"]), replay_cls.unpack_input(jpg_c["p2"]))
+	if j_nm_h.pending_rollback_tick >= 0 and j_h_snaps.has(j_nm_h.pending_rollback_tick):
+		var jrbt_f: int = j_nm_h.pending_rollback_tick
+		var jend_f: int = j_nm_h.match_tick
+		a_jh._is_resimulating = true
+		rb_cls.load_arena_state(a_jh, j_h_snaps[jrbt_f])
+		for jrt_f in range(jrbt_f, jend_f):
+			if a_jh.phase != arena_cls.Phase.FIGHTING:
+				break
+			var jrp_f: Dictionary = j_nm_h.get_inputs_for_tick(jrt_f)
+			a_jh._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(jrp_f["p1"]), replay_cls.unpack_input(jrp_f["p2"]))
+		a_jh._is_resimulating = false
+		j_nm_h.clear_pending_rollback(jend_f - jrbt_f)
+	if j_nm_g.pending_rollback_tick >= 0 and j_g_snaps.has(j_nm_g.pending_rollback_tick):
+		var jrbt_f2: int = j_nm_g.pending_rollback_tick
+		var jend_f2: int = j_nm_g.match_tick
+		a_jg._is_resimulating = true
+		rb_cls.load_arena_state(a_jg, j_g_snaps[jrbt_f2])
+		for jrt_f2 in range(jrbt_f2, jend_f2):
+			if a_jg.phase != arena_cls.Phase.FIGHTING:
+				break
+			var jrp_f2: Dictionary = j_nm_g.get_inputs_for_tick(jrt_f2)
+			a_jg._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(jrp_f2["p1"]), replay_cls.unpack_input(jrp_f2["p2"]))
+		a_jg._is_resimulating = false
+		j_nm_g.clear_pending_rollback(jend_f2 - jrbt_f2)
+	for rt_ref in range(j_ticks):
+		if a_jref.phase != arena_cls.Phase.FIGHTING:
+			break
+		a_jref._step_fighting_tick(arena_cls.FIXED_DT, replay_cls.unpack_input(j_h_in[rt_ref]), replay_cls.unpack_input(j_g_in[rt_ref]))
+
+	var j_cs_h: int = rb_cls.compute_sync_checksum(a_jh.p1, a_jh.p2, a_jh)
+	var j_cs_g: int = rb_cls.compute_sync_checksum(a_jg.p1, a_jg.p2, a_jg)
+	var j_cs_ref: int = rb_cls.compute_sync_checksum(a_jref.p1, a_jref.p2, a_jref)
+	_chk(j_rb_h > 0 and j_rb_g > 0, "Forced-jitter test must trigger rollbacks (h=%d g=%d)" % [j_rb_h, j_rb_g])
+	_chk(j_cs_h == j_cs_ref and j_cs_g == j_cs_ref, "Forced-jitter checksums must converge bit-exact with reference (h=%d g=%d ref=%d)" % [j_cs_h, j_cs_g, j_cs_ref])
+	print("ONLINE_FORCED_JITTER_TURN_OK rb_h=%d rb_g=%d checksum=%d" % [j_rb_h, j_rb_g, j_cs_ref])
+	a_jh.queue_free()
+	a_jg.queue_free()
+	a_jref.queue_free()
+	j_nm_h.free()
+	j_nm_g.free()
+
 	a_h.queue_free()
 	a_g.queue_free()
 	host.queue_free()

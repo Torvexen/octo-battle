@@ -7,12 +7,6 @@ static func start_light(f: Fighter, inp: Dictionary) -> void:
 	var pwr: float = float(f.data["power_mult"])
 	var codename: String = str(f.data["codename"])
 	var arms: int = 2 if codename in ["spark", "cloud"] else 1
-	# Pre-jump 8H forgiveness: if pressing Up+Heavy during the first 3 jump frames on touch/keyboard, snap cleanly into grounded 8H Anti-Air.
-	var prejump_up_heavy: bool = (not f.grounded and f.position.y > Fighter.FLOOR_Y - 28.0 and f.velocity.y < -150.0 and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))))
-	if prejump_up_heavy:
-		f.position.y = Fighter.FLOOR_Y
-		f.velocity.y = 0.0
-		f.grounded = true
 
 	if not f.grounded:
 		f._begin_move({
@@ -494,12 +488,6 @@ static func start_grapple(f: Fighter, inp: Dictionary = {}) -> void:
 		f.throw_dir_choice = 2
 	else:
 		f.throw_dir_choice = 0
-	# Pre-jump 8H forgiveness: if pressing Up+Heavy during the first 3 jump frames on touch/keyboard, snap cleanly into grounded 8H Anti-Air.
-	var prejump_up_heavy: bool = (not f.grounded and f.position.y > Fighter.FLOOR_Y - 28.0 and f.velocity.y < -150.0 and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))))
-	if prejump_up_heavy:
-		f.position.y = Fighter.FLOOR_Y
-		f.velocity.y = 0.0
-		f.grounded = true
 
 	if not f.grounded:
 		f._begin_move(MoveData.build_air_throw(spd, pwr))
@@ -571,13 +559,6 @@ static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> voi
 		SfxPlayer.play("rage", 0.05, -7.0, 1.25)
 
 	# Airborne Special (Air S) for all fighters!
-	# Pre-jump 8H forgiveness: if pressing Up+Heavy during the first 3 jump frames on touch/keyboard, snap cleanly into grounded 8H Anti-Air.
-	var prejump_up_heavy: bool = (not f.grounded and f.position.y > Fighter.FLOOR_Y - 28.0 and f.velocity.y < -150.0 and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))))
-	if prejump_up_heavy:
-		f.position.y = Fighter.FLOOR_Y
-		f.velocity.y = 0.0
-		f.grounded = true
-
 	if not f.grounded:
 		f._pending_spec_mode = 0
 		f._begin_move(MoveData.build_air_s(codename, spd, pwr, is_ex))
@@ -1006,7 +987,7 @@ static func start_super(f: Fighter, _opponent: Fighter) -> void:
 				"startup": 0.22,
 				"active": 0.44,
 				"recovery": 0.32,
-				"damage": 88.0 * pwr,
+				"damage": 83.0 * pwr,
 				"multi_hits": 3,
 				"hit_interval": 0.13,
 				"reach": 175.0,
@@ -1077,7 +1058,7 @@ static func start_super(f: Fighter, _opponent: Fighter) -> void:
 				"recovery": 0.30,
 				"damage": 0.0,
 				"spawn_proj": "super_wave",
-				"proj_dmg": 84.0 * pwr,
+				"proj_dmg": 76.0 * pwr,
 				"is_super": true,
 				"sfx": "super_burst",
 				"heavy": true,

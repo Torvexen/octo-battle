@@ -112,7 +112,7 @@ func _build_ui() -> void:
 
 	# Server retry button (visible only when OFFLINE)
 	_btn_retry = _make_btn(GameState.t("online_retry"), Color("#0284c7"), false, 14)
-	_btn_retry.position = Vector2(782.0, 108.0)
+	_btn_retry.position = Vector2(782.0, 104.0)
 	_btn_retry.size = Vector2(124.0, 34.0)
 	_btn_retry.visible = false
 	_btn_retry.pressed.connect(func():
@@ -122,10 +122,10 @@ func _build_ui() -> void:
 	)
 	_ui_root.add_child(_btn_retry)
 
-	# Quickmatch Hero Card (top full-width)
+	# Quickmatch Hero Card (top full-width — positioned cleanly below status & waking hint)
 	_qm_card = PanelContainer.new()
-	_qm_card.position = Vector2(180.0, 160.0)
-	_qm_card.size = Vector2(920.0, 128.0)
+	_qm_card.position = Vector2(180.0, 178.0)
+	_qm_card.size = Vector2(920.0, 122.0)
 	_qm_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#10b981"), 20, 22, Color(0.014, 0.072, 0.118, 0.92)))
 	_ui_root.add_child(_qm_card)
 
@@ -169,8 +169,8 @@ func _build_ui() -> void:
 
 	# Create Room card (left)
 	_create_card = PanelContainer.new()
-	_create_card.position = Vector2(180.0, 304.0)
-	_create_card.size = Vector2(446.0, 290.0)
+	_create_card.position = Vector2(180.0, 314.0)
+	_create_card.size = Vector2(446.0, 286.0)
 	_create_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 20, 22, Color(0.020, 0.070, 0.155, 0.90)))
 	_ui_root.add_child(_create_card)
 
@@ -210,8 +210,8 @@ func _build_ui() -> void:
 
 	# Join Room card (right)
 	_join_card = PanelContainer.new()
-	_join_card.position = Vector2(654.0, 304.0)
-	_join_card.size = Vector2(446.0, 290.0)
+	_join_card.position = Vector2(654.0, 314.0)
+	_join_card.size = Vector2(446.0, 286.0)
 	_join_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#f59e0b"), 20, 22, Color(0.024, 0.068, 0.148, 0.90)))
 	_ui_root.add_child(_join_card)
 
@@ -839,7 +839,7 @@ func _draw() -> void:
 			if NetManager.rtt_ms > 0:
 				status_txt += "  •  " + (GameState.t("online_ping_fmt") % NetManager.rtt_ms)
 
-	var pill_r := Rect2(440.0, 108.0, 324.0, 34.0) if NetManager.state == NetManager.State.OFFLINE else Rect2(478.0, 108.0, 324.0, 34.0)
+	var pill_r := Rect2(440.0, 104.0, 324.0, 34.0) if NetManager.state == NetManager.State.OFFLINE else Rect2(478.0, 104.0, 324.0, 34.0)
 	GameState.draw_ocean_card(self, pill_r, Color(0.015, 0.055, 0.130, 0.90), Color(dot_col.r, dot_col.g, dot_col.b, 0.72), 16, 1, 0)
 	var pulse_r: float = 5.5 + (1.2 * sin(anim_t * 5.0) if dot_col != Color("#4ade80") else 0.0)
 	draw_circle(Vector2(pill_r.position.x + 20.0, pill_r.get_center().y), pulse_r, dot_col)
@@ -850,6 +850,6 @@ func _draw() -> void:
 		GameState.draw_ui_text(self, f_bold, Vector2(pill_r.position.x + 34.0, pill_r.position.y + 23.0), status_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_r.size.x - 46.0, 14, Color("#e0f2fe"))
 
 	if NetManager.state == NetManager.State.WAKING:
-		GameState.draw_ui_text(self, f_bold, Vector2(0.0, 166.0), GameState.t("online_status_waking_hint"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 13, Color("#93c5fd"))
+		GameState.draw_ui_text(self, f_bold, Vector2(0.0, 161.0), GameState.t("online_status_waking_hint"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 14, Color("#93c5fd"))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

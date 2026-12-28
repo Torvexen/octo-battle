@@ -669,33 +669,31 @@ func _draw() -> void:
 
 	if bool(transition_tunnel.get("active", false)):
 		var tprog: float = clampf(float(transition_tunnel.get("prog", 0.0)), 0.0, 1.0)
-		if tprog >= 0.22 and tprog <= 0.88:
+		if tprog >= 0.18 and tprog <= 0.88:
 			var tdir: float = float(transition_tunnel.get("dir", 1.0))
-			var tfade: float = sin(clampf((tprog - 0.22) / 0.66, 0.0, 1.0) * PI)
+			var tfade: float = sin(clampf((tprog - 0.18) / 0.70, 0.0, 1.0) * PI)
 			var tcol: Color = transition_tunnel.get("col", Color("#38bdf8"))
-			for k in range(10):
-				var py: float = 95.0 + float(k) * 58.0
-				var px_t: float = fmod(tprog * 2450.0 * (-tdir) + float(k) * 310.0 + 4800.0, 1680.0) - 200.0
-				if GameState.tex_slash_arc != null:
-					draw_set_transform(Vector2(px_t, py), 0.0, Vector2(tdir, 1.0))
-					draw_texture_rect(GameState.tex_slash_arc, Rect2(-135.0, -14.0, 270.0, 28.0), false, Color(tcol.r, tcol.g, tcol.b, 0.44 * tfade))
-					draw_texture_rect(GameState.tex_slash_arc, Rect2(-95.0, -6.0, 190.0, 12.0), false, Color(1.0, 1.0, 1.0, 0.56 * tfade))
-					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			var flow_v := Vector2(-tdir, 0.34).normalized()
+			for k in range(12):
+				var py: float = 82.0 + float(k) * 52.0
+				var px_t: float = fmod(tprog * 2650.0 * (-tdir) + float(k) * 290.0 + 4800.0, 1740.0) - 220.0
+				var p0 := Vector2(px_t, py)
+				var p1: Vector2 = p0 + flow_v * (145.0 + float(k % 3) * 65.0)
+				draw_line(p0, p1, Color(tcol.r, tcol.g, tcol.b, 0.44 * tfade), 4.0 if k % 2 == 0 else 2.2, aa)
+				draw_line(p0, p0 + flow_v * 70.0, Color(1.0, 1.0, 1.0, 0.62 * tfade), 1.8, aa)
 				if GameState.tex_mist_puff != null and k % 2 == 0:
-					var mr_f: float = 26.0 + float(k % 3) * 10.0
-					draw_texture_rect(GameState.tex_mist_puff, Rect2(px_t - mr_f, py - mr_f * 0.5, mr_f * 2.0, mr_f), false, Color(0.88, 0.98, 1.0, 0.34 * tfade))
+					var mr_f: float = 34.0 + float(k % 3) * 14.0
+					draw_texture_rect(GameState.tex_mist_puff, Rect2(px_t - mr_f, py - mr_f * 0.6, mr_f * 2.0, mr_f * 1.2), false, Color(0.84, 0.98, 1.0, 0.30 * tfade))
 				if GameState.tex_bubble != null:
-					var br_f: float = 8.0 + float(k % 3) * 3.5
-					draw_texture_rect(GameState.tex_bubble, Rect2(px_t - br_f, py - br_f, br_f * 2.0, br_f * 2.0), false, Color(0.92, 0.99, 1.0, 0.82 * tfade))
-			if GameState.tex_slash_arc != null:
-				for e_i in range(6):
-					var ey_top: float = 22.0 + float(e_i) * 15.0
-					var ey_bot: float = 698.0 - float(e_i) * 15.0
-					var ex_top: float = fmod(tprog * 2800.0 * (-tdir) + float(e_i) * 260.0 + 4800.0, 1760.0) - 240.0
-					draw_set_transform(Vector2(ex_top, ey_top), 0.0, Vector2(tdir, 0.8))
-					draw_texture_rect(GameState.tex_slash_arc, Rect2(-165.0, -10.0, 330.0, 20.0), false, Color(1.0, 1.0, 1.0, 0.38 * tfade))
-					draw_set_transform(Vector2(ex_top, ey_bot), 0.0, Vector2(tdir, -0.8))
-					draw_texture_rect(GameState.tex_slash_arc, Rect2(-165.0, -10.0, 330.0, 20.0), false, Color(tcol.r, tcol.g, tcol.b, 0.42 * tfade))
+					var br_f: float = 7.0 + float(k % 4) * 3.5
+					draw_texture_rect(GameState.tex_bubble, Rect2(px_t - br_f, py - br_f, br_f * 2.0, br_f * 2.0), false, Color(0.94, 0.99, 1.0, 0.86 * tfade))
+			if GameState.tex_rock_shard != null:
+				for s_i in range(6):
+					var sy_d: float = 110.0 + float(s_i) * 92.0
+					var sx_d: float = fmod(tprog * 2100.0 * (-tdir) + float(s_i) * 340.0 + 4800.0, 1680.0) - 180.0
+					var sr_d: float = 10.0 + float(s_i % 3) * 5.0
+					draw_set_transform(Vector2(sx_d, sy_d), tprog * 14.0 * (-tdir) + float(s_i), Vector2.ONE)
+					draw_texture_rect(GameState.tex_rock_shard, Rect2(-sr_d, -sr_d, sr_d * 2.0, sr_d * 2.0), false, Color(0.72, 0.64, 0.54, 0.78 * tfade))
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 1. Spiky Anime Impact Starbursts & Calligraphy Ink-Brush Slashes!

@@ -67,6 +67,23 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "")
 const EFFECTIVE_ORIGINS =
   ALLOWED_ORIGINS.length > 0 ? ALLOWED_ORIGINS : DEFAULT_ALLOWED_ORIGINS;
 
+const TURN_URLS = (process.env.TURN_URLS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const TURN_USERNAME = String(process.env.TURN_USERNAME || "").trim();
+const TURN_CREDENTIAL = String(process.env.TURN_CREDENTIAL || "").trim();
+const EXTRA_ICE_SERVERS =
+  TURN_URLS.length > 0
+    ? [
+        {
+          urls: TURN_URLS.length === 1 ? TURN_URLS[0] : TURN_URLS,
+          ...(TURN_USERNAME ? { username: TURN_USERNAME } : {}),
+          ...(TURN_CREDENTIAL ? { credential: TURN_CREDENTIAL } : {}),
+        },
+      ]
+    : [];
+
 /** @type {Map<string, { host: any, guest: any, lastActive: number }>} */
 const rooms = new Map();
 /** @type {Array<any>} */
@@ -202,6 +219,10 @@ wss.on("connection", (ws, req) => {
   ws._alive = true;
   ws._rateWinStart = Date.now();
   ws._rateCount = 0;
+
+  if (EXTRA_ICE_SERVERS.length > 0) {
+    sendJson(ws, { t: "ice_config", iceServers: EXTRA_ICE_SERVERS });
+  }
 
   ws.on("pong", () => {
     ws._alive = true;

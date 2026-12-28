@@ -312,95 +312,109 @@ function makeSeamlessLoop(raw, fadeSec = 0.65) {
 
 function genLightHit(seed, fMul, snapFreq) {
   const rng = makeRng(seed);
-  const dur = 0.148;
+  const dur = 0.165;
   const buf = makeBuf(dur);
   const bpSnap = new Biquad();
-  bpSnap.set("bandpass", snapFreq, 1.9);
+  bpSnap.set("bandpass", snapFreq, 1.75);
+  const bpMeat = new Biquad();
+  bpMeat.set("bandpass", 520 * fMul, 1.4);
   const bpWhip = new Biquad();
   bpWhip.set("bandpass", 8200 * fMul, 1.35);
   const hpAir = new Biquad();
   hpAir.set("highpass", 6200, 0.8);
   const lpBody = new Biquad();
-  lpBody.set("lowpass", 960 * fMul, 0.9);
+  lpBody.set("lowpass", 980 * fMul, 0.9);
   let phase = 0;
+  let meatPh = 0;
   for (let i = 0; i < buf.length; i++) {
     const t = i / SR;
     const p = t / dur;
-    const f = lerp(245 * fMul, 74 * fMul, Math.pow(p, 0.40));
+    const f = lerp(265 * fMul, 68 * fMul, Math.pow(p, 0.36));
+    const mf = lerp(145 * fMul, 54 * fMul, Math.pow(p, 0.48));
     phase += (TAU * f) / SR;
-    const thump = Math.sin(phase) * Math.exp(-t * 27.0) * 0.74;
+    meatPh += (TAU * mf) / SR;
+    const thump = (Math.sin(phase) * 0.72 + Math.sin(meatPh) * 0.44) * Math.exp(-t * 25.0);
     const noise = rng() * 2 - 1;
-    const wetSlap = bpSnap.process(noise) * Math.exp(-t * 46.0) * 1.42;
-    // Crisp 6–14 kHz water-whip snap transient unlocked at 44.1 kHz
-    const whipSnap = (bpWhip.process(noise) * 0.85 + hpAir.process(noise) * 0.42) * Math.exp(-t * 92.0) * 0.95;
-    const waterPop = lpBody.process(noise) * Math.sin(Math.min(1, p * 4.5) * Math.PI) * Math.exp(-t * 18.0) * 0.42;
-    const click = (Math.sin(TAU * (1280 * fMul) * t) + Math.sin(TAU * (4600 * fMul) * t) * 0.35) * Math.exp(-t * 135.0) * 0.34;
-    buf[i] = softClip(thump + wetSlap + whipSnap + waterPop + click, 1.85);
+    // Double-stage wet tentacle slap + micro flesh crunch transient
+    const slapEnv = Math.exp(-t * 48.0) + (t > 0.011 ? Math.exp(-(t - 0.011) * 72.0) * 0.42 : 0.0);
+    const wetSlap = bpSnap.process(noise) * slapEnv * 1.45;
+    const meatBody = bpMeat.process(noise) * Math.exp(-t * 32.0) * 0.92;
+    const whipSnap = (bpWhip.process(noise) * 0.88 + hpAir.process(noise) * 0.46) * Math.exp(-t * 88.0) * 1.02;
+    const waterPop = lpBody.process(noise) * Math.sin(Math.min(1, p * 4.5) * Math.PI) * Math.exp(-t * 17.0) * 0.48;
+    const click = (Math.sin(TAU * (1320 * fMul) * t) + Math.sin(TAU * (4600 * fMul) * t) * 0.36) * Math.exp(-t * 130.0) * 0.36;
+    buf[i] = softClip(thump + wetSlap + meatBody + whipSnap + waterPop + click, 1.95);
   }
-  return normalize(applyFade(addUnderwaterBody(buf, 19, 0.18, 0.16), 0.001, 0.015));
+  return normalize(applyFade(addStudioExciter(addUnderwaterBody(buf, 19, 0.20, 0.18), 1.55, 5600, 0.15), 0.001, 0.016));
 }
 
 function genHeavyHit(seed, fMul, crackFreq) {
   const rng = makeRng(seed);
-  const dur = 0.305;
+  const dur = 0.34;
   const buf = makeBuf(dur);
   const bpCrack = new Biquad();
-  bpCrack.set("bandpass", crackFreq, 1.5);
+  bpCrack.set("bandpass", crackFreq, 1.4);
+  const bpCrunch = new Biquad();
+  bpCrunch.set("bandpass", 640 * fMul, 1.3);
   const bpHighCrack = new Biquad();
   bpHighCrack.set("bandpass", 9200 * fMul, 1.25);
   const hpSpark = new Biquad();
-  hpSpark.set("highpass", 6500, 0.85);
+  hpSpark.set("highpass", 6400, 0.85);
   const lpSplash = new Biquad();
-  lpSplash.set("lowpass", 2100 * fMul, 0.85);
+  lpSplash.set("lowpass", 2200 * fMul, 0.85);
   let subPh = 0;
   let midPh = 0;
   let punchPh = 0;
   for (let i = 0; i < buf.length; i++) {
     const t = i / SR;
     const p = t / dur;
-    // Deep 45–85 Hz studio sub-bass heavy punch
-    const subF = lerp(85 * fMul, 45 * fMul, Math.pow(p, 0.42));
-    const punchF = lerp(180 * fMul, 62 * fMul, Math.pow(p, 0.34));
-    const midF = lerp(360 * fMul, 92 * fMul, Math.pow(p, 0.45));
+    // Deep 42–92 Hz studio sub-bass heavy punch + chest thump
+    const subF = lerp(92 * fMul, 42 * fMul, Math.pow(p, 0.38));
+    const punchF = lerp(195 * fMul, 58 * fMul, Math.pow(p, 0.32));
+    const midF = lerp(380 * fMul, 88 * fMul, Math.pow(p, 0.44));
     subPh += (TAU * subF) / SR;
     punchPh += (TAU * punchF) / SR;
     midPh += (TAU * midF) / SR;
-    const subWeight = Math.sin(subPh) * Math.exp(-t * 9.5) * 0.96;
-    const chestPunch = Math.sin(punchPh) * Math.exp(-t * 17.5) * 0.68;
-    const midHit = Math.sin(midPh) * Math.exp(-t * 24.0) * 0.46;
+    const subWeight = Math.sin(subPh) * Math.exp(-t * 8.6) * 1.04;
+    const chestPunch = Math.sin(punchPh) * Math.exp(-t * 16.5) * 0.78;
+    const midHit = Math.sin(midPh) * Math.exp(-t * 23.0) * 0.50;
     const noise = rng() * 2 - 1;
-    const crack = bpCrack.process(noise) * Math.exp(-t * 36.0) * 1.48;
-    // Crisp 6.5–15 kHz hydro-whip impact transient
-    const hiSnap = (bpHighCrack.process(noise) * 0.92 + hpSpark.process(noise) * 0.45) * Math.exp(-t * 72.0) * 1.05;
-    const splash = lpSplash.process(noise) * Math.exp(-t * 14.0) * 0.44;
-    buf[i] = softClip(subWeight + chestPunch + midHit + crack + hiSnap + splash, 2.25);
+    // Staggered impact crack + secondary hydro cavitation burst at +14 ms
+    const crackEnv = Math.exp(-t * 34.0) + (t > 0.014 ? Math.exp(-(t - 0.014) * 52.0) * 0.54 : 0.0);
+    const crack = bpCrack.process(noise) * crackEnv * 1.54;
+    const meatCrunch = bpCrunch.process(noise) * Math.exp(-t * 21.0) * 1.08;
+    const hiSnap = (bpHighCrack.process(noise) * 0.95 + hpSpark.process(noise) * 0.48) * Math.exp(-t * 68.0) * 1.12;
+    const splash = lpSplash.process(noise) * Math.exp(-t * 12.5) * 0.52;
+    buf[i] = softClip(subWeight + chestPunch + midHit + crack + meatCrunch + hiSnap + splash, 2.35);
   }
-  return normalize(applyFade(addUnderwaterBody(buf, 31, 0.26, 0.22), 0.001, 0.03));
+  return normalize(applyFade(addStudioExciter(addUnderwaterBody(buf, 31, 0.28, 0.24), 1.65, 5400, 0.16), 0.001, 0.032));
 }
 
 function genBlock(seed, fMul) {
   const rng = makeRng(seed);
-  const dur = 0.14;
+  const dur = 0.155;
   const buf = makeBuf(dur);
   const bpShell = new Biquad();
-  bpShell.set("bandpass", 720 * fMul, 2.6);
+  bpShell.set("bandpass", 740 * fMul, 2.4);
+  const bpWood = new Biquad();
+  bpWood.set("bandpass", 1680 * fMul, 2.1);
   const bpClick = new Biquad();
-  bpClick.set("bandpass", 7600 * fMul, 1.5);
+  bpClick.set("bandpass", 7800 * fMul, 1.5);
   const hp = new Biquad();
-  hp.set("highpass", 170, 0.7);
+  hp.set("highpass", 150, 0.7);
   let ph = 0;
   for (let i = 0; i < buf.length; i++) {
     const t = i / SR;
-    const f = lerp(340 * fMul, 140 * fMul, Math.min(1, t * 9.0));
+    const f = lerp(360 * fMul, 132 * fMul, Math.min(1, t * 9.5));
     ph += (TAU * f) / SR;
     const n = rng() * 2 - 1;
-    const thud = (Math.sin(ph) + Math.sin(ph * 1.98) * 0.35) * Math.exp(-t * 28.0) * 0.65;
-    const shell = bpShell.process(n) * Math.exp(-t * 40.0) * 1.22;
-    const hiKnock = bpClick.process(n) * Math.exp(-t * 95.0) * 0.78;
-    const ping = (Math.sin(TAU * 960 * fMul * t) * 0.28 + Math.sin(TAU * 3840 * fMul * t) * 0.16) * Math.exp(-t * 68.0);
-    buf[i] = softClip(hp.process(thud + shell + hiKnock + ping), 1.65);
+    const thud = (Math.sin(ph) + Math.sin(ph * 1.98) * 0.38) * Math.exp(-t * 26.0) * 0.72;
+    const shell = bpShell.process(n) * Math.exp(-t * 38.0) * 1.28;
+    const knock = bpWood.process(n) * Math.exp(-t * 62.0) * 0.95;
+    const hiKnock = bpClick.process(n) * Math.exp(-t * 92.0) * 0.84;
+    const ping = (Math.sin(TAU * 980 * fMul * t) * 0.30 + Math.sin(TAU * 3840 * fMul * t) * 0.18) * Math.exp(-t * 64.0);
+    buf[i] = softClip(hp.process(thud + shell + knock + hiKnock + ping), 1.75);
   }
-  return normalize(applyFade(buf, 0.001, 0.015));
+  return normalize(applyFade(addStudioExciter(buf, 1.45, 5800, 0.12), 0.001, 0.016));
 }
 
 function genWhiff(seed, fStart, fEnd) {
@@ -640,25 +654,34 @@ function genWallBounce() {
 
 function genWallBreakBoom() {
   const rng = makeRng(1011);
-  const dur = 0.62;
+  const dur = 0.68;
   const buf = makeBuf(dur);
   const lpRumble = new Biquad();
   lpRumble.set("lowpass", 360, 0.8);
   const bpShatter = new Biquad();
-  bpShatter.set("bandpass", 1150, 1.0);
+  bpShatter.set("bandpass", 1250, 1.0);
+  const hpDebris = new Biquad();
+  hpDebris.set("highpass", 4600, 0.9);
+  const debrisTimes = [0.0, 0.032, 0.075, 0.13, 0.195, 0.28];
   let ph = 0;
   for (let i = 0; i < buf.length; i++) {
     const t = i / SR;
     const p = t / dur;
-    ph += (TAU * lerp(128, 30, Math.pow(p, 0.32))) / SR;
+    ph += (TAU * lerp(136, 28, Math.pow(p, 0.30))) / SR;
     const n = rng() * 2 - 1;
-    const sub = Math.sin(ph) * Math.exp(-t * 4.6) * 0.98;
-    const shatter = bpShatter.process(n) * Math.exp(-t * 8.5) * 1.15;
-    const torrent = lpRumble.process(n) * Math.sin(clamp(p * 1.8, 0, 1) * Math.PI) * 0.85;
-    const rocks = Math.sin(TAU * 420 * t) * Math.exp(-t * 16.0) * 0.32;
-    buf[i] = softClip(sub + shatter + torrent + rocks, 2.4);
+    let debEnv = 0;
+    for (let k = 0; k < debrisTimes.length; k++) {
+      const dt = t - debrisTimes[k];
+      if (dt >= 0) debEnv += Math.exp(-dt * (26 + k * 5)) * (1.0 - k * 0.12);
+    }
+    const sub = Math.sin(ph) * Math.exp(-t * 4.2) * 1.05;
+    const shatter = bpShatter.process(n) * (Math.exp(-t * 8.0) + debEnv * 0.55) * 1.18;
+    const crisp = hpDebris.process(n) * debEnv * 0.82;
+    const torrent = lpRumble.process(n) * Math.sin(clamp(p * 1.7, 0, 1) * Math.PI) * 0.90;
+    const rocks = (Math.sin(TAU * 420 * t) + Math.sin(TAU * 680 * t) * 0.45) * Math.exp(-t * 15.0) * 0.34;
+    buf[i] = softClip(sub + shatter + crisp + torrent + rocks, 2.45);
   }
-  return normalize(applyFade(addUnderwaterBody(buf, 52, 0.34, 0.30), 0.001, 0.08));
+  return normalize(applyFade(addStudioExciter(addUnderwaterBody(buf, 52, 0.35, 0.32), 1.65, 5200, 0.18), 0.001, 0.085));
 }
 
 function genPillarShatter() {
@@ -708,25 +731,28 @@ function genSuperBurst() {
 
 function genKoFinish() {
   const rng = makeRng(1014);
-  const dur = 0.76;
+  const dur = 0.82;
   const buf = makeBuf(dur);
   const lp = new Biquad();
   lp.set("lowpass", 520, 0.75);
   const bp = new Biquad();
-  bp.set("bandpass", 1500, 1.3);
+  bp.set("bandpass", 1580, 1.25);
+  const hpAir = new Biquad();
+  hpAir.set("highpass", 6200, 0.85);
   let subPh = 0;
   for (let i = 0; i < buf.length; i++) {
     const t = i / SR;
     const p = t / dur;
-    subPh += (TAU * lerp(175, 28, Math.pow(p, 0.30))) / SR;
+    subPh += (TAU * lerp(185, 26, Math.pow(p, 0.28))) / SR;
     const n = rng() * 2 - 1;
-    const impact = Math.sin(subPh) * Math.exp(-t * 3.8) * 1.05;
-    const crack = bp.process(n) * Math.exp(-t * 20.0) * 1.35;
-    const boom = lp.process(n) * Math.exp(-t * 4.5) * 0.75;
-    const bell = (Math.sin(TAU * 220 * t) + Math.sin(TAU * 330 * t) * 0.5) * Math.exp(-t * 5.2) * 0.24;
-    buf[i] = softClip(impact + crack + boom + bell, 2.4);
+    const impact = Math.sin(subPh) * Math.exp(-t * 3.5) * 1.12;
+    const crack = bp.process(n) * (Math.exp(-t * 18.0) + (t > 0.022 ? Math.exp(-(t - 0.022) * 28.0) * 0.55 : 0.0)) * 1.42;
+    const shockAir = hpAir.process(n) * Math.exp(-t * 38.0) * 0.88;
+    const boom = lp.process(n) * Math.exp(-t * 4.2) * 0.82;
+    const bell = (Math.sin(TAU * 220 * t) + Math.sin(TAU * 330 * t) * 0.55 + Math.sin(TAU * 440 * t) * 0.28) * Math.exp(-t * 4.8) * 0.26;
+    buf[i] = softClip(impact + crack + shockAir + boom + bell, 2.5);
   }
-  return normalize(applyFade(addUnderwaterBody(buf, 62, 0.36, 0.30), 0.001, 0.10));
+  return normalize(applyFade(addStudioExciter(addUnderwaterBody(buf, 62, 0.36, 0.32), 1.7, 5400, 0.18), 0.001, 0.10));
 }
 
 function genCounterHit() {

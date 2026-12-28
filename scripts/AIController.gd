@@ -19,6 +19,7 @@ var _guard_react_cd: float = 0.0
 var _opp_jump_pressure: float = 0.0
 var _opp_proj_pressure: float = 0.0
 var _opp_mash_pressure: float = 0.0
+var _opp_grab_pressure: float = 0.0
 var _prev_opp_grounded: bool = true
 var _prev_opp_state: int = Fighter.State.IDLE
 var _seen_proj_ids: Dictionary = {}
@@ -48,6 +49,7 @@ func reset_for_round() -> void:
 	_opp_jump_pressure *= 0.55
 	_opp_proj_pressure *= 0.55
 	_opp_mash_pressure *= 0.55
+	_opp_grab_pressure *= 0.55
 	_prev_opp_grounded = true
 	_prev_opp_state = Fighter.State.IDLE
 	_seen_proj_ids.clear()
@@ -81,11 +83,13 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	if opp == null or me.state == Fighter.State.KO or opp.state == Fighter.State.KO:
 		return _with_parry_intent(inp, me)
 
-	# Fair difficulty-scaled single-roll live Throw Tech while held in GRAPPLED
+	# Fair difficulty-scaled single-roll live Throw Tech while held in GRAPPLED (adapts to Grab spam)
 	if me.state == Fighter.State.GRAPPLED:
 		if not _grapple_tech_rolled:
 			_grapple_tech_rolled = true
-			var tech_ch: float = 0.40 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.22 if difficulty == GameState.AIDifficulty.MEDIUM else 0.08)
+			_opp_grab_pressure = minf(1.0, _opp_grab_pressure + 0.34)
+			var base_tech: float = 0.44 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.28 if difficulty == GameState.AIDifficulty.MEDIUM else 0.08)
+			var tech_ch: float = minf(0.88, base_tech + _opp_grab_pressure * (0.48 if difficulty >= GameState.AIDifficulty.MEDIUM else 0.0))
 			if randf() < tech_ch:
 				inp["grapple_just"] = true
 		_prev_state = me.state
@@ -105,9 +109,9 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	# Post-hitstun defensive reflex prevents zero-to-death mashed strings on Medium/Hard
 	if _prev_state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
 		if difficulty == GameState.AIDifficulty.HARD or is_boss:
-			_post_hit_guard_timer = 0.60
+			_post_hit_guard_timer = 0.36
 		elif difficulty == GameState.AIDifficulty.MEDIUM:
-			_post_hit_guard_timer = 0.42
+			_post_hit_guard_timer = 0.36
 	_prev_state = me.state
 
 	# Wall-Cling escape reflex: pounce or dive back into center stage after clinging briefly
@@ -148,10 +152,13 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		_opp_jump_pressure = maxf(0.0, _opp_jump_pressure - 0.16 * dt)
 		_opp_proj_pressure = maxf(0.0, _opp_proj_pressure - 0.14 * dt)
 		_opp_mash_pressure = maxf(0.0, _opp_mash_pressure - 0.18 * dt)
+		_opp_grab_pressure = maxf(0.0, _opp_grab_pressure - 0.12 * dt)
 		if _prev_opp_grounded and not opp.grounded and opp.velocity.y < -80.0:
 			_opp_jump_pressure = minf(1.0, _opp_jump_pressure + 0.28)
 		if opp.state == Fighter.State.ATTACK_STARTUP and _prev_opp_state != Fighter.State.ATTACK_STARTUP and dist < 235.0:
 			_opp_mash_pressure = minf(1.0, _opp_mash_pressure + 0.22)
+			if bool(opp.current_move.get("is_grapple", false)):
+				_opp_grab_pressure = minf(1.0, _opp_grab_pressure + 0.36)
 		for pr in incoming_projs:
 			if is_instance_valid(pr) and pr.alive and pr.owner_idx != me.player_idx:
 				var pid: int = pr.get_instance_id()
@@ -180,15 +187,15 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	var post_atk_breather: float = 0.50
 
 	if difficulty == GameState.AIDifficulty.MEDIUM:
-		react_min = 0.15
-		react_max = 0.26
-		block_prob = 0.42
-		aggro_prob = 0.68
-		special_prob = 0.54
-		grapple_prob = 0.36
-		super_prob = 0.68
+		react_min = 0.11
+		react_max = 0.19
+		block_prob = 0.34
+		aggro_prob = 0.77
+		special_prob = 0.60
+		grapple_prob = 0.38
+		super_prob = 0.74
 		anti_air_prob = 0.32
-		post_atk_breather = 0.18
+		post_atk_breather = 0.10
 	elif difficulty == GameState.AIDifficulty.HARD:
 		react_min = 0.08
 		react_max = 0.15
@@ -209,16 +216,46 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 
 	if adapt_w > 0.0:
 		anti_air_prob = minf(0.78, anti_air_prob + _opp_jump_pressure * 0.18 * adapt_w)
+		block_prob = minf(0.58, block_prob + _opp_mash_pressure * 0.14 * adapt_w)
 		if adapt_w >= 0.9:
-			block_prob = minf(0.58, block_prob + _opp_mash_pressure * 0.12)
 			grapple_prob = minf(0.72, grapple_prob + _opp_mash_pressure * 0.16)
 		if _opp_proj_pressure > 0.45 and dist > 180.0:
 			special_prob = minf(0.82, special_prob + 0.14 * adapt_w)
 
 	inp["move_x"] = move_hold
+	_maybe_switch_stance(dt, me, opp, dist, inp)
 
-	# Immediate post-hitstun defense when opponent keeps rushing in
-	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
+	# Reactive anti-grab defense: never sit blocking against telegraphed or repeated Grapple attempts!
+	var opp_is_grab: bool = (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]) and bool(opp.current_move.get("is_grapple", false))
+	if difficulty >= GameState.AIDifficulty.MEDIUM and me.grounded and dist < 175.0 and (opp_is_grab or (_opp_grab_pressure > 0.45 and dist < 135.0 and opp.state in [Fighter.State.IDLE, Fighter.State.WALK])):
+		if opp_is_grab:
+			block_timer = 0.0
+			inp["block_held"] = false
+			var anti_grab_ch: float = minf(0.92, (0.68 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.52) + _opp_grab_pressure * 0.35)
+			if randf() < anti_grab_ch:
+				var ag_roll: float = randf()
+				if ag_roll < 0.42:
+					inp["up_just"] = true
+					inp["move_x"] = dir_to_opp
+				elif ag_roll < 0.78:
+					inp["light_just"] = true
+				else:
+					inp["grapple_just"] = true
+				move_hold = 0.0
+				return _with_parry_intent(inp, me)
+		elif _opp_grab_pressure > 0.55 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR] and breather_timer <= 0.0:
+			block_timer = 0.0
+			inp["block_held"] = false
+			if randf() < 0.55:
+				inp["light_just"] = true
+			else:
+				inp["up_just"] = true
+				inp["move_x"] = dir_to_opp
+			breather_timer = post_atk_breather * 0.5
+			return _with_parry_intent(inp, me)
+
+	# Immediate post-hitstun defense when opponent keeps rushing in (never blocks past opp recovery!)
+	if _post_hit_guard_timer > 0.0 and dist < 210.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or (absf(opp.velocity.x) > 120.0 and _opp_mash_pressure < 0.40)):
 		inp["block_held"] = true
 		return _with_parry_intent(inp, me)
 
@@ -272,7 +309,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	# Reactive anti-spam defense & whiff punish runs even while think_timer is active
 	if difficulty >= GameState.AIDifficulty.MEDIUM and me.grounded:
 		if me.state == Fighter.State.BLOCKSTUN and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and dist < 235.0:
-			var hold_ch: float = 0.96 if _opp_mash_pressure > 0.22 else 0.78
+			var hold_ch: float = 0.99 if _opp_mash_pressure > 0.30 else (0.96 if _opp_mash_pressure > 0.22 else 0.78)
 			if randf() < hold_ch:
 				block_timer = maxf(block_timer, 0.26)
 				inp["block_held"] = true
@@ -295,7 +332,9 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				if _opp_mash_pressure > 0.45 and me.ink >= Fighter.INK_MAX and dist < 185.0:
 					inp["super_just"] = true
 				elif _opp_mash_pressure > 0.20 and dist < 148.0:
-					if dist < 122.0 and randf() < 0.35:
+					var grab_reach_eff: float = 96.0 * float(me.data.get("grapple_reach", 1.0))
+					var grab_p: float = 0.78 if _opp_mash_pressure > 0.45 else (0.58 if _opp_mash_pressure > 0.30 else 0.38)
+					if dist < grab_reach_eff and randf() < grab_p:
 						inp["grapple_just"] = true
 					else:
 						inp["light_just"] = true
@@ -313,6 +352,12 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				move_hold = 0.0
 				breather_timer = 0.0 if picked_light else (post_atk_breather * 0.5)
 				return _with_parry_intent(inp, me)
+		if _opp_mash_pressure > 0.64 and dist < 155.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
+			block_timer = maxf(block_timer, 0.22)
+			inp["block_held"] = true
+			move_hold = 0.0
+			inp["move_x"] = 0.0
+			return _with_parry_intent(inp, me)
 		if block_timer > 0.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or me.state == Fighter.State.BLOCKSTUN):
 			inp["block_held"] = true
 			move_hold = 0.0
@@ -325,9 +370,9 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				crouch_timer = 0.0
 				inp["down"] = false
 			return _with_parry_intent(inp, me)
-		elif _guard_react_cd <= 0.0 and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and dist < 235.0:
-			_guard_react_cd = 0.03 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.04
-			var react_blk: float = minf(0.98 if _opp_mash_pressure > 0.48 else (0.96 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.94), block_prob + _opp_mash_pressure * (0.65 if _opp_mash_pressure > 0.48 else 0.54))
+		elif _guard_react_cd <= 0.0 and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and not opp_is_grab and dist < 235.0:
+			_guard_react_cd = 0.02 if (_opp_mash_pressure > 0.30 and difficulty == GameState.AIDifficulty.HARD) else (0.03 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.04)
+			var react_blk: float = minf(0.99 if _opp_mash_pressure > 0.35 else (0.96 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.94), block_prob + _opp_mash_pressure * (0.72 if _opp_mash_pressure > 0.35 else 0.54))
 			if randf() < react_blk:
 				block_timer = randf_range(0.30, 0.38) if _opp_mash_pressure > 0.48 else (randf_range(0.28, 0.36) if _opp_mash_pressure > 0.28 else randf_range(0.20, 0.28))
 				inp["block_held"] = true
@@ -478,14 +523,15 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		breather_timer = post_atk_breather * 1.4
 		return _with_parry_intent(inp, me)
 
-	# Abyssos Boss Specialized Phase-Aware AI (always respects difficulty breathers & telegraphs!)
+	# Abyssos Specialized Phase-Aware AI (boss uses phase 2 boosts; playable Abyssos uses Free/EX specials too!)
 	if codename == "kraken":
-		var p2_boost: float = 0.14 if me.boss_phase >= 2 else 0.0
-		if me.ink >= Fighter.SPECIAL_COST and dist > 165.0 and breather_timer <= 0.0 and randf() < minf(0.84, special_prob + p2_boost):
+		var p2_boost: float = 0.14 if (me.boss_phase >= 2 or me.trait_active_flag) else 0.0
+		var kr_can_spec: bool = (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) if not me.is_boss else (me.ink >= Fighter.SPECIAL_COST)
+		if kr_can_spec and dist > 165.0 and breather_timer <= 0.0 and randf() < minf(0.84, special_prob + p2_boost):
 			inp["special_just"] = true
-			inp["down"] = (randf() < (0.62 if me.boss_phase >= 2 else 0.48))
+			inp["down"] = (randf() < (0.62 if (me.boss_phase >= 2 or me.trait_active_flag) else 0.48))
 			move_hold = 0.0
-			breather_timer = post_atk_breather * (0.95 if me.boss_phase >= 2 else 1.15)
+			breather_timer = post_atk_breather * (0.95 if me.boss_phase >= 2 else 1.10)
 			return _with_parry_intent(inp, me)
 
 	# 4b. Blaze unleashes FREE EX Inferno when Magma Heat hits 100%!
@@ -527,8 +573,8 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			move_hold = 0.0
 		inp["move_x"] = move_hold
 
-	# Immediate post-hitstun defense when opponent keeps rushing in
-	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
+	# Immediate post-hitstun defense when opponent keeps rushing in (never blocks past opp recovery!)
+	if _post_hit_guard_timer > 0.0 and dist < 210.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or (absf(opp.velocity.x) > 120.0 and _opp_mash_pressure < 0.40)):
 		inp["block_held"] = true
 		return _with_parry_intent(inp, me)
 
@@ -645,13 +691,13 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				move_hold = dir_to_opp
 				breather_timer = post_atk_breather
 				return _with_parry_intent(inp, me)
-			elif codename == "mirage" or codename in ["zephyr", "terra", "blaze", "aqua"]:
+			elif codename == "mirage" or codename in ["zephyr", "terra", "blaze", "aqua", "kraken"]:
 				if (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and randf() < special_prob * 0.8:
 					inp["special_just"] = true
 					if dist < 185.0 and randf() < 0.48:
 						inp["move_x"] = dir_to_opp # 6S unique advance!
 					else:
-						var can_tactical: bool = (codename in ["mirage", "terra", "aqua"]) or (dist < 165.0)
+						var can_tactical: bool = (codename in ["mirage", "terra", "aqua", "kraken"]) or (dist < 165.0)
 						inp["down"] = (can_tactical and difficulty != GameState.AIDifficulty.EASY and randf() < 0.35)
 				elif dist < 190.0:
 					inp["heavy_just"] = true
@@ -718,31 +764,51 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 
 	inp["move_x"] = move_hold
 
-	# Medium/Hard AI actively uses 8-Arm Stances (Barrage on pressure, Anchor when defending, Balanced neutral)
-	if _stance_cd > 0.0:
-		_stance_cd = maxf(0.0, _stance_cd - dt)
-	elif difficulty >= GameState.AIDifficulty.MEDIUM and me.stance_cooldown <= 0.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
-		var d_st: float = absf(opp.position.x - me.position.x)
-		var want_st: int = Fighter.ArmStance.BALANCED
-		if (me.hp / maxf(me.max_hp, 1.0) < 0.42) or _opp_mash_pressure > 0.40 or (d_st < 210.0 and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]):
-			want_st = Fighter.ArmStance.ANCHOR
-		elif d_st < 245.0 and (opp.guard_hp < 55.0 or me.ink > 62.0):
-			want_st = Fighter.ArmStance.BARRAGE
-		if want_st != me.arm_stance:
-			inp["stance_just"] = true
-			_stance_cd = 2.6
-
-	# Immediate post-hitstun defense when opponent keeps rushing in
-	if _post_hit_guard_timer > 0.0 and dist < 210.0 and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or absf(opp.velocity.x) > 120.0):
+	# Immediate post-hitstun defense when opponent keeps rushing in (never blocks past opp recovery!)
+	if _post_hit_guard_timer > 0.0 and dist < 210.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or (absf(opp.velocity.x) > 120.0 and _opp_mash_pressure < 0.40)):
 		inp["block_held"] = true
 		return _with_parry_intent(inp, me)
 	return _with_parry_intent(inp, me)
 
 
+func _maybe_switch_stance(dt: float, me: Fighter, opp: Fighter, dist: float, inp: Dictionary) -> void:
+	if _stance_cd > 0.0:
+		_stance_cd = maxf(0.0, _stance_cd - dt)
+		return
+	if difficulty < GameState.AIDifficulty.MEDIUM or me.stance_cooldown > 0.0:
+		return
+	if not (me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]):
+		return
+	if dist < 210.0 and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]:
+		return
+	var my_hp_pct: float = me.hp / maxf(me.max_hp, 1.0)
+	var opp_hp_pct: float = opp.hp / maxf(opp.max_hp, 1.0)
+	var want_st: int = me.arm_stance
+	# Tactical 8-Arm Stance selection with mid-range hysteresis (avoids oscillating back to BALANCED):
+	# - ANCHOR when low HP, under mash pressure, or countering a BARRAGE opponent.
+	# - BARRAGE when shattering ANCHOR guard, pressing hitstun/low-guard, or riding Momentum.
+	# - BALANCED at far spacing (> 420px) for full neutral approach speed & sharp startup.
+	if opp.arm_stance == Fighter.ArmStance.BARRAGE or _opp_mash_pressure > 0.44:
+		want_st = Fighter.ArmStance.ANCHOR
+	elif opp.arm_stance == Fighter.ArmStance.ANCHOR:
+		want_st = Fighter.ArmStance.BARRAGE
+	elif my_hp_pct < 0.36:
+		want_st = Fighter.ArmStance.ANCHOR
+	elif dist < 280.0 and (opp.guard_hp < 62.0 or opp.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] or me.momentum_timer > 0.0 or (my_hp_pct > opp_hp_pct + 0.12 and me.ink >= 40.0)):
+		want_st = Fighter.ArmStance.BARRAGE
+	elif dist > 420.0:
+		want_st = Fighter.ArmStance.BALANCED
+	if want_st != me.arm_stance:
+		inp["stance_just"] = true
+		var steps_needed: int = (want_st - me.arm_stance + 3) % 3
+		_stance_cd = 0.68 if steps_needed == 2 else 2.20
+
+
 func _with_parry_intent(inp: Dictionary, me: Fighter) -> Dictionary:
 	if bool(inp.get("block_held", false)) and not me.prev_block_held and me.parry_cooldown <= 0.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
-		var hard_parry: bool = (difficulty == GameState.AIDifficulty.HARD and randf() < 0.22)
-		var med_parry_ch: float = 0.72 if _opp_mash_pressure > 0.55 else 0.48
-		var med_antimash_parry: bool = (difficulty == GameState.AIDifficulty.MEDIUM and _opp_mash_pressure > 0.36 and randf() < med_parry_ch)
+		var hard_parry_ch: float = 0.98 if _opp_mash_pressure > 0.62 else (0.92 if _opp_mash_pressure > 0.30 else (0.64 if _opp_mash_pressure > 0.20 else 0.24))
+		var hard_parry: bool = (difficulty == GameState.AIDifficulty.HARD and randf() < hard_parry_ch)
+		var med_parry_ch: float = 0.88 if _opp_mash_pressure > 0.32 else 0.65
+		var med_antimash_parry: bool = (difficulty == GameState.AIDifficulty.MEDIUM and _opp_mash_pressure > 0.22 and randf() < med_parry_ch)
 		inp["ai_allow_parry"] = hard_parry or med_antimash_parry
 	return inp

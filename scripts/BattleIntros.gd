@@ -244,6 +244,22 @@ static func begin_match_intro(a: BattleArena) -> void:
 static func get_camera_target(a: BattleArena) -> Dictionary:
 	var is_touch: bool = GameState.is_touch_active()
 	var t: float = float(a.intro_state.get("t", 0.0))
+	if is_touch:
+		if t < ACT1_END:
+			return {
+				"pos": Vector2(435.0, 442.0),
+				"zoom": 1.28,
+			}
+		elif t < ACT2_END:
+			var is_b_t: bool = (str(a.intro_state.get("p2_code", "")) == "kraken")
+			return {
+				"pos": Vector2(845.0, 442.0),
+				"zoom": 1.22 if is_b_t else 1.28,
+			}
+		return {
+			"pos": Vector2(640.0, 444.0),
+			"zoom": 1.04,
+		}
 	if t < ACT1_END:
 		return {
 			"pos": Vector2(395.0, 442.0 if is_touch else 402.0),

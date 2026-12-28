@@ -636,15 +636,15 @@ func _sync_node_positions() -> void:
 	var vp_x: float = 1280.0
 	if host != null and host.get_viewport() != null:
 		vp_x = maxf(1280.0, host.get_viewport().get_visible_rect().size.x)
-	var half_w_static: float = (vp_x * 0.5) / 0.90 + 360.0
+	var half_w_static: float = (vp_x * 0.5) / 0.85 + 520.0
 	if _godrays_rect != null:
-		var r_left: float = minf(-320.0, 640.0 - half_w_static)
-		var r_width: float = maxf(1920.0, half_w_static * 2.0)
+		var r_left: float = minf(-360.0, 640.0 - half_w_static)
+		var r_width: float = maxf(2000.0, half_w_static * 2.0)
 		_godrays_rect.size = Vector2(r_width, 760.0)
 		_godrays_rect.position = Vector2(r_left, -220.0) + get_layer_world_offset("rays")
 	if _floor_rect != null:
-		var f_left: float = minf(-440.0, 640.0 - half_w_static)
-		var f_width: float = maxf(2160.0, half_w_static * 2.0)
+		var f_left: float = minf(-540.0, 640.0 - half_w_static)
+		var f_width: float = maxf(2360.0, half_w_static * 2.0)
 		_floor_rect.position.x = f_left
 		_floor_rect.size.x = f_width
 		if _floor_mat != null:
@@ -856,8 +856,14 @@ func draw_foreground(canvas: CanvasItem, cam_x_val: float) -> void:
 	var fw: float = 320.0
 	var fh: float = 260.0
 	var fg_a: float = float(_cfg.get("fg_alpha", 0.56))
-	canvas.draw_texture_rect(tex_fg, Rect2(-180.0 + off_x + sway_l, 538.0, fw, fh), false, Color(1.0, 1.0, 1.0, fg_a))
-	canvas.draw_set_transform(Vector2(1460.0 + off_x + sway_r, 538.0), 0.0, Vector2(-1.0, 1.0))
+	var extra_w: float = 0.0
+	if host != null and host.get_viewport() != null:
+		var vp_w: float = host.get_viewport().get_visible_rect().size.x
+		extra_w = maxf(0.0, (vp_w - 1280.0) * 0.5)
+	var left_x: float = -180.0 - extra_w + off_x + sway_l
+	var right_x: float = 1460.0 + extra_w + off_x + sway_r
+	canvas.draw_texture_rect(tex_fg, Rect2(left_x, 538.0, fw, fh), false, Color(1.0, 1.0, 1.0, fg_a))
+	canvas.draw_set_transform(Vector2(right_x, 538.0), 0.0, Vector2(-1.0, 1.0))
 	canvas.draw_texture_rect(tex_fg, Rect2(0.0, 0.0, fw, fh), false, Color(1.0, 1.0, 1.0, fg_a))
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 

@@ -37,8 +37,8 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 	if s_inv > 0.0:
 		f.invuln_timer = maxf(f.invuln_timer, s_inv)
 
-	# 8-Arm Biomechanical Reserve Bonus: 4+ free reserve arms (and zero entangled) sharpen startup & boost power (+6%).
-	if f.arm_system != null and not bool(m.get("is_super", false)):
+	# 8-Arm Biomechanical Reserve Bonus: in BALANCED stance, 4+ free reserve arms (and zero entangled) sharpen startup & boost power (+6%).
+	if f.arm_system != null and f.arm_stance == Fighter.ArmStance.BALANCED and not bool(m.get("is_super", false)):
 		if f.arm_system.count_free >= 4 and f.entangled_arms == 0:
 			m["startup"] = maxf(0.06, float(m.get("startup", 0.12)) - 0.015)
 			if float(m.get("damage", 0.0)) > 0.0:
@@ -46,20 +46,20 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 			if float(m.get("proj_dmg", 0.0)) > 0.0:
 				m["proj_dmg"] = float(m["proj_dmg"]) * 1.06
 
-	# Active 8-Arm Stance Tradeoffs (Barrage: offense; Anchor: defense/parry stability)
+	# Active 8-Arm Stance Tradeoffs (Barrage: high-risk offense; Anchor: defensive stability; Balanced: reserve speed/power)
 	if not bool(m.get("is_super", false)):
 		if f.arm_stance == Fighter.ArmStance.BARRAGE:
 			if float(m.get("damage", 0.0)) > 0.0:
-				m["damage"] = float(m["damage"]) * 1.14
+				m["damage"] = float(m["damage"]) * 1.16
 			if float(m.get("proj_dmg", 0.0)) > 0.0:
-				m["proj_dmg"] = float(m["proj_dmg"]) * 1.14
-			m["recovery"] = maxf(0.08, float(m.get("recovery", 0.20)) * 0.88)
+				m["proj_dmg"] = float(m["proj_dmg"]) * 1.16
+			m["recovery"] = float(m.get("recovery", 0.20)) * 0.98
 			m["ink_gain"] = float(m.get("ink_gain", 0.0)) * 1.10
 		elif f.arm_stance == Fighter.ArmStance.ANCHOR:
 			if float(m.get("damage", 0.0)) > 0.0:
-				m["damage"] = float(m["damage"]) * 0.90
+				m["damage"] = float(m["damage"]) * 0.94
 			if float(m.get("proj_dmg", 0.0)) > 0.0:
-				m["proj_dmg"] = float(m["proj_dmg"]) * 0.90
+				m["proj_dmg"] = float(m["proj_dmg"]) * 0.94
 
 	# Entangle Friction: each tied arm adds +0.03s startup penalty to committed 3+ arm attacks.
 	if f.entangled_arms >= 1 and int(m.get("arms_used", 1)) >= 3:
@@ -76,7 +76,7 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 			m["knockback"] = Vector2(okb.x * 1.15, okb.y)
 		f.spawn_vfx.emit("bubble_pop", f.position + Vector2(float(f.facing) * 24.0, -56.0), Color("#38bdf8"), "")
 
-	if bool(f.current_move.get("is_special", false)):
+	if bool(m.get("is_special", false)):
 		f.special_cooldown = float(m.get("spec_cd", 0.90))
 		f.special_cooldown_max = maxf(0.1, f.special_cooldown)
 
@@ -711,12 +711,16 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 			if f.arm_system != null and (f.arm_system.count_grd + f.arm_system.count_free) < 3:
 				guard_drain *= 1.25
 			if f.arm_stance == Fighter.ArmStance.BARRAGE:
-				guard_drain *= 1.22
+				guard_drain *= 1.18
 			elif f.arm_stance == Fighter.ArmStance.ANCHOR:
-				guard_drain *= 0.78
+				guard_drain *= 0.70
 			f.guard_hp = maxf(0.0, f.guard_hp - guard_drain)
 			f.guard_regen_delay = 0.55
 			var chip_ratio: float = (0.20 if is_super else (0.14 if is_heavy else 0.0)) + (0.05 * float(f.entangled_arms) if f.entangled_arms > 0 else 0.0)
+			if f.arm_stance == Fighter.ArmStance.BARRAGE:
+				chip_ratio *= 1.25
+			elif f.arm_stance == Fighter.ArmStance.ANCHOR:
+				chip_ratio *= 0.65
 			var chip: int = int(roundf(raw_damage * f.chip_dmg_mult * chip_ratio))
 			f.hp = maxf(1.0 if not is_super else 0.0, f.hp - float(chip))
 			f.ink = minf(Fighter.INK_MAX, f.ink + 8.0)
@@ -734,7 +738,7 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 				return {"result": "hit", "damage": chip}
 			f.state = Fighter.State.BLOCKSTUN
 			f.state_timer = blockstun_dur
-			var blk_kb_mult: float = 0.60 if f.arm_stance == Fighter.ArmStance.ANCHOR else 1.0
+			var blk_kb_mult: float = 0.55 if f.arm_stance == Fighter.ArmStance.ANCHOR else (1.12 if f.arm_stance == Fighter.ArmStance.BARRAGE else 1.0)
 			f.velocity.x = kb_dir_x * kb_vec.x * (0.28 if f.is_anchored() else 0.45) * blk_kb_mult / float(f.data["weight"])
 			f.squash = Vector2(0.88, 1.12)
 			f._vis_wobble = maxf(f._vis_wobble, 0.45)
@@ -783,7 +787,8 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 	if guts_mult < 1.0:
 		f.spawn_vfx.emit("guts_glint", f.position + Vector2(0.0, -56.0), Color("#fde047"), "")
 	var ch_mult: float = 1.18 if is_punish else (1.15 if is_counter else 1.0)
-	var final_dmg: int = int(roundf(raw_damage * combo_scale * s_proration * surge_proration * mom_dmg_mult * guts_mult * ch_mult))
+	var stance_def_mult: float = 1.00 if f.arm_stance == Fighter.ArmStance.BARRAGE else (0.89 if f.arm_stance == Fighter.ArmStance.ANCHOR else 1.0)
+	var final_dmg: int = int(roundf(raw_damage * combo_scale * s_proration * surge_proration * mom_dmg_mult * guts_mult * ch_mult * stance_def_mult))
 	if is_punish:
 		hitstun_dur += 0.10
 
@@ -828,6 +833,8 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 	var kb_applied := Vector2(kb_dir_x * kb_vec.x / w_scale, kb_vec.y / w_scale)
 	if f.arm_stance == Fighter.ArmStance.ANCHOR and not is_super:
 		kb_applied.x *= 0.75
+	elif f.arm_stance == Fighter.ArmStance.BARRAGE and not is_super:
+		kb_applied.x *= 1.10
 	# Extra combo pushback prevents infinite loops
 	if attacker != null and attacker.combo_hits >= 3:
 		kb_applied.x *= 1.28

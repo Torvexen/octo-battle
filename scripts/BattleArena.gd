@@ -126,6 +126,7 @@ var _online_signals_connected: bool = false
 var _is_resimulating: bool = false
 var _rb_snapshots: Dictionary = {}
 var _rb_last_checksum_tick: int = -1
+var _pending_online_achievements: Array[Dictionary] = []
 
 # Phase 1 Cinematic Post-FX, Foreground Parallax & Lens Ink state
 var fg_layer: _ForegroundLayer = null
@@ -288,6 +289,7 @@ func _start_new_match() -> void:
 	_local_stances_used.clear()
 	_local_blocked_this_round = false
 	_local_last_ko_was_super = false
+	_pending_online_achievements.clear()
 
 	is_replay_mode = GameState.replay_playback_active and not GameState.pending_replay_data.is_empty()
 	if is_replay_mode:
@@ -625,6 +627,7 @@ func _start_round(is_first: bool) -> void:
 	_rb_last_checksum_tick = -1
 	_local_blocked_this_round = false
 	_local_last_ko_was_super = false
+	_pending_online_achievements.clear()
 	if hud != null:
 		hud.online_syncing = false
 		hud.set_intro_cinema(false, 0.0, "", "", Color.WHITE, false)
@@ -721,7 +724,36 @@ func _on_online_peer_left() -> void:
 
 
 func _compute_sync_checksum() -> int:
-	return OnlineBattleSync.compute_sync_checksum(p1, p2)
+	return OnlineBattleSync.compute_sync_checksum(p1, p2, self)
+
+
+func queue_or_unlock_achievement(ach_id: String, defer_round_confirm: bool = false) -> void:
+	if not is_online:
+		GameState.unlock_achievement(ach_id)
+		return
+	for entry in _pending_online_achievements:
+		if str(entry.get("id", "")) == ach_id:
+			return
+	_pending_online_achievements.append({
+		"id": ach_id,
+		"tick": NetManager.match_tick,
+		"round_confirm": defer_round_confirm,
+	})
+
+
+func flush_confirmed_online_achievements(round_confirmed: bool = false) -> void:
+	if _pending_online_achievements.is_empty():
+		return
+	var conf_tick: int = NetManager.last_confirmed_remote_tick
+	var keep: Array[Dictionary] = []
+	for entry in _pending_online_achievements:
+		var needs_round: bool = bool(entry.get("round_confirm", false))
+		var e_tick: int = int(entry.get("tick", 0))
+		if (needs_round and round_confirmed) or ((not needs_round) and (round_confirmed or conf_tick >= e_tick)):
+			GameState.unlock_achievement(str(entry.get("id", "")))
+		else:
+			keep.append(entry)
+	_pending_online_achievements = keep
 
 
 ## Toggles pause across arena, stage, VFX, HUD, and audio bus; clears pending inputs when pausing.
@@ -944,6 +976,8 @@ func _process(raw_dt: float) -> void:
 				if not trans_stage_swapped:
 					NetManager.poll_transport()
 					OnlineBattleSync.perform_rollback_if_needed(self)
+				else:
+					flush_confirmed_online_achievements(false)
 				_sim_accum += dt
 				var t_steps: int = 0
 				while _sim_accum >= FIXED_DT and t_steps < 3 and phase == Phase.STAGE_TRANSITION:
@@ -954,9 +988,12 @@ func _process(raw_dt: float) -> void:
 				_step_stage_transition(dt)
 
 		Phase.ROUND_OVER:
-			if is_online and phase_timer > 2.20:
-				NetManager.poll_transport()
-				OnlineBattleSync.perform_rollback_if_needed(self)
+			if is_online:
+				if phase_timer > 2.20:
+					NetManager.poll_transport()
+					OnlineBattleSync.perform_rollback_if_needed(self)
+				else:
+					flush_confirmed_online_achievements(true)
 			phase_timer -= dt
 			p1.step_fighter(dt, {}, p2, false)
 			p2.step_fighter(dt, {}, p1, false)
@@ -1025,14 +1062,15 @@ func _step_fighting_tick(step_dt: float, inp1: Dictionary, inp2: Dictionary) -> 
 			p1.emit_active_hit_if_ready(step_dt)
 	_resolve_pushboxes()
 	_step_projectiles(step_dt)
-	if not is_training and not is_replay_mode and not _is_resimulating:
+	if not is_training and not is_replay_mode:
 		var local_f: Fighter = p2 if (is_online and NetManager.local_slot == 1) else p1
 		if local_f != null:
 			if local_f.state == Fighter.State.BLOCKSTUN:
 				_local_blocked_this_round = true
-			_local_stances_used[local_f.arm_stance] = true
+			if not _is_resimulating:
+				_local_stances_used[local_f.arm_stance] = true
 			if local_f.stat_parries >= 3:
-				GameState.unlock_achievement("parry_3_round")
+				queue_or_unlock_achievement("parry_3_round", false)
 	if is_training:
 		_update_training_loop(step_dt)
 	else:
@@ -1648,7 +1686,7 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		_begin_hitstop_shake(defender, 7.5 if (outcome == "ko" or is_super) else (5.5 if is_heavy else 3.2))
 		shake_mag = 18.0 if outcome == "ko" else (12.0 if is_heavy else 5.0)
 		if outcome == "ko":
-			if not is_training and not is_replay_mode and not _is_resimulating:
+			if not is_training and not is_replay_mode:
 				var local_atk: Fighter = p2 if (is_online and NetManager.local_slot == 1) else p1
 				if attacker == local_atk and (is_super or super_cine_active):
 					_local_last_ko_was_super = true
@@ -1889,7 +1927,7 @@ func _step_projectiles(dt: float) -> void:
 						SfxPlayer.rumble(target.player_idx, 0.4, 0.6, 0.14)
 						shake_mag = 10.0 if is_sup else 6.0
 						if p_out == "ko":
-							if not is_training and not is_replay_mode and not _is_resimulating:
+							if not is_training and not is_replay_mode:
 								var local_patk: Fighter = p2 if (is_online and NetManager.local_slot == 1) else p1
 								if owner_f == local_patk and (is_sup or super_cine_active):
 									_local_last_ko_was_super = true
@@ -1944,13 +1982,13 @@ func _check_round_end() -> void:
 		p1_wins += 1
 		p1.state = Fighter.State.VICTORY
 		var is_perf_1: bool = (not time_up) and (p1.hp >= p1.max_hp)
-		if not is_training and not is_replay_mode and not _is_resimulating and (not is_online or NetManager.local_slot == 0):
+		if not is_training and not is_replay_mode and (not is_online or NetManager.local_slot == 0):
 			if is_perf_1:
-				GameState.unlock_achievement("perfect_round")
+				queue_or_unlock_achievement("perfect_round", true)
 			if not _local_blocked_this_round:
-				GameState.unlock_achievement("no_block_win")
+				queue_or_unlock_achievement("no_block_win", true)
 			if _local_last_ko_was_super:
-				GameState.unlock_achievement("super_finisher")
+				queue_or_unlock_achievement("super_finisher", true)
 		SfxPlayer.play_vocal(str(p1.data.get("codename", "")), "victory", p1.position.x)
 		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_1 else GameState.t("ko"))
 		hud.show_banner(main_b, str(p1.data[k_name]) + " " + GameState.t("wins"), Color("#38bdf8"), 2.2)
@@ -1958,13 +1996,13 @@ func _check_round_end() -> void:
 		p2_wins += 1
 		p2.state = Fighter.State.VICTORY
 		var is_perf_2: bool = (not time_up) and (p2.hp >= p2.max_hp)
-		if not is_training and not is_replay_mode and not _is_resimulating and is_online and NetManager.local_slot == 1:
+		if not is_training and not is_replay_mode and is_online and NetManager.local_slot == 1:
 			if is_perf_2:
-				GameState.unlock_achievement("perfect_round")
+				queue_or_unlock_achievement("perfect_round", true)
 			if not _local_blocked_this_round:
-				GameState.unlock_achievement("no_block_win")
+				queue_or_unlock_achievement("no_block_win", true)
 			if _local_last_ko_was_super:
-				GameState.unlock_achievement("super_finisher")
+				queue_or_unlock_achievement("super_finisher", true)
 		SfxPlayer.play_vocal(str(p2.data.get("codename", "")), "victory", p2.position.x)
 		var main_b: String = GameState.t("time_over") if time_up else (GameState.t("perfect") if is_perf_2 else GameState.t("ko"))
 		hud.show_banner(main_b, str(p2.data[k_name]) + " " + GameState.t("wins"), Color("#f43f5e"), 2.2)

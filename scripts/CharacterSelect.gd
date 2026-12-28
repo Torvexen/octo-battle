@@ -347,7 +347,7 @@ func _build_ui() -> void:
 	add_child(btn_random)
 
 	p2_btn = _make_pill_btn("", Color("#e11d48"), false, 16)
-	p2_btn.position = Vector2(750.0, 478.0)
+	p2_btn.position = Vector2(750.0, 470.0)
 	p2_btn.size = Vector2(360.0, 44.0)
 	p2_btn.pressed.connect(func():
 		if _is_online and NetManager.local_slot != 1:
@@ -362,12 +362,12 @@ func _build_ui() -> void:
 	if (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL):
 		var is_he: bool = GameState.is_rtl()
 		var st_w: float = 188.0
-		var st_h: float = 68.0
+		var st_h: float = 64.0
 		var st_gap: float = 18.0
 		var st_start_x: float = (1280.0 - (4.0 * st_w + 3.0 * st_gap)) * 0.5
 		for s_idx in range(4):
 			var slot_i: int = (3 - s_idx) if is_he else s_idx
-			stage_rects.append(Rect2(st_start_x + float(slot_i) * (st_w + st_gap), 538.0, st_w, st_h))
+			stage_rects.append(Rect2(st_start_x + float(slot_i) * (st_w + st_gap), 542.0, st_w, st_h))
 
 	# Bottom Back + Start Fight buttons (raised cleanly in Arcade where no stage row is shown)
 	var is_arc_mode: bool = ((GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL))
@@ -526,11 +526,23 @@ func _refresh_labels(pose_on_change: bool = false) -> void:
 ## Commits chosen fighters, palettes, and stage to GameState and launches BattleArena or ArcadeMapScreen.
 func _confirm_start() -> void:
 	if _is_online:
+		var my_fid: int = p1_id if NetManager.local_slot == 0 else p2_id
+		if not GameState.is_fighter_unlocked(my_fid):
+			_lock_hint_text = GameState.t("abyssos_unlock_hint")
+			_lock_hint_timer = 2.6
+			SfxPlayer.play("ui_move", 0.04, -6.0, 0.72)
+			return
 		_local_ready = not _local_ready
 		SfxPlayer.play("ui_confirm" if _local_ready else "ui_move", 0.04, -5.0)
 		_refresh_labels()
 		_send_online_selection()
 		_try_host_online_launch()
+		return
+	var is_arc_check: bool = (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL)
+	if not GameState.is_fighter_unlocked(p1_id) or (not is_arc_check and not GameState.is_fighter_unlocked(p2_id)):
+		_lock_hint_text = GameState.t("abyssos_unlock_hint")
+		_lock_hint_timer = 2.6
+		SfxPlayer.play("ui_move", 0.04, -6.0, 0.72)
 		return
 	GameState.p1_fighter_id = p1_id
 	GameState.p2_fighter_id = p2_id
@@ -806,13 +818,13 @@ func _process(dt: float) -> void:
 			var is_single_slot_nav: bool = (GameState.game_mode != GameState.GameMode.VS_PLAYER)
 			if _is_online:
 				if nav_row == 0 and NetManager.local_slot == 0:
-					p1_id = (p1_id + move_h + r_cnt) % r_cnt
+					p1_id = _step_unlocked_fighter(p1_id, move_h)
 					_local_ready = false
 					_send_online_selection()
 					SfxPlayer.play("ui_move", 0.05, -7.0)
 					_refresh_labels()
 				elif nav_row == 1 and NetManager.local_slot == 1:
-					p2_id = (p2_id + move_h + r_cnt) % r_cnt
+					p2_id = _step_unlocked_fighter(p2_id, move_h)
 					_local_ready = false
 					_send_online_selection()
 					SfxPlayer.play("ui_move", 0.05, -7.0)
@@ -828,7 +840,7 @@ func _process(dt: float) -> void:
 					bottom_col = 1 - bottom_col
 					SfxPlayer.play("ui_move", 0.05, -7.0)
 			elif nav_row == 0 and is_single_slot_nav:
-				p1_id = (p1_id + move_h + r_cnt) % r_cnt
+				p1_id = _step_unlocked_fighter(p1_id, move_h)
 				SfxPlayer.play("ui_move", 0.05, -7.0)
 				_refresh_labels()
 			elif nav_row == 1 and is_single_slot_nav:
@@ -1094,31 +1106,34 @@ func _draw() -> void:
 		if NetManager.local_slot == 1:
 			var h_hint: String = GameState.t("online_host_stage_hint")
 			var h_w: float = clampf(ceilf(f_bold.get_string_size(h_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 22.0, 140.0, 320.0)
-			var h_pill := Rect2(640.0 - h_w * 0.5, 517.0, h_w, 18.0)
+			var h_pill := Rect2(640.0 - h_w * 0.5, 520.0, h_w, 18.0)
 			GameState.draw_ocean_card(self, h_pill, Color(0.015, 0.048, 0.115, 0.86), Color(0.99, 0.90, 0.54, 0.55), 8, 1, 2)
-			GameState.draw_ui_text(self, f_bold, Vector2(h_pill.position.x, 530.5), h_hint, HORIZONTAL_ALIGNMENT_CENTER, h_w, 12, Color("#fde68a"))
+			GameState.draw_ui_text(self, f_bold, Vector2(h_pill.position.x, 533.5), h_hint, HORIZONTAL_ALIGNMENT_CENTER, h_w, 12, Color("#fde68a"))
 
 	if not GameState.is_touch_active():
 		var has_pad: bool = not Input.get_connected_joypads().is_empty()
+		var can_pick_stage: bool = (GameState.game_mode != GameState.GameMode.ARCADE and GameState.game_mode != GameState.GameMode.SURVIVAL) and (not _is_online or NetManager.local_slot == 0)
 		var nav_items: Array = []
 		if has_pad:
 			nav_items = [
 				{"key": "D-Pad", "label": "ניווט" if is_he else "Move", "col": Color("#94a3b8")},
 				{"key": "Y", "label": "מידע" if is_he else "Info", "col": Color("#38bdf8")},
 				{"key": "X", "label": "צבע" if is_he else "Color", "col": Color("#c084fc")},
-				{"key": "LB/RB", "label": "זירה" if is_he else "Stage", "col": Color("#2dd4bf")},
-				{"key": "B", "label": "חזרה" if is_he else "Back", "col": Color("#f43f5e")},
-				{"key": "A", "label": "קרב" if is_he else "Fight", "col": Color("#4ade80")},
 			]
+			if can_pick_stage:
+				nav_items.append({"key": "LB/RB", "label": "זירה" if is_he else "Stage", "col": Color("#2dd4bf")})
+			nav_items.append({"key": "B", "label": "חזרה" if is_he else "Back", "col": Color("#f43f5e")})
+			nav_items.append({"key": "A", "label": "קרב" if is_he else "Fight", "col": Color("#4ade80")})
 		else:
 			nav_items = [
 				{"key": "חצים" if is_he else "Arrows", "label": "ניווט" if is_he else "Move", "col": Color("#94a3b8")},
 				{"key": "I", "label": "מידע" if is_he else "Info", "col": Color("#38bdf8")},
 				{"key": "J", "label": "צבע" if is_he else "Color", "col": Color("#c084fc")},
-				{"key": "Q / E", "label": "זירה" if is_he else "Stage", "col": Color("#2dd4bf")},
-				{"key": "ESC", "label": "חזרה" if is_he else "Back", "col": Color("#f43f5e")},
-				{"key": "Enter", "label": "קרב" if is_he else "Fight", "col": Color("#4ade80")},
 			]
+			if can_pick_stage:
+				nav_items.append({"key": "Q / E", "label": "זירה" if is_he else "Stage", "col": Color("#2dd4bf")})
+			nav_items.append({"key": "ESC", "label": "חזרה" if is_he else "Back", "col": Color("#f43f5e")})
+			nav_items.append({"key": "Enter", "label": "קרב" if is_he else "Fight", "col": Color("#4ade80")})
 		GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, 688.0, nav_items, 12, 1180.0, true)
 
 

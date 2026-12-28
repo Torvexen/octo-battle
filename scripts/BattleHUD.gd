@@ -250,9 +250,9 @@ func _layout_for_touch(touch_on: bool) -> void:
 		ink_bar_p2.position = Vector2(908.0, 128.0)
 		ink_bar_p2.size = Vector2(268.0, 16.0)
 		pause_btn.text = GameState.t("moves_btn_touch")
-		GameState.apply_font(pause_btn, 15, true)
-		pause_btn.position = Vector2(574.0, 106.0)
-		pause_btn.size = Vector2(132.0, 38.0)
+		GameState.apply_font(pause_btn, 18, true)
+		pause_btn.position = Vector2(564.0, 102.0)
+		pause_btn.size = Vector2(152.0, 82.0)
 		if train_dummy_btn != null:
 			train_dummy_btn.text = GameState.t("cycle_dummy_touch")
 			GameState.apply_font(train_dummy_btn, 14, true)
@@ -1647,8 +1647,9 @@ class _HudDrawCanvas extends Control:
 					{"key": "Y", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
 					{"key": "B", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
 					{"key": "A", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
-					{"key": "LT", "label": "הגנה" if is_he else "Guard", "col": Color("#14b8a6")},
-					{"key": "RT", "label": "דיו" if is_he else "Ink", "col": Color("#fbbf24")},
+				{"key": "LT", "label": "הגנה" if is_he else "Guard", "col": Color("#14b8a6")},
+				{"key": "RT", "label": "דיו" if is_he else "Ink", "col": Color("#fbbf24")},
+				{"key": "RS", "label": GameState.t("hint_stance"), "col": Color("#2dd4bf")},
 				]
 			elif GameState.game_mode != GameState.GameMode.VS_PLAYER:
 				hint_items = [
@@ -1657,21 +1658,23 @@ class _HudDrawCanvas extends Control:
 					{"key": "L", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
 					{"key": "I", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
 					{"key": "H", "label": "דיו" if is_he else "Ink", "col": Color("#fbbf24")},
+					{"key": "N", "label": GameState.t("hint_stance"), "col": Color("#2dd4bf")},
 				]
 			else:
 				hint_items = [
-					{"key": "F G R T Q", "label": "שחקן 1" if is_he else "P1", "col": Color("#38bdf8")},
-					{"key": "J K U I P", "label": "שחקן 2" if is_he else "P2", "col": Color("#f43f5e")},
+					{"key": "F G R T Q E", "label": "שחקן 1" if is_he else "P1", "col": Color("#38bdf8")},
+					{"key": "J K U I P ;", "label": "שחקן 2" if is_he else "P2", "col": Color("#f43f5e")},
 				]
-			var strip_y: float = 640.0 if GameState.game_mode == GameState.GameMode.TRAINING else 646.0
-			GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, strip_y, hint_items, 12, 514.0, true)
-			if hud.pause_btn != null and hud.pause_btn.visible and GameState.game_mode != GameState.GameMode.TRAINING:
+			var strip_y: float = 632.0 if GameState.game_mode == GameState.GameMode.TRAINING else 646.0
+			GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, strip_y, hint_items, 12, 524.0, true)
+			if hud.pause_btn != null and hud.pause_btn.visible and (GameState.game_mode != GameState.GameMode.TRAINING or GameState.tutorial_mode):
 				var pb_r := Rect2(hud.pause_btn.position, hud.pause_btn.size)
-				GameState.draw_keycap_pill(self, f_bold, Vector2(pb_r.end.x + 6.0, pb_r.position.y + 6.0), "ESC", Color("#38bdf8"), 10, 20.0)
+				var esc_x: float = (pb_r.position.x - 40.0) if GameState.tutorial_mode else (pb_r.end.x + 6.0)
+				GameState.draw_keycap_pill(self, f_bold, Vector2(esc_x, pb_r.position.y + 6.0), "ESC", Color("#38bdf8"), 10, 20.0)
 			if hud.replay_takeover_btn != null and hud.replay_takeover_btn.visible:
 				var rt_r := Rect2(hud.replay_takeover_btn.position, hud.replay_takeover_btn.size)
 				GameState.draw_keycap_pill(self, f_bold, Vector2(rt_r.end.x + 6.0, rt_r.position.y + 6.0), "F5", Color("#f59e0b"), 10, 20.0)
-			if GameState.game_mode == GameState.GameMode.TRAINING:
+			if GameState.game_mode == GameState.GameMode.TRAINING and not GameState.tutorial_mode:
 				for tb_pair in [
 					[hud.train_dummy_btn, "F1", Color("#c084fc")],
 					[hud.pause_btn, "ESC", Color("#38bdf8")],
@@ -1682,10 +1685,10 @@ class _HudDrawCanvas extends Control:
 					var tb: Button = tb_pair[0]
 					if tb != null and tb.visible:
 						var tb_r := Rect2(tb.position, tb.size)
-						GameState.draw_keycap_pill(self, f_bold, Vector2(tb_r.get_center().x - 14.0, tb_r.position.y - 11.0), str(tb_pair[1]), tb_pair[2], 9, 14.0)
+						GameState.draw_keycap_pill(self, f_bold, Vector2(tb_r.get_center().x - 14.0, tb_r.position.y - 16.0), str(tb_pair[1]), tb_pair[2], 9, 14.0)
 		elif hud.pause_btn != null and hud.pause_btn.visible:
 			var pb_rt := Rect2(hud.pause_btn.position, hud.pause_btn.size)
-			GameState.draw_vector_icon(self, "pause", Vector2(pb_rt.position.x + 22.0, pb_rt.get_center().y), 7.5, Color("#e0f2fe"), true)
+			GameState.draw_vector_icon(self, "pause", Vector2(pb_rt.position.x + 22.0, pb_rt.get_center().y), 9.0, Color("#e0f2fe"), true)
 
 		# --- ANIME COMBO COUNTERS ---
 		var touch_on_hud: bool = GameState.is_touch_active()

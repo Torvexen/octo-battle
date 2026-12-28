@@ -199,6 +199,9 @@ var _bgm_climax_playing: bool = false
 var _web_audio_unlocked: bool = false
 var _is_web: bool = false
 var _cached_joypads: Array[int] = []
+var _bgm_http: HTTPRequest = null
+var _bgm_fetching_path: String = ""
+var _bgm_desired_path: String = ""
 
 
 func _get_music_vol_db() -> float:
@@ -355,6 +358,9 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	stop_bgm()
 	stop_stage_ambience()
+	if _bgm_http != null:
+		_bgm_http.cancel_request()
+		_bgm_http = null
 	if _announcer_player != null:
 		_announcer_player.stop()
 		_announcer_player.stream = null
@@ -473,38 +479,88 @@ func _process(dt: float) -> void:
 		_fade_intense_player.stop()
 
 
+func _cache_bgm_stream(res_path: String, st: AudioStream) -> void:
+	if res_path == "" or st == null:
+		return
+	_bgm_streams[res_path] = st
+	_bgm_lru.erase(res_path)
+	_bgm_lru.append(res_path)
+	if _is_web:
+		while _bgm_streams.size() > WEB_BGM_CACHE_MAX and _bgm_lru.size() > 1:
+			var evicted: bool = false
+			for i in range(_bgm_lru.size()):
+				var cand: String = _bgm_lru[i]
+				var cand_st: AudioStream = _bgm_streams.get(cand, null)
+				if bgm_player != null and bgm_player.stream == cand_st:
+					continue
+				if _fade_base_player != null and _fade_base_player.stream == cand_st and _fade_base_player.playing:
+					continue
+				_bgm_lru.remove_at(i)
+				_bgm_streams.erase(cand)
+				evicted = true
+				break
+			if not evicted:
+				break
+
+
+func _request_web_bgm(res_path: String) -> void:
+	if not _is_web or res_path == "":
+		return
+	_bgm_desired_path = res_path
+	if _bgm_fetching_path == res_path:
+		return
+	if _bgm_http == null:
+		_bgm_http = HTTPRequest.new()
+		_bgm_http.name = "WebBgmFetcher"
+		_bgm_http.timeout = 20.0
+		_bgm_http.request_completed.connect(_on_bgm_http_completed)
+		add_child(_bgm_http)
+	else:
+		_bgm_http.cancel_request()
+	var file_name: String = res_path.get_file()
+	var url: String = "music/" + file_name
+	if OS.has_feature("web"):
+		var base_url: String = str(JavaScriptBridge.eval("new URL('music/', window.location.href).href"))
+		if base_url != "" and base_url != "null":
+			url = base_url + file_name
+	_bgm_fetching_path = res_path
+	var err: int = _bgm_http.request(url)
+	if err != OK:
+		_bgm_fetching_path = ""
+
+
+func _on_bgm_http_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	var fetched: String = _bgm_fetching_path
+	_bgm_fetching_path = ""
+	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200 and not body.is_empty():
+		var ogg_st: AudioStreamOggVorbis = AudioStreamOggVorbis.load_from_buffer(body)
+		if ogg_st != null:
+			ogg_st.loop = true
+			_cache_bgm_stream(fetched, ogg_st)
+			if fetched == _bgm_desired_path and _is_music_audible() and (not _is_web or _web_audio_unlocked) and _current_bgm != "":
+				_switch_desktop_bgm_stream(ogg_st)
+	if _bgm_desired_path != "" and _bgm_desired_path != fetched and not _bgm_streams.has(_bgm_desired_path):
+		_request_web_bgm(_bgm_desired_path)
+
+
 ## Loads a BGM stream with an LRU eviction cap (WEB_BGM_CACHE_MAX) on Web builds to conserve Safari RAM.
+## On Web exports where OGG tracks are lazy-loaded outside index.pck, triggers an async fetch from music/.
 func _load_bgm_stream(res_path: String) -> AudioStream:
 	if res_path == "":
 		return null
+	_bgm_desired_path = res_path
 	if _bgm_streams.has(res_path):
 		_bgm_lru.erase(res_path)
 		_bgm_lru.append(res_path)
 		return _bgm_streams[res_path]
-	if not ResourceLoader.exists(res_path):
-		return null
-	var st: AudioStream = load(res_path) as AudioStream
-	if st != null:
-		_bgm_streams[res_path] = st
-		_bgm_lru.erase(res_path)
-		_bgm_lru.append(res_path)
-		if _is_web:
-			while _bgm_streams.size() > WEB_BGM_CACHE_MAX and _bgm_lru.size() > 1:
-				var evicted: bool = false
-				for i in range(_bgm_lru.size()):
-					var cand: String = _bgm_lru[i]
-					var cand_st: AudioStream = _bgm_streams.get(cand, null)
-					if bgm_player != null and bgm_player.stream == cand_st:
-						continue
-					if _fade_base_player != null and _fade_base_player.stream == cand_st and _fade_base_player.playing:
-						continue
-					_bgm_lru.remove_at(i)
-					_bgm_streams.erase(cand)
-					evicted = true
-					break
-				if not evicted:
-					break
-	return st
+	if ResourceLoader.exists(res_path):
+		var st: AudioStream = load(res_path) as AudioStream
+		if st != null:
+			_cache_bgm_stream(res_path, st)
+		return st
+	if _is_web:
+		_request_web_bgm(res_path)
+	return null
 
 
 ## Starts or crossfades to a named soundtrack cue from BGM_TRACKS, honoring Web unlock and mute state.
@@ -571,6 +627,10 @@ func _switch_desktop_bgm_stream(next_st: AudioStream) -> void:
 ## Stops all active and fading BGM decks and resets intensity/climax tracking.
 func stop_bgm() -> void:
 	_current_bgm = ""
+	_bgm_desired_path = ""
+	_bgm_fetching_path = ""
+	if _bgm_http != null:
+		_bgm_http.cancel_request()
 	_climax_active = false
 	_bgm_climax_playing = false
 	_intensity_target = 0.0
