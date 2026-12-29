@@ -637,7 +637,7 @@ static func get_all() -> Array[Dictionary]:
 			"bio_en": "Raised in the sunken coastal temples, Aqua dedicated her life to mastering the rhythmic flow of ocean currents. Moving with graceful wushu precision, her crystalline body slides smoothly beneath incoming fire while unleashing long hydro whips and crashing multi-hit tsunami waves.",
 			"traits_he": ["חמיקת גלישה מירי", "הדיפה משופרת + ריפוי", "זרימת צונאמי"],
 			"traits_en": ["Slide Evades Shots", "Extended Parry + Heal", "Tsunami Flow"],
-			"max_hp": 1195,
+			"max_hp": 1245,
 			"move_speed": 410.0,
 			"jump_force": 670.0,
 			"arm_reach": 1.21,

@@ -123,7 +123,7 @@ static func is_player_action_pressed(gs: Node, player_idx: int, suffix: String) 
 		return true
 	# In 1P modes (VS AI / Training / Arcade): allow natural two-hand keyboard (J K L I U O B V) + Arrow keys!
 	if player_idx == 0 and gs.game_mode != gs.GameMode.VS_PLAYER:
-		if suffix in ["light", "heavy", "special", "grapple", "block", "super", "ink_act", "burst", "taunt", "dash"]:
+		if suffix in ["light", "heavy", "special", "grapple", "block", "super", "ink_act", "burst", "taunt", "dash", "stance"]:
 			if Input.is_action_pressed("solo_" + suffix):
 				return true
 		elif suffix in ["left", "right", "up", "down"]:
@@ -140,7 +140,7 @@ static func is_player_action_just_pressed(gs: Node, player_idx: int, suffix: Str
 	if Input.is_action_just_pressed(prefix + suffix):
 		return true
 	if player_idx == 0 and gs.game_mode != gs.GameMode.VS_PLAYER:
-		if suffix in ["light", "heavy", "special", "grapple", "block", "super", "ink_act", "burst", "taunt", "dash"]:
+		if suffix in ["light", "heavy", "special", "grapple", "block", "super", "ink_act", "burst", "taunt", "dash", "stance"]:
 			if Input.is_action_just_pressed("solo_" + suffix):
 				return true
 		elif suffix in ["left", "right", "up", "down"]:
