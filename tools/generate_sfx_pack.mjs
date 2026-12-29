@@ -169,7 +169,7 @@ function addUnderwaterBody(buf, delayMs = 28, feedback = 0.24, mix = 0.22) {
   return out;
 }
 
-// Aphex-style studio harmonic exciter: synthesizes natural 6–16 kHz air/clarity harmonics.
+// Aphex-style studio harmonic exciter: synthesizes natural 6-16 kHz air/clarity harmonics.
 function addStudioExciter(buf, drive = 1.65, cutoffHz = 5600, mix = 0.18) {
   const bp = new Biquad();
   bp.set("bandpass", 3400, 0.85);
@@ -280,7 +280,7 @@ function masterAnnouncerWav(fileName) {
     const clean = hp.process(buf[i]);
     buf[i] = clean + bpPres.process(clean) * 0.16;
   }
-  // Regenerate crisp 5.5–15 kHz speech brilliance & air harmonics.
+  // Regenerate crisp 5.5-15 kHz speech brilliance & air harmonics.
   buf = addStudioExciter(buf, 1.85, 5200, 0.24);
   // Smooth studio dynamics compression + clean limiting.
   buf = applyStudioCompressor(buf, 0.28, 3.1, 3.5, 58.0);
@@ -367,7 +367,7 @@ function genHeavyHit(seed, fMul, crackFreq) {
   for (let i = 0; i < buf.length; i++) {
     const t = i / SR;
     const p = t / dur;
-    // Deep 42–92 Hz studio sub-bass heavy punch + chest thump
+    // Deep 42-92 Hz studio sub-bass heavy punch + chest thump
     const subF = lerp(92 * fMul, 42 * fMul, Math.pow(p, 0.38));
     const punchF = lerp(195 * fMul, 58 * fMul, Math.pow(p, 0.32));
     const midF = lerp(380 * fMul, 88 * fMul, Math.pow(p, 0.44));
@@ -901,7 +901,7 @@ function genElemElectric() {
   for (let i = 0; i < buf.length; i++) {
     const t = i / SR;
     const n = rng() * 2 - 1;
-    // Crisp 6–16 kHz electric crackle harmonics + high-voltage plasma FM arc
+    // Crisp 6-16 kHz electric crackle harmonics + high-voltage plasma FM arc
     const fm = Math.sin(TAU * 480 * t + Math.sin(TAU * 145 * t) * 4.8) * Math.exp(-t * 15.0) * 0.48;
     const hiArc = Math.sin(TAU * 4200 * t + Math.sin(TAU * 780 * t) * 3.2) * Math.exp(-t * 22.0) * 0.34;
     const spark = rng() > 0.84 ? (rng() * 2 - 1) * 1.55 : 0;

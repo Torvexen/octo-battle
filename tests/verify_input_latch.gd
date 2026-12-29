@@ -204,30 +204,7 @@ func _run() -> void:
 	gs.touch_mode = gs.TouchMode.AUTO
 	print("TOUCH_CINEMA_RESET_OK: Cinema reset, release-while-hidden, finger reclaim, and OFF guard verified")
 
-	# 6. Verify solo_stance (KEY_N) is bound and routed in VS_AI (but NOT in VS_PLAYER)
-	var ic_cls = load("res://scripts/InputConfig.gd")
-	ic_cls.setup_input_map()
-	var solo_evts: Array = InputMap.action_get_events("solo_stance")
-	var has_key_n: bool = false
-	for ev in solo_evts:
-		if ev is InputEventKey and (ev as InputEventKey).physical_keycode == KEY_N:
-			has_key_n = true
-	if not has_key_n:
-		_fail("solo_stance must be bound to KEY_N!")
-	gs.game_mode = gs.GameMode.VS_AI
-	Input.action_press("solo_stance")
-	if not gs.is_player_action_pressed(0, "stance"):
-		_fail("solo_stance press must trigger player 0 stance in VS_AI!")
-	if not gs.is_player_action_just_pressed(0, "stance"):
-		_fail("solo_stance just_press must trigger player 0 stance in VS_AI!")
-	gs.game_mode = gs.GameMode.VS_PLAYER
-	if gs.is_player_action_pressed(0, "stance"):
-		_fail("solo_stance MUST NOT trigger player 0 stance in VS_PLAYER!")
-	Input.action_release("solo_stance")
-	gs.game_mode = gs.GameMode.VS_AI
-	print("SOLO_STANCE_N_KEY_OK: KEY_N bound, routed in VS_AI, blocked in VS_PLAYER")
-
-	# 7. Verify Stationary Down-Guard & Hold-Special EX Upgrade
+	# 6. Verify Stationary Down-Guard & Hold-Special EX Upgrade
 	arena.p1.reset_for_round(500.0, 1, false)
 	var start_x_dg: float = arena.p1.position.x
 	for _dg in range(4):

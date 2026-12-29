@@ -2,6 +2,7 @@ class_name FighterCombat
 extends RefCounted
 ## Move lifecycle, hitbox emission, grapple throws, combo registration, hit reception, and KO logic for Fighter.
 
+## Initializes fighter state, timers, and arm pool allocation for a new move dictionary.
 static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 	var m: Dictionary = move_dict.duplicate()
 	var spec_mode: int = f._pending_spec_mode
@@ -142,6 +143,7 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 		SfxPlayer.play_vocal(str(f.data.get("codename", "")), "attack", f.position.x)
 
 
+## Transitions a move into ATTACK_ACTIVE, firing projectiles, traps, and hitbox VFX as configured.
 static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 	f.state = Fighter.State.ATTACK_ACTIVE
 	f.state_timer = float(f.current_move["active"])
@@ -430,6 +432,7 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 		f.spawn_projectile.emit(proj)
 
 
+## Applies lunge, dash, hop, and drag velocity rules while a fighter is attacking.
 static func update_attack_movement(f: Fighter, dt: float) -> void:
 	var d_spd: float = float(f.current_move.get("dash_speed", 0.0))
 	if f.state == Fighter.State.ATTACK_ACTIVE and d_spd > 0.0:
@@ -501,6 +504,7 @@ static func enter_grappled(f: Fighter, bubble_trap: bool = false) -> void:
 	f.round_armor_hits = 0
 
 
+## Releases a Suction-Lock grapple hold into a directional throw or slam.
 static func release_grapple_throw(f: Fighter) -> void:
 	if is_instance_valid(f.grapple_target):
 		f.grapple_target.is_bubble_trapped = false
@@ -582,6 +586,7 @@ static func release_grapple_throw(f: Fighter) -> void:
 	f.state = Fighter.State.IDLE if f.grounded else Fighter.State.AIRBORNE
 
 
+## Increments combo hit counter and tracks scaled combo damage totals.
 static func register_combo_hit(f: Fighter, dmg_dealt: int) -> void:
 	f.combo_hits += 1
 	f.combo_damage += dmg_dealt
@@ -590,6 +595,7 @@ static func register_combo_hit(f: Fighter, dmg_dealt: int) -> void:
 	f.stat_max_combo = maxi(f.stat_max_combo, f.combo_hits)
 
 
+## Applies unblocked throw damage and knockback after a grapple hold or pummel finishes.
 static func apply_direct_throw_damage(f: Fighter, raw_damage: float, kb: Vector2, attacker: Fighter) -> void:
 	var dmg: int = int(roundf(raw_damage))
 	f.hp = maxf(0.0, f.hp - float(dmg))
@@ -614,7 +620,7 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 		return {"result": "miss", "damage": 0}
 	var codename: String = str(f.data.get("codename", ""))
 
-	# Grapple breaks Guard & Anchor — supports both Ground Throws and Air Throws!
+	# Grapple breaks Guard & Anchor - supports both Ground Throws and Air Throws!
 	if is_grapple:
 		var atk_air: bool = (attacker != null and not attacker.grounded)
 		if atk_air and f.grounded:
@@ -698,7 +704,7 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 			enter_attack_active(f, attacker)
 			return {"result": "parried", "damage": 0}
 
-	# Check Block / Guard — with Perfect Parry, High/Low/Overhead Mix-Up, and Diegetic Guard Integrity!
+	# Check Block / Guard - with Perfect Parry, High/Low/Overhead Mix-Up, and Diegetic Guard Integrity!
 	if f.is_guarding() and f.state != Fighter.State.HITSTUN and f.state != Fighter.State.KNOCKDOWN:
 		var height_defeated: bool = false
 		if f.parry_window <= 0.0 and f.guard_switch_grace <= 0.0 and not is_super:
@@ -905,6 +911,7 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 	return {"result": "hit", "damage": final_dmg, "counter": is_counter, "punish": is_punish}
 
 
+## Transitions a defeated fighter into the KO tumble state and emits the knockout signal.
 static func enter_ko(f: Fighter, kb: Vector2) -> void:
 	if f.training_dummy_immortal:
 		f.hp = 1.0

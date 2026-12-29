@@ -375,17 +375,6 @@ func _draw() -> void:
 				avail_alpha = 0.46
 			if bool(ink_m["pulse"]):
 				halo_pulse = 0.45 + 0.55 * sin(_anim_t * 10.0)
-		elif act == "stance":
-			var lf_st: Fighter = local_fighter if local_fighter != null else p1
-			if lf_st != null:
-				if lf_st.arm_stance == Fighter.ArmStance.BARRAGE:
-					col = Color("#f97316")
-					halo_pulse = 0.25
-				elif lf_st.arm_stance == Fighter.ArmStance.ANCHOR:
-					col = Color("#2dd4bf")
-					halo_pulse = 0.25
-				else:
-					col = Color("#38bdf8")
 		elif act == "special":
 			var lf_sp: Fighter = local_fighter if local_fighter != null else p1
 			if lf_sp != null:
@@ -443,18 +432,6 @@ func _draw_btn_icon(act: String, c: Vector2, r: float, col: Color, aa: bool) -> 
 			GameState.draw_vector_icon(self, "shield", c, r * 1.04, col, aa)
 		"grapple":
 			GameState.draw_vector_icon(self, "grab_claw", c, r, col, aa)
-		"dash":
-			GameState.draw_vector_icon(self, "combo", c, r, col, aa)
-		"stance":
-			# 8-Arm Stance triad emblem: central ring + 3 radiating directional tentacle arcs/spokes
-			draw_arc(c, r * 0.88, -PI * 0.85, PI * 0.15, 14, col, 2.4, aa)
-			draw_arc(c, r * 0.88, PI * 0.35, PI * 1.05, 10, col, 2.4, aa)
-			draw_circle(c, r * 0.24, col)
-			for k in range(3):
-				var ang: float = -PI * 0.5 + float(k) * (TAU / 3.0)
-				var tip := c + Vector2(cos(ang), sin(ang)) * (r * 0.86)
-				draw_line(c + Vector2(cos(ang), sin(ang)) * (r * 0.26), tip, col, 2.6, aa)
-				draw_circle(tip, r * 0.17, col)
 		"super":
 			GameState.draw_star_poly(self, c, r * 1.06, r * 0.46, 8, _anim_t * 1.5, col)
 		"burst":

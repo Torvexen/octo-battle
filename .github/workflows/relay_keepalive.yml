@@ -1,5 +1,7 @@
 name: Relay Keep-Alive
 
+permissions: {}
+
 on:
   schedule:
     - cron: '*/10 * * * *'

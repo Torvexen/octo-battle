@@ -16,13 +16,23 @@
  *                                         Relayed verbatim to the other peer.
  *
  * Security & Resource Controls:
- *   - maxPayload: 4096 bytes per WebSocket frame (OOM DoS protection).
- *   - MAX_RELAY_BYTES: 1024 bytes per relayed message payload.
+ *   - maxPayload: 12288 bytes per WebSocket frame (OOM DoS protection).
+ *   - MAX_RELAY_BYTES: 8192 bytes per relayed message payload.
  *   - MAX_ROOMS: 500 concurrent rooms.
- *   - Per-socket sliding-window rate limit (140 messages/second).
- *   - Origin allow-list via ALLOWED_ORIGINS env var (empty Origin allowed for native clients).
+ *   - MAX_CONNECTIONS: 1000 concurrent WebSocket connections.
+ *   - MAX_QUICKMATCH_QUEUE: 200 waiting Quickmatch sockets.
+ *   - Per-socket sliding-window rate limit (240 messages/second by default).
+ *   - Strict URL-parsed Origin allow-list via ALLOWED_ORIGINS env var (empty Origin allowed for native clients).
  *   - Strict 4-char room code regex validation and prototype-key rejection.
  *   - 30-second ping/pong heartbeat to reap half-open mobile connections.
+ *
+ * Additional Client -> Server Messages:
+ *   { t: "qm_join" } / { t: "qm_cancel" }   Quickmatch queue join / leave.
+ *   { t: "rtc_offer"|"rtc_answer"|"rtc_ice"|"p2p_ping"|"p2p_pong", ... }
+ *                                           WebRTC signaling relayed verbatim.
+ *
+ * Additional Server -> Client Messages:
+ *   { t: "ice_config", iceServers: [...] }  Optional TURN config sent on connect.
  */
 import http from "node:http";
 import { WebSocketServer } from "ws";
@@ -37,6 +47,8 @@ const HEARTBEAT_INTERVAL_MS = 30 * 1000;
 const MAX_PAYLOAD_BYTES = 12288;
 const MAX_RELAY_BYTES = 8192;
 const MAX_ROOMS = 500;
+const MAX_CONNECTIONS = 1000;
+const MAX_QUICKMATCH_QUEUE = 200;
 const RATE_LIMIT_PER_SEC = Number(process.env.RATE_LIMIT_PER_SEC || 240);
 const FORBIDDEN_KEYS = ['"__proto__"', '"constructor"', '"prototype"'];
 const RELAY_TYPES = new Set([
@@ -100,10 +112,34 @@ function isOriginAllowed(originHeader) {
   if (!originHeader || originHeader === "null") {
     return true;
   }
-  const lower = String(originHeader).toLowerCase();
-  return EFFECTIVE_ORIGINS.some((prefix) =>
-    lower.startsWith(prefix.toLowerCase()),
-  );
+  let parsed;
+  try {
+    parsed = new URL(String(originHeader));
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return false;
+  }
+  return EFFECTIVE_ORIGINS.some((allowed) => {
+    let allowedUrl;
+    try {
+      allowedUrl = new URL(allowed);
+    } catch {
+      return false;
+    }
+    if (parsed.protocol !== allowedUrl.protocol) {
+      return false;
+    }
+    if (parsed.hostname.toLowerCase() !== allowedUrl.hostname.toLowerCase()) {
+      return false;
+    }
+    // Allow any port when the allow-list entry omits an explicit port (e.g., http://localhost).
+    if (allowedUrl.port && parsed.port !== allowedUrl.port) {
+      return false;
+    }
+    return true;
+  });
 }
 
 function hasForbiddenKey(raw) {
@@ -209,6 +245,10 @@ const wss = new WebSocketServer({
 });
 
 wss.on("connection", (ws, req) => {
+  if (wss.clients.size > MAX_CONNECTIONS) {
+    ws.close(1013, "server_busy");
+    return;
+  }
   if (!isOriginAllowed(req?.headers?.origin)) {
     ws.close(1008, "origin_not_allowed");
     return;
@@ -337,6 +377,10 @@ wss.on("connection", (ws, req) => {
         ws._slot = 1;
         sendJson(waiter, { t: "qm_matched", code, slot: 0 });
         sendJson(ws, { t: "qm_matched", code, slot: 1 });
+        return;
+      }
+      if (quickmatchQueue.length >= MAX_QUICKMATCH_QUEUE) {
+        sendJson(ws, { t: "error", reason: "queue_full" });
         return;
       }
       quickmatchQueue.push(ws);

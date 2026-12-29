@@ -616,14 +616,17 @@ func get_cover_bg_rect(vp_size: Vector2, origin_offset: Vector2, tex: Texture2D,
 func sync_web_language() -> void:
 	if OS.has_feature("web"):
 		var safe_lang: String = "he" if language == "he" else "en"
-		JavaScriptBridge.eval("window.octoSetLang && window.octoSetLang('%s')" % safe_lang)
+		var win: JavaScriptObject = JavaScriptBridge.get_interface("window")
+		if win != null and win.octoSetLang != null:
+			win.octoSetLang(safe_lang)
 
 
 ## Updates the visually hidden ARIA live region on Web exports for screen-reader screen announcements.
 func announce_web_screen(msg: String) -> void:
 	if OS.has_feature("web"):
-		var clean: String = msg.replace("\\", "\\\\").replace("'", "\\'")
-		JavaScriptBridge.eval("window.octoAnnounce && window.octoAnnounce('%s')" % clean)
+		var win: JavaScriptObject = JavaScriptBridge.get_interface("window")
+		if win != null and win.octoAnnounce != null:
+			win.octoAnnounce(msg.replace("\r", " ").replace("\n", " "))
 
 
 ## Looks up the localized string for key in the active language, falling back to key if missing.

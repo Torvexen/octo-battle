@@ -200,7 +200,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	# Well-calibrated arcade difficulty presets:
 	# EASY: Kid-friendly (ages 8-10)! Generous pauses, low blocking, rarely grapples/supers.
 	# MEDIUM: Accessible yet challenging arcade rival! Clear openings to punish varied human play.
-	# HARD: Strong challenge for experienced players — tough but cleanly beatable.
+	# HARD: Strong challenge for experienced players - tough but cleanly beatable.
 	var react_min: float = 0.46
 	var react_max: float = 0.72
 	var block_prob: float = 0.10
@@ -499,7 +499,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 						move_hold = 0.0
 					return _with_parry_intent(inp, me)
 
-	# 1b. Whiff / Recovery Punish awareness — actively chase Punish Counters!
+	# 1b. Whiff / Recovery Punish awareness - actively chase Punish Counters!
 	if opp.state == Fighter.State.ATTACK_RECOVERY and me.grounded and breather_timer <= 0.0 and difficulty >= GameState.AIDifficulty.MEDIUM:
 		if dist < 185.0 and randf() < (0.68 if difficulty == GameState.AIDifficulty.HARD else 0.35):
 			if dist < 125.0 and randf() < 0.45:
@@ -599,7 +599,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		if codename == "zephyr" and me.trait_value >= 1.0 and dist < 200.0 and me.grounded and breather_timer <= 0.0 and randf() < 0.16:
 			inp["up_just"] = true
 
-	# During post-attack breather, only reposition gently — gives the player a fair opening!
+	# During post-attack breather, only reposition gently - gives the player a fair opening!
 	if breather_timer > 0.0:
 		if dist > ideal_max + 40.0:
 			move_hold = dir_to_opp
@@ -794,47 +794,6 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		inp["block_held"] = true
 		return _with_parry_intent(inp, me)
 	return _with_parry_intent(inp, me)
-
-
-func _maybe_switch_stance(dt: float, me: Fighter, opp: Fighter, dist: float, inp: Dictionary) -> void:
-	if _stance_cd > 0.0:
-		_stance_cd = maxf(0.0, _stance_cd - dt)
-		return
-	if difficulty < GameState.AIDifficulty.MEDIUM or me.stance_cooldown > 0.0:
-		return
-	if not (me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]):
-		return
-	if dist < 210.0 and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]:
-		return
-	var my_hp_pct: float = me.hp / maxf(me.max_hp, 1.0)
-	var want_st: int = me.arm_stance
-	if difficulty == GameState.AIDifficulty.MEDIUM:
-		# Medium uses a slower, readable stance cadence so humans can notice and react to stance shifts.
-		if _opp_mash_pressure > 0.48 or my_hp_pct < 0.35:
-			want_st = Fighter.ArmStance.ANCHOR
-		elif me.momentum_timer > 0.0:
-			want_st = Fighter.ArmStance.BARRAGE
-		if want_st != me.arm_stance:
-			inp["stance_just"] = true
-			_stance_cd = 3.20
-		return
-	# Tactical 8-Arm Stance selection on HARD/Boss (RPS counter-play: BALANCED > BARRAGE > ANCHOR > BALANCED):
-	if _opp_mash_pressure > 0.45 or my_hp_pct < 0.34 or me.guard_hp < 48.0:
-		want_st = Fighter.ArmStance.ANCHOR
-	elif opp.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] or me.momentum_timer > 0.0:
-		want_st = Fighter.ArmStance.BARRAGE
-	elif opp.arm_stance == Fighter.ArmStance.ANCHOR:
-		want_st = Fighter.ArmStance.BARRAGE
-	elif opp.arm_stance == Fighter.ArmStance.BARRAGE:
-		want_st = Fighter.ArmStance.ANCHOR
-	elif opp.arm_stance == Fighter.ArmStance.BALANCED and dist < 400.0:
-		want_st = Fighter.ArmStance.BARRAGE
-	elif dist > 420.0:
-		want_st = Fighter.ArmStance.BALANCED
-	if want_st != me.arm_stance:
-		inp["stance_just"] = true
-		var steps_needed: int = (want_st - me.arm_stance + 3) % 3
-		_stance_cd = 0.38 if steps_needed == 2 else 1.80
 
 
 func _with_parry_intent(inp: Dictionary, me: Fighter) -> Dictionary:

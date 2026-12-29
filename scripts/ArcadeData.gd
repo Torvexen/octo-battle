@@ -404,7 +404,7 @@ static func get_prefight_dialogue(player_id: int, node: Dictionary) -> Array[Dic
 	var fid: int = int(node.get("fighter_id", 1))
 	var kind: String = str(node.get("kind", "normal"))
 
-	# 1. Final Boss — Unique Confrontation for each of the 8 Octopuses vs Abyssos!
+	# 1. Final Boss - Unique Confrontation for each of the 8 Octopuses vs Abyssos!
 	if kind == "boss" or fid == 99:
 		match player_id:
 			0: # Titan

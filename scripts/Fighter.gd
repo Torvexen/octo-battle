@@ -669,7 +669,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		var mom_ink: float = 1.35 if momentum_timer > 0.0 else 1.0
 		ink = minf(INK_MAX, ink + (3.8 if rage_active else 1.9) * ink_gain_mult * mom_ink * dt)
 
-	# Emergency Ink Burst (combo escape once per round — supports dedicated button, S+Grab chord, or smart INK button!)
+	# Emergency Ink Burst (combo escape once per round - supports dedicated button, S+Grab chord, or smart INK button!)
 	var ink_burst_cmd: bool = bool(inp.get("ink_act_just", false)) and state in [State.HITSTUN, State.BLOCKSTUN, State.KNOCKDOWN]
 	var burst_cmd: bool = bool(inp.get("burst_just", false)) or ink_burst_cmd or (bool(inp.get("special_just", false)) and bool(inp.get("grapple_just", false)))
 	if can_control and burst_ready and burst_cmd and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR, State.AIRBORNE, State.HITSTUN, State.BLOCKSTUN, State.KNOCKDOWN]:
@@ -1433,28 +1433,6 @@ func _check_attack_inputs(inp: Dictionary, opponent: Fighter) -> void:
 	if bool(inp.get("light_just", false)):
 		_clear_buffer()
 		_start_light(inp)
-
-
-func _trigger_ink_surge(_opponent: Fighter) -> void:
-	ink = maxf(0.0, ink - 50.0)
-	surge_used_this_combo = true
-	ink_gain_lock_timer = 1.8
-	post_surge_scale = 0.80
-	ex_prime_timer = 0.0
-	overwhelm_timer = 0.45
-	current_move = {}
-	cancel_window = false
-	light_chain_step = 0
-	multi_hits_left = 0
-	state = State.IDLE if grounded else State.AIRBORNE
-	velocity.x = float(facing) * 420.0
-	if not grounded:
-		velocity.y = minf(velocity.y, -90.0)
-	squash = Vector2(1.26, 0.78)
-	surge_triggered.emit(self)
-	SfxPlayer.play("super_burst", 0.04, -5.0, 1.32)
-	spawn_vfx.emit("super_ring", position + Vector2(0.0, -56.0), Color("#38bdf8"), "")
-	spawn_vfx.emit("callout", position + Vector2(0.0, -142.0), Color("#38bdf8"), GameState.t("ink_surge_call"))
 
 
 func _check_cancel_inputs(inp: Dictionary, opponent: Fighter) -> bool:

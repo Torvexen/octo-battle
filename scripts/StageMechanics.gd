@@ -434,7 +434,7 @@ static func step_stage_transition(a: BattleArena, dt: float) -> void:
 			a.trans_attacker.grounded = false
 			a.trans_attacker.facing = int(a.trans_break_dir)
 	elif prog < 0.54:
-		# Beat 2: Deep underwater abyssal plunge — BOTH fighters stay visible tumbling & pursuing dynamically in-frame!
+		# Beat 2: Deep underwater abyssal plunge - BOTH fighters stay visible tumbling & pursuing dynamically in-frame!
 		var b2_k: float = (prog - 0.20) / 0.34
 		a.dramatic_zoom = lerpf(0.14, 0.06, b2_k)
 		if a.trans_victim != null:

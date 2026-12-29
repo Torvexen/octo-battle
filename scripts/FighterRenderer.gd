@@ -1262,7 +1262,7 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 			var gls: float = 16.0 * s
 			canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(b_center.x - 26.0 * s - gls, b_center.y - 28.0 * s - gls, gls * 2.0, gls * 2.0), false, Color(1.0, 1.0, 1.0, 0.85))
 
-	# Player tag badge above head (P1 / P2 / CPU) — hidden in non-combat UI showcases
+	# Player tag badge above head (P1 / P2 / CPU) - hidden in non-combat UI showcases
 	if not f.preview_mode:
 		var tag_y: float = (-(neck_h + 78.0) if f._has_painted_tentacles else (-(neck_h + 100.0) if f._has_painted_mantle else -126.0)) * s + bob_y
 		var badge_col: Color = Color("#38bdf8") if f.player_idx == 0 else (Color("#f43f5e") if not f.is_ai else Color("#fb923c"))

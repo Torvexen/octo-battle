@@ -33,6 +33,7 @@ static func _ensure_fighter_sprites() -> void:
 	if ResourceLoader.exists("res://assets/fighters/tentacle_kraken.png"):
 		_kraken_tent_tex = load("res://assets/fighters/tentacle_kraken.png") as Texture2D
 
+## Dispatches rendering for a projectile instance to its species/element-specific draw helper.
 static func draw(p: Projectile) -> void:
 	if not p.alive:
 		return
@@ -105,6 +106,7 @@ static func draw(p: Projectile) -> void:
 	p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Renders a translucent iridescent pressure bubble projectile.
 static func draw_bubble(p: Projectile, fade: float) -> void:
 	var dir_n: Vector2 = p.velocity.normalized() if p.velocity.length_squared() > 1.0 else Vector2.RIGHT
 	var wob: float = 1.0 + sin(p.age * 20.0) * 0.08
@@ -125,6 +127,7 @@ static func draw_bubble(p: Projectile, fade: float) -> void:
 	p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Renders an expanding dark ink cloud projectile with swirling inner mist.
 static func draw_ink_cloud(p: Projectile, fade: float) -> void:
 	var blot_tex: Texture2D = GameState.tex_ink_blot
 	var mist_tex: Texture2D = GameState.tex_mist_puff
@@ -151,6 +154,7 @@ static func draw_ink_cloud(p: Projectile, fade: float) -> void:
 		p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Renders a seismic shockwave crest traveling along the arena floor.
 static func draw_shockwave(p: Projectile, fade: float) -> void:
 	var dir_x: float = signf(p.velocity.x) if absf(p.velocity.x) > 1.0 else 1.0
 	var pulse: float = 0.90 + 0.10 * sin(p.age * 26.0)
@@ -219,6 +223,7 @@ static func draw_uv_tentacle(p: Projectile, pts: PackedVector2Array, 	tex: Textu
 	RenderingServer.canvas_item_add_triangle_array(p.get_canvas_item(), _uv_indices, _uv_verts, _uv_cols, _uv_uvs, PackedInt32Array(), PackedFloat32Array(), tex.get_rid())
 
 
+## Renders Mirage's translucent ink decoy clone silhouette.
 static func draw_ink_clone(p: Projectile, fade: float) -> void:
 	_ensure_fighter_sprites()
 	var armed: bool = (p.age >= 0.28)
@@ -273,6 +278,7 @@ static func draw_ink_clone(p: Projectile, fade: float) -> void:
 		p.draw_texture_rect(GameState.tex_shock_ring, Rect2(-sr, -10.0 - sr, sr * 2.0, sr * 2.0), false, Color(ring_col.r, ring_col.g, ring_col.b, sa))
 
 
+## Renders Spark's pulsing electric proximity mine trap.
 static func draw_volt_mine(p: Projectile, fade: float) -> void:
 	var pulse: float = 0.72 + 0.28 * sin(p.age * 18.0)
 	if GameState.tex_glow != null:
@@ -306,6 +312,7 @@ static func draw_volt_mine(p: Projectile, fade: float) -> void:
 		p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Renders a fast crescent ink-blade slash projectile.
 static func draw_ink_blade(p: Projectile, fade: float) -> void:
 	var spin: float = p.age * 19.0
 	if GameState.tex_glow != null:
@@ -333,6 +340,7 @@ static func draw_ink_blade(p: Projectile, fade: float) -> void:
 		p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Renders an erupting vertical hydro geyser column.
 static func draw_geyser(p: Projectile, fade: float) -> void:
 	if p.age < 0.18:
 		var pulse_w: float = 0.65 + 0.35 * sin(p.age * 45.0)
@@ -374,6 +382,7 @@ static func draw_geyser(p: Projectile, fade: float) -> void:
 			p.draw_texture_rect(GameState.tex_bubble, Rect2(bx - bs, by - bs, bs * 2.0, bs * 2.0), false, Color(0.95, 1.0, 1.0, 0.88 * (1.0 - bp * 0.4) * fade))
 
 
+## Renders Zephyr's spinning gale tornado funnel projectile.
 static func draw_tornado(p: Projectile, fade: float) -> void:
 	if GameState.tex_mist_puff != null:
 		for m_i in range(4):
@@ -402,6 +411,7 @@ static func draw_tornado(p: Projectile, fade: float) -> void:
 		p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Renders Terra's rotating hand-painted granite boulder projectile.
 static func draw_boulder(p: Projectile, fade: float) -> void:
 	if GameState.tex_glow != null:
 		var gr: float = p.radius * 1.75
@@ -464,6 +474,7 @@ static func draw_boulder(p: Projectile, fade: float) -> void:
 	p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Renders Terra's rising jagged stone spire hazard.
 static func draw_earth_spire(p: Projectile, fade: float) -> void:
 	if p.age < 0.08:
 		var pulse_e: float = 0.7 + 0.3 * sin(p.age * 60.0)
@@ -530,6 +541,7 @@ static func draw_earth_spire(p: Projectile, fade: float) -> void:
 		p.draw_texture_rect(GameState.tex_spark_star, Rect2(-22.0, 48.0 - sh - 22.0, 44.0, 44.0), false, Color(c_lit.r, c_lit.g, c_lit.b, 0.92 * fade))
 
 
+## Renders Blaze's molten fireball projectile with trailing embers.
 static func draw_fireball(p: Projectile, fade: float) -> void:
 	var dir_x: float = signf(p.velocity.x) if absf(p.velocity.x) > 1.0 else 1.0
 	var pulse: float = 0.90 + 0.10 * sin(p.age * 28.0)
@@ -566,6 +578,7 @@ static func draw_fireball(p: Projectile, fade: float) -> void:
 		p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Renders Aqua's cresting tidal wave wall projectile.
 static func draw_tidal_wave(p: Projectile, fade: float) -> void:
 	var dir_x: float = signf(p.velocity.x) if absf(p.velocity.x) > 1.0 else 1.0
 	var bob: float = sin(p.age * 14.0) * 4.0
@@ -603,6 +616,7 @@ static func draw_tidal_wave(p: Projectile, fade: float) -> void:
 			p.draw_texture_rect(GameState.tex_bubble, Rect2(bx - bs, by - bs, bs * 2.0, bs * 2.0), false, Color(0.95, 1.0, 1.0, 0.90 * (1.0 - bp * 0.45) * fade))
 
 
+## Renders an oversized energized wave surge used during Super attacks.
 static func draw_super_wave(p: Projectile, fade: float) -> void:
 	var dir_x: float = signf(p.velocity.x) if absf(p.velocity.x) > 1.0 else 1.0
 	if GameState.tex_glow != null:
@@ -632,6 +646,7 @@ static func draw_super_wave(p: Projectile, fade: float) -> void:
 		p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Renders Abyssos's rising abyssal floor tentacle strike.
 static func draw_abyss_tentacle(p: Projectile, _fade: float) -> void:
 	_ensure_fighter_sprites()
 	# Position anchor sits at (target_x, FLOOR_Y - 48.0), so floor level is local y = 48.0
@@ -702,6 +717,7 @@ static func draw_abyss_tentacle(p: Projectile, _fade: float) -> void:
 		p.draw_texture_rect(GameState.tex_mist_puff, Rect2(-p.radius * 1.3, floor_y_loc - 28.0, p.radius * 2.6, 56.0), false, Color(0.46, 0.16, 0.70, 0.65 * rise))
 
 
+## Renders Abyssos's glowing dark void orb projectile.
 static func draw_void_orb(p: Projectile, fade: float) -> void:
 	var spin: float = p.age * 9.0
 	if GameState.tex_glow != null:

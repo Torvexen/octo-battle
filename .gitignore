@@ -15,3 +15,5 @@ docs/
 _tmp_*
 .DS_Store
 Thumbs.db
+tests/*.uid
+tools/*.uid

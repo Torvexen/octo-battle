@@ -2,6 +2,7 @@ class_name FighterMoves
 extends RefCounted
 ## Character-specific Light, Heavy, Grapple, Special, and 8-Arm Super move definitions for Fighter.
 
+## Starts a grounded or aerial Light attack, advancing through the fighter's 3-hit auto-combo chain.
 static func start_light(f: Fighter, inp: Dictionary) -> void:
 	var spd: float = float(f.data["speed_mult"])
 	var pwr: float = float(f.data["power_mult"])
@@ -165,6 +166,7 @@ static func start_light(f: Fighter, inp: Dictionary) -> void:
 		})
 
 
+## Starts a Heavy attack (neutral, Forward Overhead, Down Low Sweep, or Up Anti-Air).
 static func start_heavy(f: Fighter, inp: Dictionary) -> void:
 	var spd: float = float(f.data["speed_mult"])
 	var pwr: float = float(f.data["power_mult"])
@@ -467,6 +469,7 @@ static func start_heavy(f: Fighter, inp: Dictionary) -> void:
 	})
 
 
+## Starts a grounded grapple lunge or airborne Air Throw attempt.
 static func start_grapple(f: Fighter, inp: Dictionary = {}) -> void:
 	var spd: float = float(f.data["speed_mult"])
 	var pwr: float = float(f.data["power_mult"])
@@ -513,6 +516,7 @@ static func start_grapple(f: Fighter, inp: Dictionary = {}) -> void:
 var _pending_spec_mode: int = 0 # 0=normal, 1=free special, 2=EX special
 
 
+## Starts a neutral, Forward, Down, or Air Special; holding Special upgrades to EX when Ink >= 25.
 static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> void:
 	var spd: float = float(f.data["speed_mult"])
 	var pwr: float = float(f.data["power_mult"])
@@ -934,6 +938,7 @@ static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> voi
 			})
 
 
+## Triggers the fighter's 100-Ink cinematic 8-Arm Super attack.
 static func start_super(f: Fighter, _opponent: Fighter) -> void:
 	f.ink = 0.0
 	f.invuln_timer = 0.34

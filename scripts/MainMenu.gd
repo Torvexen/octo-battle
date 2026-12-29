@@ -1405,7 +1405,7 @@ class _GuideCanvas extends Control:
 			var ink_sub: String = "החזק מיוחד (25 דיו) ל-EX מחוזק. ב-100 דיו לחץ סופר (H). בזמן ספיגה לחץ לחילוץ." if is_he else "Hold Special (25 Ink) for boosted EX. At 100 Ink cast Super (H). Tap while hit to Burst."
 			GameState.draw_ui_text(self, f_reg, Vector2(24.0, 168.0), ink_sub, HORIZONTAL_ALIGNMENT_CENTER, 824.0, 14, Color("#e0f2fe"))
 
-			# Bottom Card: Living 8-Arms (Automatic — zero manual Stance button!)
+			# Bottom Card: Living 8-Arms (Automatic - zero manual Stance button!)
 			var arm_card := Rect2(8.0, 202.0, 856.0, 184.0)
 			GameState.draw_ocean_card(self, arm_card, Color(0.018, 0.06, 0.14, 0.88), Color("#38bdf8"), 16, 2, 8)
 			GameState.draw_vector_icon(self, "players", Vector2(822.0 if is_he else 42.0, 230.0), 14.0, Color("#38bdf8"), aa)

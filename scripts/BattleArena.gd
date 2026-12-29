@@ -158,7 +158,7 @@ var _hitstop_shake_amp: float = 0.0
 var _hitstop_osc_t: float = 0.0
 var _is_match_ko_slowmo: bool = false
 
-const JUST_INPUT_ACTIONS: Array[String] = ["up", "light", "heavy", "grapple", "special", "super", "dash", "burst", "ink_act", "taunt", "stance"]
+const JUST_INPUT_ACTIONS: Array[String] = ["up", "light", "heavy", "grapple", "special", "super", "dash", "burst", "ink_act", "taunt"]
 
 
 ## Initializes stage, fighters, camera, HUD layers, signal wiring, and starts the match.

@@ -122,7 +122,7 @@ func _build_ui() -> void:
 	)
 	_ui_root.add_child(_btn_retry)
 
-	# Quickmatch Hero Card (top full-width — positioned cleanly below status & waking hint)
+	# Quickmatch Hero Card (top full-width - positioned cleanly below status & waking hint)
 	_qm_card = PanelContainer.new()
 	_qm_card.position = Vector2(180.0, 178.0)
 	_qm_card.size = Vector2(920.0, 122.0)
