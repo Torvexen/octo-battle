@@ -189,7 +189,7 @@ static func update_tutorial(a: BattleArena, dt: float) -> void:
 		1:
 			cleared = (a.p1.state == Fighter.State.BLOCKSTUN or a.p1.stat_parries > a.tutorial_prev_parries)
 		2:
-			cleared = (a.p1.arm_stance != Fighter.ArmStance.BALANCED or a.super_cine_active or a.p1.ex_prime_timer > 0.0 or a.p1.ink < 85.0)
+			cleared = (a.super_cine_active or a.p1.ink < 85.0 or a.p1._special_ex_upgraded)
 	if cleared:
 		a.tutorial_step_pause = 0.65
 		SfxPlayer.play("trophy", 0.03, -5.0)

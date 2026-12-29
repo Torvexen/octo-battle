@@ -27,7 +27,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 
-	# === TEST 1: All 54 specials (9 fighters x 6) must set special_cooldown > 0.0 ===
+	# === TEST 1: All 36 streamlined specials (9 fighters x 4: 5S, 2S, 6S, AirS) must set special_cooldown > 0.0 ===
 	var ok_cd: int = 0
 	var total_cd: int = 0
 	for fid in range(9):
@@ -37,9 +37,7 @@ func _run() -> void:
 			["5S", true, {"special_just": true}],
 			["2S", true, {"special_just": true, "down": true}],
 			["6S", true, {"special_just": true, "move_x": 1.0}],
-			["4S", true, {"special_just": true, "move_x": -1.0}],
 			["AirS", false, {"special_just": true}],
-			["8S", true, {"special_just": true, "up_held": true}],
 		]
 		for sc in spec_cases:
 			total_cd += 1
@@ -56,7 +54,7 @@ func _run() -> void:
 				ok_cd += 1
 			else:
 				_chk(false, "Fighter %d %s left special_cooldown=%.3f" % [fid, str(sc[0]), ar.p1.special_cooldown])
-	_chk(ok_cd == 54, "Special cooldown check: %d/54" % ok_cd)
+	_chk(ok_cd == 36, "Special cooldown check: %d/36" % ok_cd)
 	print("TEST1_SPECIAL_COOLDOWN_OK %d/%d" % [ok_cd, total_cd])
 
 	# === TEST 2: prejump_up_heavy ONLY snaps in start_heavy, never in light/grapple/special ===

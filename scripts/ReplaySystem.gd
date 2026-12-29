@@ -38,9 +38,10 @@ const BIT_TAUNT: int      = 1 << 14
 const BIT_TAP_LEFT: int   = 1 << 15
 const BIT_TAP_RIGHT: int  = 1 << 16
 const BIT_STANCE: int     = 1 << 17
+const BIT_SPECIAL_HELD: int = 1 << 18
 
 
-## Encodes a single-tick fighter input dictionary into a compact 17-bit integer mask.
+## Encodes a single-tick fighter input dictionary into a compact 19-bit integer mask.
 static func pack_input(inp: Dictionary) -> int:
 	var bits: int = 0
 	var mx: float = float(inp.get("move_x", 0.0))
@@ -76,6 +77,8 @@ static func pack_input(inp: Dictionary) -> int:
 		bits |= BIT_TAUNT
 	if bool(inp.get("stance_just", false)):
 		bits |= BIT_STANCE
+	if bool(inp.get("special_held", false)):
+		bits |= BIT_SPECIAL_HELD
 	var tap: int = int(inp.get("tap_dir", 0))
 	if tap < 0:
 		bits |= BIT_TAP_LEFT
@@ -104,6 +107,7 @@ static func unpack_input(bits: int) -> Dictionary:
 		"ink_act_just": (bits & BIT_INK_ACT) != 0,
 		"taunt_just": (bits & BIT_TAUNT) != 0,
 		"stance_just": (bits & BIT_STANCE) != 0,
+		"special_held": (bits & BIT_SPECIAL_HELD) != 0,
 		"tap_dir": tap,
 	}
 

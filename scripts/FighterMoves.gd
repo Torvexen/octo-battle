@@ -54,12 +54,6 @@ static func start_light(f: Fighter, inp: Dictionary) -> void:
 			"sfx": "light_hit",
 			"heavy": false,
 		})
-	elif float(inp.get("move_x", 0.0)) * float(f.facing) > 0.35 and f.light_chain_step == 0:
-		f.light_chain_step = 1
-		f._begin_move(MoveData.build_6l(codename, spd, pwr))
-	elif float(inp.get("move_x", 0.0)) * float(f.facing) < -0.35 and f.light_chain_step == 0:
-		f.light_chain_step = 1
-		f._begin_move(MoveData.build_4l(codename, spd, pwr))
 	elif f.light_chain_step == 1:
 		f.light_chain_step = 2
 		f._begin_move({
@@ -282,10 +276,6 @@ static func start_heavy(f: Fighter, inp: Dictionary) -> void:
 	var mx_dir: float = float(inp.get("move_x", 0.0)) * float(f.facing)
 	if mx_dir > 0.35:
 		f._begin_move(MoveData.build_6h(codename, spd, pwr))
-		return
-
-	if mx_dir < -0.35:
-		f._begin_move(MoveData.build_4h(codename, spd, pwr, f.trait_value))
 		return
 
 	# Cloud (Dumbo) Ground Heavy shoots a pressurized Hydro Bubble Cannon
@@ -528,27 +518,6 @@ static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> voi
 	var pwr: float = float(f.data["power_mult"])
 	var codename: String = str(f.data["codename"])
 	var is_down_spec: bool = bool(inp.get("down", false))
-	var is_up_spec: bool = (not is_down_spec) and (bool(inp.get("up_held", false)) or bool(inp.get("up_just", false)))
-	if is_up_spec and f.ink >= Fighter.SPECIAL_COST:
-		f.ink = maxf(0.0, f.ink - Fighter.SPECIAL_COST)
-		f._pending_spec_mode = 0
-		f.ink_veil_requested.emit(f)
-		SfxPlayer.play("ink_splat", 0.05, -4.0, 1.05)
-		f.spawn_vfx.emit("ink_burst", f.position + Vector2(0.0, -56.0), f.data["colors"]["ink"], "")
-		f.spawn_vfx.emit("callout", f.position + Vector2(0.0, -142.0), f.data["colors"]["accent"], GameState.t("ink_veil_call"))
-		f._begin_move({
-			"tag": "ink_veil",
-			"arms_used": 4,
-			"startup": 0.08,
-			"active": 0.04,
-			"recovery": 0.12,
-			"damage": 0.0,
-			"reach": 0.0,
-			"spec_cd": 0.45,
-			"is_special": true,
-			"no_hitbox": true,
-		})
-		return
 	var blaze_ex: bool = (codename == "blaze" and f.trait_value >= 100.0)
 	var is_ex: bool = (f.ex_prime_timer > 0.0 and f.ink >= Fighter.SPECIAL_COST) or blaze_ex
 	if f.ex_prime_timer > 0.0 and f.ink >= Fighter.SPECIAL_COST:
@@ -564,15 +533,11 @@ static func start_special(f: Fighter, inp: Dictionary, opponent: Fighter) -> voi
 		f._begin_move(MoveData.build_air_s(codename, spd, pwr, is_ex))
 		return
 
-	# Forward + Special (6S) & Back + Special (4S) for all fighters!
+	# Streamlined Smash-Style Specials: exactly 3 grounded specials per octopus (Neutral S, Fwd+S, Down+S)!
 	var spec_mx: float = float(inp.get("move_x", 0.0)) * float(f.facing)
 	if not is_down_spec and spec_mx > 0.35:
 		f._pending_spec_mode = 0
 		f._begin_move(MoveData.build_6s(codename, spd, pwr, is_ex, f.trait_value))
-		return
-	if not is_down_spec and spec_mx < -0.35:
-		f._pending_spec_mode = 0
-		f._begin_move(MoveData.build_4s(codename, spd, pwr, is_ex, f.trait_value))
 		return
 
 	f._pending_spec_mode = 2 if is_ex else 1

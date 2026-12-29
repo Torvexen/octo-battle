@@ -62,6 +62,9 @@ var data: Dictionary = {}
 var arm_system: ArmSystem = ArmSystem.new()
 var arm_stance: int = ArmStance.BALANCED
 var stance_cooldown: float = 0.0
+var _test_stance_lock: bool = false
+var _special_ex_upgraded: bool = false
+var _move_elapsed: float = 0.0
 
 # Arcade Relic & Stage Modifier Multipliers
 var dmg_deal_mult: float = 1.0
@@ -463,6 +466,8 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	overwhelm_timer = 0.0
 	arm_stance = ArmStance.BALANCED
 	stance_cooldown = 0.0
+	_special_ex_upgraded = false
+	_move_elapsed = 0.0
 	throw_dir_choice = 0
 	buf_forward = false
 	_cached_bob_y = 0.0
@@ -630,15 +635,6 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		grapple_tech_timer = maxf(0.0, grapple_tech_timer - dt)
 	if stance_cooldown > 0.0:
 		stance_cooldown = maxf(0.0, stance_cooldown - dt)
-	if can_control and bool(inp.get("stance_just", false)) and stance_cooldown <= 0.0 and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR, State.AIRBORNE]:
-		arm_stance = (arm_stance + 1) % 3
-		stance_cooldown = 0.35
-		var st_col: Color = Color("#f97316") if arm_stance == ArmStance.BARRAGE else (Color("#2dd4bf") if arm_stance == ArmStance.ANCHOR else Color("#38bdf8"))
-		var st_key: String = "stance_barrage" if arm_stance == ArmStance.BARRAGE else ("stance_anchor" if arm_stance == ArmStance.ANCHOR else "stance_balanced")
-		var st_pitch: float = 1.22 if arm_stance == ArmStance.BARRAGE else (0.84 if arm_stance == ArmStance.ANCHOR else 1.0)
-		SfxPlayer.play("ui_move", 0.03, -5.0, st_pitch, position.x)
-		spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -52.0), st_col, "")
-		spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), st_col, GameState.t(st_key))
 	if bool(inp.get("light_just", false)):
 		light_buf_timer = 0.065
 	if bool(inp.get("heavy_just", false)):
@@ -782,12 +778,27 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	var block_btn: bool = bool(inp.get("block_held", false)) if can_control else false
 	glide_held = can_control and bool(inp.get("up_held", false))
 
-	# Holding Back while opponent is attacking OR a projectile is approaching blocks automatically!
+	# Stationary Down-Guard: holding Down anchors & guards in place without moving!
+	# Holding Back while threatened still auto-guards standing/overhead attacks; dedicated Guard button also works.
 	var holding_back: bool = (move_x * float(facing) < -0.5)
 	var proj_threat: bool = bool(inp.get("proj_threat", false))
 	var opp_threatening: bool = proj_threat or (opponent != null and opponent.state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE, State.JET_DASH])
-	block_held = can_control and (block_btn or (holding_back and opp_threatening and grounded))
+	block_held = can_control and (block_btn or (down_held and grounded and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR]) or (holding_back and opp_threatening and grounded))
 	crouch_block_held = block_held and down_held
+	# Automatic Living 8-Arm Stance (evaluated AFTER block_held so frame-1 Guard/Down immediately gets ANCHOR Parry!):
+	if not _test_stance_lock:
+		var next_st: int = ArmStance.BALANCED
+		if is_guarding() or state == State.CROUCH_ANCHOR:
+			next_st = ArmStance.ANCHOR
+		elif (combo_hits >= 2 and combo_display_timer > 0.0) or momentum_timer > 0.0 or rage_active:
+			next_st = ArmStance.BARRAGE
+		if next_st != arm_stance:
+			var prev_st: int = arm_stance
+			arm_stance = next_st
+			if next_st == ArmStance.BARRAGE and prev_st != ArmStance.BARRAGE and stance_cooldown <= 0.0:
+				stance_cooldown = 1.2
+				spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -52.0), Color("#f97316"), "")
+				spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#f97316"), GameState.t("stance_barrage"))
 	var now_cg: bool = is_crouch_guarding()
 	if block_held and now_cg != prev_crouch_guard:
 		guard_switch_grace = 0.10
@@ -954,6 +965,21 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 
 		State.ATTACK_STARTUP:
 			state_timer -= dt
+			_move_elapsed += dt
+			# Zero-lag Hold-Special to EX upgrade (spend 25 Ink while holding Special during startup!)
+			if bool(current_move.get("is_special", false)) and not bool(current_move.get("is_ex_special", false)) and not _special_ex_upgraded and bool(inp.get("special_held", false)) and _move_elapsed >= 0.09 and ink >= SPECIAL_COST:
+				_special_ex_upgraded = true
+				ink = maxf(0.0, ink - SPECIAL_COST)
+				current_move["is_ex_special"] = true
+				current_move["is_free_special"] = false
+				if float(current_move.get("damage", 0.0)) > 0.0:
+					current_move["damage"] = float(current_move["damage"]) * 1.30
+					super_armor_hits = maxi(super_armor_hits, 1)
+				if float(current_move.get("proj_dmg", 0.0)) > 0.0:
+					current_move["proj_dmg"] = float(current_move["proj_dmg"]) * 1.30
+				SfxPlayer.play("rage", 0.05, -7.0, 1.25, position.x)
+				spawn_vfx.emit("super_ring", position + Vector2(0.0, -54.0), Color("#ffd166"), "")
+				spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#ffd166"), GameState.t("ex_call"))
 			_update_attack_movement(dt)
 			if state_timer <= 0.0:
 				_enter_attack_active(opponent)
@@ -1321,7 +1347,7 @@ func _capture_input_buffer(inp: Dictionary) -> void:
 
 	if act != "":
 		buf_action = act
-		buf_timer = 0.16
+		buf_timer = 0.20
 		buf_down = bool(inp.get("down", false))
 		buf_up = bool(inp.get("up_held", false)) or bool(inp.get("up_just", false))
 		var b_mx: float = float(inp.get("move_x", 0.0)) * float(facing)
@@ -1392,13 +1418,6 @@ func _check_attack_inputs(inp: Dictionary, opponent: Fighter) -> void:
 		_clear_buffer()
 		_start_super(opponent)
 		return
-	if ink_act and ink >= SPECIAL_COST and ink < INK_MAX:
-		_clear_buffer()
-		ex_prime_timer = 1.8
-		SfxPlayer.play("ui_confirm", 0.04, -5.0, 1.35)
-		spawn_vfx.emit("ring", position + Vector2(0.0, -54.0), Color("#ffd166"), "")
-		spawn_vfx.emit("callout", position + Vector2(0.0, -138.0), Color("#ffd166"), GameState.t("ex_call"))
-		return
 	if bool(inp.get("special_just", false)) and _can_trigger_special(inp):
 		_clear_buffer()
 		_start_special(inp, opponent)
@@ -1453,10 +1472,6 @@ func _check_cancel_inputs(inp: Dictionary, opponent: Fighter) -> bool:
 		heavy_buf_timer = 0.0
 		_clear_buffer()
 		_start_super(opponent)
-		return true
-	if ink_act and not is_sup and ink >= 50.0 and not surge_used_this_combo:
-		_clear_buffer()
-		_trigger_ink_surge(opponent)
 		return true
 
 	# 1b. Blaze 6S Rekka step 1 cancels directly into Low (Down+S) or Overhead (S) finisher!

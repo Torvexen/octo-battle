@@ -114,6 +114,55 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 			_spawn_light_pulse(pos, col, 96.0, 0.28, 0.18)
 			starbursts.append({"pos": pos, "r": 36.0, "col": col, "life": 0.14, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 6})
 			rings.append({"pos": pos, "r": 10.0, "max_r": 62.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 4.5})
+		"swing_light":
+			_spawn_slash(pos, col.lightened(0.18), 115.0, 26.0, GameState.vrandf_range(-0.55, 0.55), 0.14, GameState.vrandf() < 0.5)
+			_spawn_streaks(pos, col, 4, 210.0)
+		"heavy_charge":
+			_spawn_light_pulse(pos, col.lerp(Color("#fde047"), 0.5), 110.0, 0.36, 0.20)
+			rings.append({"pos": pos, "r": 58.0, "max_r": 14.0, "col": Color("#fde047"), "life": 0.18, "age": 0.0, "w": 4.2})
+			_spawn_streaks(pos, Color("#fde047"), 5, 160.0)
+		"swing_heavy":
+			var sh_a: float = GameState.vrandf_range(-0.35, 0.35)
+			_spawn_slash(pos, col, 195.0, 52.0, sh_a, 0.22, false)
+			_spawn_slash(pos, Color.WHITE, 148.0, 26.0, sh_a, 0.16, false)
+			_spawn_light_pulse(pos, col, 145.0, 0.36, 0.22)
+		"sweep_wave":
+			_spawn_slash(pos, col, 205.0, 38.0, 0.0, 0.22, true)
+			_spawn_light_pulse(pos, col, 125.0, 0.30, 0.20)
+			for sw_i in range(7):
+				particles.append({
+					"pos": pos + Vector2(GameState.vrandf_range(-38.0, 38.0), GameState.vrandf_range(-8.0, 4.0)),
+					"vel": Vector2(GameState.vrandf_range(-210.0, 210.0), GameState.vrandf_range(-90.0, -25.0)),
+					"r": GameState.vrandf_range(5.0, 10.0),
+					"col": col.lightened(0.35),
+					"life": GameState.vrandf_range(0.18, 0.32),
+					"age": 0.0,
+					"mode": "bubble",
+				})
+		"launch_pillar":
+			_spawn_slash(pos, col, 190.0, 46.0, -PI * 0.5, 0.24, false)
+			_spawn_slash(pos, Color.WHITE, 150.0, 24.0, -PI * 0.5, 0.18, true)
+			_spawn_light_pulse(pos, col, 140.0, 0.38, 0.24)
+			rings.append({"pos": pos + Vector2(0.0, 24.0), "r": 12.0, "max_r": 92.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.2})
+			for lp_i in range(8):
+				particles.append({
+					"pos": pos + Vector2(GameState.vrandf_range(-22.0, 22.0), GameState.vrandf_range(0.0, 30.0)),
+					"vel": Vector2(GameState.vrandf_range(-65.0, 65.0), GameState.vrandf_range(-380.0, -210.0)),
+					"r": GameState.vrandf_range(4.0, 8.0),
+					"col": Color.WHITE if lp_i % 2 == 0 else col.lightened(0.25),
+					"life": GameState.vrandf_range(0.18, 0.32),
+					"age": 0.0,
+					"mode": "streak",
+				})
+		"overhead_smash":
+			_spawn_slash(pos, Color("#fb7185"), 185.0, 50.0, 0.65, 0.24, false)
+			_spawn_slash(pos, Color("#fde047"), 155.0, 32.0, 0.65, 0.20, true)
+			_spawn_light_pulse(pos, Color("#fbbf24"), 150.0, 0.42, 0.24)
+			starbursts.append({"pos": pos, "r": 54.0, "col": Color("#fde047"), "life": 0.18, "age": 0.0, "rot": 0.3, "pts": 7})
+		"grab_vortex":
+			rings.append({"pos": pos, "r": 76.0, "max_r": 18.0, "col": Color("#f43f5e"), "life": 0.22, "age": 0.0, "w": 5.5})
+			rings.append({"pos": pos, "r": 48.0, "max_r": 10.0, "col": Color("#f0abfc"), "life": 0.18, "age": 0.0, "w": 3.8})
+			_spawn_streaks(pos, Color("#f43f5e"), 8, 190.0)
 		"hit_heavy":
 			_spawn_streaks(pos, col, 16, 520.0)
 			_spawn_streaks(pos, Color.WHITE, 9, 410.0)

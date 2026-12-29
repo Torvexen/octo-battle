@@ -6,6 +6,8 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 	var m: Dictionary = move_dict.duplicate()
 	var spec_mode: int = f._pending_spec_mode
 	f._pending_spec_mode = 0
+	f._special_ex_upgraded = false
+	f._move_elapsed = 0.0
 	if spec_mode == 1:
 		m["is_free_special"] = true
 		m["is_ex_special"] = false
@@ -93,6 +95,8 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 		SfxPlayer.play("ui_move", 0.05, -6.0, 1.45)
 	elif h_type == Fighter.HitHeight.LOW:
 		f.spawn_vfx.emit("low_flash", f.position + Vector2(float(f.facing) * 28.0, -14.0), Color("#38bdf8"), "")
+	elif bool(m.get("heavy", false)) and not bool(m.get("is_grapple", false)) and not bool(m.get("is_super", false)):
+		f.spawn_vfx.emit("heavy_charge", f.position + Vector2(float(f.facing) * 16.0, -56.0), f.data["colors"]["accent"], "")
 
 	var codename: String = str(f.data.get("codename", ""))
 	if bool(m.get("is_super", false)) and f.super_heal_pct > 0.0:
@@ -152,6 +156,35 @@ static func enter_attack_active(f: Fighter, opponent: Fighter) -> void:
 	var lunge: float = float(f.current_move.get("lunge", 0.0))
 	if lunge > 0.0 and f.grounded:
 		f.velocity.x = float(f.facing) * lunge
+
+	# Unmistakable per-strike VFX silhouette (separate visual feel for Light, Heavy, Sweep, Launch, Overhead, Grab, Special)
+	var m_tag_vfx: String = str(f.current_move.get("tag", ""))
+	var is_sup_vfx: bool = bool(f.current_move.get("is_super", false))
+	var acc_col: Color = f.data["colors"]["accent"]
+	var reach_vfx: float = float(f.current_move.get("reach", 120.0)) * float(f.data.get("body_scale", 1.0))
+	var y_off_vfx: float = float(f.current_move.get("y_offset", -56.0)) * float(f.data.get("body_scale", 1.0))
+	var strike_pt := f.position + Vector2(float(f.facing) * maxf(54.0, reach_vfx * 0.55), y_off_vfx)
+	if not is_sup_vfx:
+		if bool(f.current_move.get("is_grapple", false)):
+			f.spawn_vfx.emit("grab_vortex", f.position + Vector2(float(f.facing) * 64.0, -52.0), Color("#f43f5e"), "")
+		elif int(f.current_move.get("hit_height", Fighter.HitHeight.MID)) == Fighter.HitHeight.OVERHEAD and bool(f.current_move.get("heavy", false)):
+			f.spawn_vfx.emit("overhead_smash", strike_pt, Color("#fbbf24"), "")
+		elif m_tag_vfx.begins_with("cmd_8h") or m_tag_vfx == "anti_air":
+			f.spawn_vfx.emit("launch_pillar", f.position + Vector2(float(f.facing) * 48.0, -78.0), acc_col, "")
+		elif m_tag_vfx.begins_with("cmd_2h") or m_tag_vfx == "low_heavy":
+			f.spawn_vfx.emit("sweep_wave", Vector2(f.position.x + float(f.facing) * 72.0, Fighter.FLOOR_Y - 14.0), acc_col, "")
+		elif bool(f.current_move.get("is_special", false)) and str(f.current_move.get("spawn_proj", "")) == "":
+			var sp_code: String = str(f.data.get("codename", ""))
+			var cast_v: String = "cast_fire" if sp_code == "blaze" else ("cast_water" if sp_code == "aqua" else ("cast_volt" if sp_code == "spark" else ("cast_earth" if sp_code == "terra" else ("cast_air" if sp_code == "zephyr" else "cast_ink"))))
+			f.spawn_vfx.emit(cast_v, strike_pt, acc_col, "")
+			f.spawn_vfx.emit("swing_heavy", strike_pt, acc_col, "")
+		elif bool(f.current_move.get("heavy", false)) and str(f.current_move.get("spawn_proj", "")) == "":
+			f.spawn_vfx.emit("swing_heavy", strike_pt, acc_col, "")
+		elif float(f.current_move.get("damage", 0.0)) > 0.0:
+			if m_tag_vfx in ["light3", "light4", "light5"]:
+				f.spawn_vfx.emit("swing_heavy", strike_pt, acc_col.lightened(0.15), "")
+			else:
+				f.spawn_vfx.emit("swing_light", strike_pt, acc_col, "")
 
 	if str(f.current_move.get("tag", "")) in ["titan_slam", "earth_boulder"] or bool(f.current_move.get("floor_crack", false)):
 		f.floor_decal_requested.emit(f.position.x + float(f.facing) * 65.0, "crack", f.data["colors"]["accent"])

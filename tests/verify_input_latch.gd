@@ -227,6 +227,29 @@ func _run() -> void:
 	gs.game_mode = gs.GameMode.VS_AI
 	print("SOLO_STANCE_N_KEY_OK: KEY_N bound, routed in VS_AI, blocked in VS_PLAYER")
 
+	# 7. Verify Stationary Down-Guard & Hold-Special EX Upgrade
+	arena.p1.reset_for_round(500.0, 1, false)
+	var start_x_dg: float = arena.p1.position.x
+	for _dg in range(4):
+		arena.p1.step_fighter(1.0 / 60.0, {"down": true}, arena.p2, true)
+	if not arena.p1.is_guarding() or not arena.p1.is_crouch_guarding():
+		_fail("Holding Down must activate Stationary Crouch-Anchor Guard!")
+	if absf(arena.p1.position.x - start_x_dg) > 1.0:
+		_fail("Stationary Down-Guard must not move fighter horizontally!")
+	if arena.p1.arm_stance != arena.p1.ArmStance.ANCHOR:
+		_fail("Auto-Stance must switch to ANCHOR when guarding/crouch-anchoring!")
+
+	arena.p1.reset_for_round(500.0, 1, false)
+	arena.p1.ink = 60.0
+	arena.p1.step_fighter(1.0 / 60.0, {"special_just": true, "special_held": true}, arena.p2, true)
+	for _ex in range(10):
+		arena.p1.step_fighter(1.0 / 60.0, {"special_held": true}, arena.p2, true)
+	if not bool(arena.p1.current_move.get("is_ex_special", false)) and not arena.p1._special_ex_upgraded:
+		_fail("Holding Special during startup with >=25 Ink must upgrade to EX Special!")
+	if arena.p1.ink > 36.0:
+		_fail("Hold-Special EX upgrade must spend 25 Ink (got %.1f)" % arena.p1.ink)
+	print("DOWN_GUARD_AND_HOLD_EX_OK")
+
 	arena.queue_free()
 	print("ALL INPUT LATCH CHECKS PASSED!")
 	quit(0)

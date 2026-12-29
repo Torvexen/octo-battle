@@ -118,7 +118,7 @@ func _run() -> void:
 		_chk(raw_dmg >= 230.0 and raw_dmg <= 290.0, "Fighter %d super base dmg %.1f outside fair band [230, 290]" % [fid, raw_dmg])
 	print("SUPER_BALANCE_BAND_OK")
 
-	# 4b. Verify Command Tentacles (6L, 4L, 6H, 4H, 2H, 8H, 4S Free/EX) across all 9 fighters + ergonomics + counter rules
+	# 4b. Verify streamlined Smash-style moveset (6H, 2H, 8H, 6S/2S/5S Free & Hold-EX) across all 9 fighters
 	var move_data_cls = load("res://scripts/MoveData.gd")
 	for fid in range(9):
 		var is_boss_t: bool = (fid == 8)
@@ -126,20 +126,21 @@ func _run() -> void:
 		ar.p1.facing = 1
 		var c_name: String = str(ar.p1.data["codename"])
 		var cmds: Array = [
-			["6L", {"light_just": true, "move_x": 1.0}],
-			["4L", {"light_just": true, "move_x": -1.0}],
+			["5L", {"light_just": true}],
+			["2L", {"light_just": true, "down": true}],
 			["6H", {"heavy_just": true, "move_x": 1.0}],
-			["4H", {"heavy_just": true, "move_x": -1.0}],
 			["2H", {"heavy_just": true, "down": true}],
 			["8H", {"heavy_just": true, "up_just": true, "up_held": true}],
-			["4S_free", {"special_just": true, "move_x": -1.0}],
-			["4S_ex", {"special_just": true, "move_x": -1.0}],
+			["5S_free", {"special_just": true}],
+			["6S_free", {"special_just": true, "move_x": 1.0}],
+			["2S_free", {"special_just": true, "down": true}],
+			["6S_ex", {"special_just": true, "move_x": 1.0}],
 		]
 		for cm in cmds:
 			ar.p1.reset_for_round(500.0, 1, false)
 			ar.p1.facing = 1
 			ar.p1.ink = 60.0
-			if str(cm[0]) == "4S_ex":
+			if str(cm[0]) == "6S_ex":
 				ar.p1.ex_prime_timer = 1.5
 			var ci: Dictionary = cm[1]
 			if bool(ci.get("light_just", false)):
@@ -155,8 +156,8 @@ func _run() -> void:
 				_chk(int(ar.p1.current_move.get("hit_height", 0)) == move_data_cls.HIT_OVERHEAD, "%s 6H must be HIT_OVERHEAD" % c_name)
 			elif str(cm[0]) == "2H":
 				_chk(int(ar.p1.current_move.get("hit_height", 0)) == move_data_cls.HIT_LOW, "%s 2H must be HIT_LOW" % c_name)
-			elif str(cm[0]) == "4S_ex":
-				_chk(bool(ar.p1.current_move.get("is_ex_special", false)), "%s 4S_ex must set is_ex_special" % c_name)
+			elif str(cm[0]) == "6S_ex":
+				_chk(bool(ar.p1.current_move.get("is_ex_special", false)), "%s 6S_ex must set is_ex_special" % c_name)
 
 	# Verify buf_back buffer restoration
 	ar.p1.setup(0, 4, false, 500.0, 1, 0, false) # Zephyr
@@ -173,27 +174,6 @@ func _run() -> void:
 	ar.p1.grounded = false
 	ar.p1._start_heavy({"heavy_just": true, "up_held": true})
 	_chk(ar.p1.grounded and str(ar.p1.current_move.get("tag", "")) == "cmd_8h_spin_up", "Pre-jump Up+Heavy must snap to grounded 8H")
-
-	# Verify Grapple beats Mirage 4S Mimic Counter & Terra 4S Crystal Bastion, while strikes trigger counters!
-	ar.p1.setup(0, 2, false, 500.0, 1, 0, false) # Mirage
-	ar.p2.setup(1, 0, false, 590.0, -1, 0, false) # Titan
-	ar.p1._start_special({"special_just": true, "move_x": -1.0}, ar.p2)
-	var r_strike: Dictionary = ar.p1.receive_hit(50.0, -1.0, Vector2(180, 0), 0.3, 0.16, false, false, false, false, false, false, ar.p2)
-	_chk(str(r_strike["result"]) == "parried", "Mirage 4S Mimic Counter must parry incoming strike")
-	ar.p1.reset_for_round(500.0, 1, false)
-	ar.p1._start_special({"special_just": true, "move_x": -1.0}, ar.p2)
-	var r_grab_m: Dictionary = ar.p1.receive_hit(110.0, -1.0, Vector2(180, 0), 0.3, 0.16, true, false, true, false, false, false, ar.p2)
-	_chk(str(r_grab_m["result"]) == "grappled", "Grapple MUST beat Mirage 4S Mimic Counter")
-
-	ar.p1.setup(0, 5, false, 500.0, 1, 0, false) # Terra
-	ar.p1._start_special({"special_just": true, "move_x": -1.0}, ar.p2)
-	var r_grab_t: Dictionary = ar.p1.receive_hit(110.0, -1.0, Vector2(180, 0), 0.3, 0.16, true, false, true, false, false, false, ar.p2)
-	_chk(str(r_grab_t["result"]) == "grappled", "Grapple MUST beat Terra 4S Crystal Bastion")
-	ar.p1.reset_for_round(500.0, 1, false)
-	ar.p1._start_special({"special_just": true, "move_x": -1.0}, ar.p2)
-	var prev_sh: float = ar.p1.trait_value
-	var r_hit_t: Dictionary = ar.p1.receive_hit(50.0, -1.0, Vector2(180, 0), 0.3, 0.16, false, false, false, false, false, false, ar.p2)
-	_chk(str(r_hit_t["result"]) == "armor" and ar.p1.trait_value >= prev_sh + 0.9, "Terra 4S Crystal Bastion must absorb strike & grant Shard")
 	print("COMMAND_TENTACLES_ALL_9_OK")
 
 	# 4b. Verify 8-Arm Super cinematic keeps all 8 arms actively attacking and tracks airborne grounded state
@@ -236,11 +216,11 @@ func _run() -> void:
 		var tg: String = cine_cls._super_tag_for(cn)
 		_chk(tg.begins_with("super_"), "Missing super tag for %s" % cn)
 		super_tags_seen.append(tg)
-	# Verify ink_veil (8S) executes without errors
+	# Verify streamlined specials (no hidden 8S Ink Veil override; 5S/6S/2S/AirS stay clean)
 	ar.p1.setup(0, 2, false, 520.0, 1, 0, false)
 	ar.p1.ink = 50.0
 	ar.p1._start_special({"special_just": true, "up_held": true, "move_x": 0.0}, ar.p2)
-	_chk(str(ar.p1.current_move.get("tag", "")) == "ink_veil", "8S must trigger ink_veil")
+	_chk(str(ar.p1.current_move.get("tag", "")) != "ink_veil", "Streamlined Up+Special must not trigger hidden ink_veil")
 	print("SUPER_ANIM_ACTIVE_OK tags=%d" % super_tags_seen.size())
 
 	# 4c. Verify P0-P3 upgrade contracts (ink_clone, Punish Counter, Auto-Guard + frame adv, Replay Takeover, Survival)
@@ -359,35 +339,36 @@ func _run() -> void:
 	_chk(drain_low >= drain_full * 1.20, "Guarding with <3 guard+free arms must drain >=1.20x guard_hp (low=%.1f full=%.1f)" % [drain_low, drain_full])
 	print("EIGHT_ARM_MECHANICS_OK drain_full=%.1f drain_low=%.1f norm_vx=%.1f ent_vx=%.1f" % [drain_full, drain_low, norm_vx, ent_vx])
 
-	# 4b. Active 8-Arm Stance mechanics & ReplaySystem 18-bit round-trip
+	# 4b. Automatic Living 8-Arm Stance mechanics & ReplaySystem 19-bit round-trip
 	var rep_cls = load("res://scripts/ReplaySystem.gd")
-	var packed_st: int = rep_cls.pack_input({"stance_just": true, "light_just": true})
+	var packed_st: int = rep_cls.pack_input({"special_held": true, "light_just": true})
 	var unpacked_st: Dictionary = rep_cls.unpack_input(packed_st)
-	_chk(bool(unpacked_st.get("stance_just", false)) and bool(unpacked_st.get("light_just", false)), "ReplaySystem BIT_STANCE round-trip failed")
+	_chk(bool(unpacked_st.get("special_held", false)) and bool(unpacked_st.get("light_just", false)), "ReplaySystem BIT_SPECIAL_HELD round-trip failed")
 
 	ar.p1.setup(0, 0, false, 520.0, 1, 0, false)
 	ar.p1.finish_round_intro()
 	_chk(ar.p1.arm_stance == ar.p1.ArmStance.BALANCED, "Initial stance must be BALANCED")
-	ar.p1.step_fighter(1.0 / 60.0, {"stance_just": true}, ar.p2, true)
-	_chk(ar.p1.arm_stance == ar.p1.ArmStance.BARRAGE, "First stance press must enter BARRAGE")
+	ar.p1.combo_hits = 2
+	ar.p1.combo_display_timer = 1.0
+	ar.p1.step_fighter(1.0 / 60.0, {}, ar.p2, true)
+	_chk(ar.p1.arm_stance == ar.p1.ArmStance.BARRAGE, "2+ combo hits must auto-enter BARRAGE (Overdrive)")
 	_chk(ar.p1.arm_system.count_move == 2 and ar.p1.arm_system.count_free == 6, "BARRAGE must allocate 2 move / 6 free (got %d/%d)" % [ar.p1.arm_system.count_move, ar.p1.arm_system.count_free])
 	var bar_mv: Dictionary = {"tag": "light", "arms_used": 2, "startup": 0.12, "active": 0.08, "recovery": 0.20, "damage": 100.0, "ink_gain": 10.0}
 	fc_cls.begin_move(ar.p1, bar_mv)
 	var bar_dmg: float = float(ar.p1.current_move["damage"])
 	_chk(bar_dmg >= 113.0, "BARRAGE must boost strike damage by +14%% (got %.1f)" % bar_dmg)
-	ar.p1.stance_cooldown = 0.0
+	ar.p1.combo_hits = 0
+	ar.p1.combo_display_timer = 0.0
 	ar.p1.state = ar.p1.State.IDLE
-	ar.p1.step_fighter(1.0 / 60.0, {"stance_just": true}, ar.p2, true)
-	_chk(ar.p1.arm_stance == ar.p1.ArmStance.ANCHOR, "Second stance press must enter ANCHOR")
-	_chk(ar.p1.arm_system.count_move == 6 and ar.p1.arm_system.count_free == 2, "ANCHOR must allocate 6 move / 2 free (got %d/%d)" % [ar.p1.arm_system.count_move, ar.p1.arm_system.count_free])
 	ar.p1.prev_block_held = false
 	ar.p1.parry_cooldown = 0.0
-	ar.p1.step_fighter(1.0 / 60.0, {"block_held": true}, ar.p2, true)
+	ar.p1.step_fighter(1.0 / 60.0, {"down": true}, ar.p2, true)
+	_chk(ar.p1.arm_stance == ar.p1.ArmStance.ANCHOR, "Holding Down (Guard) must auto-enter ANCHOR")
+	_chk(ar.p1.arm_system.count_move == 6 and (ar.p1.arm_system.count_free + ar.p1.arm_system.count_grd) == 2, "ANCHOR must allocate 6 move / 2 guard+free (got %d/%d+%d)" % [ar.p1.arm_system.count_move, ar.p1.arm_system.count_free, ar.p1.arm_system.count_grd])
 	_chk(ar.p1.parry_window >= 0.17, "ANCHOR must widen parry window (got %.3f)" % ar.p1.parry_window)
-	ar.p1.stance_cooldown = 0.0
 	ar.p1.state = ar.p1.State.IDLE
-	ar.p1.step_fighter(1.0 / 60.0, {"stance_just": true}, ar.p2, true)
-	_chk(ar.p1.arm_stance == ar.p1.ArmStance.BALANCED, "Third stance press must wrap back to BALANCED")
+	ar.p1.step_fighter(1.0 / 60.0, {}, ar.p2, true)
+	_chk(ar.p1.arm_stance == ar.p1.ArmStance.BALANCED, "Releasing guard/neutral must auto-return to BALANCED")
 	print("STANCE_SYSTEM_OK bar_dmg=%.1f" % bar_dmg)
 
 	ar.queue_free()

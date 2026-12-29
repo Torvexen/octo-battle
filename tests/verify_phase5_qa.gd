@@ -107,10 +107,10 @@ func _run() -> void:
 			missing_in_en.append(str(k))
 	_chk(missing_in_he.is_empty(), "Keys missing/empty in HE: %s" % str(missing_in_he))
 	_chk(missing_in_en.is_empty(), "Keys missing/empty in EN: %s" % str(missing_in_en))
-	_chk("Stance" in str(en_dict.get("onboard_bar", "")), "EN onboard_bar must document Stance")
-	_chk("Stance" in str(en_dict.get("onboard_bar_touch", "")), "EN onboard_bar_touch must document Stance")
-	_chk("עמידה" in str(he_dict.get("onboard_bar", "")), "HE onboard_bar must document Stance (עמידה)")
-	_chk("עמידה" in str(he_dict.get("onboard_bar_touch", "")), "HE onboard_bar_touch must document Stance (עמידה)")
+	_chk("Guard" in str(en_dict.get("onboard_bar", "")), "EN onboard_bar must document Guard")
+	_chk("Guard" in str(en_dict.get("onboard_bar_touch", "")), "EN onboard_bar_touch must document Guard")
+	_chk("הגנה" in str(he_dict.get("onboard_bar", "")), "HE onboard_bar must document Guard (הגנה)")
+	_chk("הגנה" in str(he_dict.get("onboard_bar_touch", "")), "HE onboard_bar_touch must document Guard (הגנה)")
 	print("QA_LOC_PARITY_OK keys=%d" % en_dict.size())
 
 	# 4. Zero missing font glyphs across Localization + FighterRoster
@@ -187,7 +187,7 @@ func _run() -> void:
 		tc_map[str(b_item.get("act", ""))] = float(b_item.get("r", 0.0))
 	# Scale radius from default headless viewport (16:9 -> sc=0.909) to 852x393 (aspect 2.168 -> sc=0.94)
 	var sc_ratio: float = 0.94 / maxf(float(tc._btn_scale), 0.1)
-	for bname in ["light", "heavy", "special", "grapple", "dash", "stance", "block", "ink_act"]:
+	for bname in ["light", "heavy", "special", "grapple", "block", "ink_act"]:
 		_chk(tc_map.has(bname), "TouchControls must define '%s' button" % bname)
 		var b_diam_css: float = float(tc_map.get(bname, 0.0)) * sc_ratio * 2.0 * css_scale
 		_chk(b_diam_css >= 44.0, "TouchControls '%s' diameter must be >= 44 CSS px at 852x393 (got %.1f)" % [bname, b_diam_css])

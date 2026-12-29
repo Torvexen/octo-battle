@@ -259,7 +259,6 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			special_prob = minf(0.82, special_prob + 0.14 * adapt_w)
 
 	inp["move_x"] = move_hold
-	_maybe_switch_stance(dt, me, opp, dist, inp)
 
 	# Reactive anti-grab defense: never sit blocking against telegraphed or repeated Grapple attempts!
 	var opp_is_grab: bool = (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]) and bool(opp.current_move.get("is_grapple", false))
@@ -671,8 +670,6 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					var h_roll: float = randf()
 					if opp.is_crouch_guarding():
 						inp["move_x"] = dir_to_opp # 6H Overhead!
-					elif h_roll < 0.34:
-						inp["move_x"] = -dir_to_opp # 4H Tactical Signature!
 					elif h_roll < 0.68:
 						inp["down"] = true # 2H Low Sweep!
 				elif codename == "titan" and difficulty != GameState.AIDifficulty.EASY and randf() < 0.35:
@@ -684,16 +681,12 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			elif (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0 or (codename == "blaze" and me.trait_value >= 100.0)) and randf() < special_prob:
 				inp["special_just"] = true
 				var s_roll: float = randf()
-				if difficulty >= GameState.AIDifficulty.MEDIUM and s_roll < 0.24:
-					inp["move_x"] = -dir_to_opp # 4S Defensive / Counter / Retreat!
-				elif s_roll < 0.62:
+				if s_roll < 0.52:
 					inp["down"] = true # 2S tactical
 				else:
 					inp["move_x"] = dir_to_opp # 6S advancing special!
 			else:
 				inp["light_just"] = true
-				if difficulty >= GameState.AIDifficulty.MEDIUM and dist < 130.0 and randf() < 0.22:
-					inp["move_x"] = -dir_to_opp # 4L Check!
 			move_hold = 0.0
 			breather_timer = post_atk_breather
 			return _with_parry_intent(inp, me)
@@ -740,11 +733,6 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["heavy_just"] = true
 				else:
 					move_hold = dir_to_opp
-				breather_timer = post_atk_breather
-				return _with_parry_intent(inp, me)
-			elif dist < 190.0 and difficulty >= GameState.AIDifficulty.MEDIUM and randf() < 0.26:
-				inp["heavy_just"] = true
-				inp["move_x"] = -dir_to_opp # 4H mid-range sway/launcher/arc!
 				breather_timer = post_atk_breather
 				return _with_parry_intent(inp, me)
 			elif dist < 162.0:

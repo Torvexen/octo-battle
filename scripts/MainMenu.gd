@@ -1301,12 +1301,12 @@ class _GuideCanvas extends Control:
 			var has_pad: bool = not Input.get_connected_joypads().is_empty()
 			# Tab 0: Visual Controls Grid (icons matched identically with TouchControls)
 			var rows: Array = [
-				["speed", Color("#38bdf8"), "מכה מהירה (רגילה, קדימה, למטה)" if is_he else "Fast Strike (Neutral, Forward, Low)", GameState.t("t_light") if is_touch else "J / F", "Xbox X"],
-				["power", Color("#f59e0b"), "חזקה (עילית ונמוכה)" if is_he else "Heavy Strike (Overhead & Low)", GameState.t("t_heavy") if is_touch else "K / G", "Xbox Y"],
-				["special_orb", Color("#a855f7"), "מיוחד חופשי (קרקע ואוויר)" if is_he else "Free Specials (Ground & Air)", GameState.t("t_special") if is_touch else "L / R", "Xbox B"],
-				["shield", Color("#14b8a6"), "הגנה והדיפה מושלמת" if is_he else "Guard & Perfect Parry", GameState.t("t_block") if is_touch else ("אחורה / U" if is_he else "Back / U"), "Xbox LT"],
-				["grab_claw", Color("#f43f5e"), "לפיתה והטלה אווירית" if is_he else "Directional Grab & Air Throw", GameState.t("t_grab") if is_touch else "I / T", "Xbox A"],
-				["star8", Color("#fbbf24"), "דיו חכם: EX, זינוק, סופר וחילוץ" if is_he else "Smart Ink: EX, Surge, Super, Burst", ("דיו" if is_he else "INK") if is_touch else "H / O / Q", "Xbox RT"],
+				["speed", Color("#38bdf8"), "מכה מהירה (קומבו אוטומטי של 3 מכות)" if is_he else "Attack (3-Hit Auto-Combo)", GameState.t("t_light") if is_touch else "J / F", "Xbox X"],
+				["power", Color("#f59e0b"), "חזקה (↓טאטוא • ↑העפה • →שבירה)" if is_he else "Heavy (↓Sweep • ↑Launch • →Break)", GameState.t("t_heavy") if is_touch else "K / G", "Xbox Y"],
+				["special_orb", Color("#a855f7"), "מיוחד (3 מהלכים • החזק ל-EX)" if is_he else "Special (3 Moves • Hold for EX)", GameState.t("t_special") if is_touch else "L / R", "Xbox B"],
+				["shield", Color("#14b8a6"), "הגנה במקום (למטה / אחורה / הדיפה)" if is_he else "Guard in Place (Down / Back / Parry)", GameState.t("t_block") if is_touch else ("↓ / אחורה / U" if is_he else "Down / Back / U"), "Xbox LT"],
+				["grab_claw", Color("#f43f5e"), "לפיתה (שוברת כל הגנה)" if is_he else "Grab (Breaks Any Guard)", GameState.t("t_grab") if is_touch else "I / T", "Xbox A"],
+				["star8", Color("#fbbf24"), "סופר (100% דיו) / חילוץ בזמן ספיגה" if is_he else "Super (100% Ink) / Burst on Hit", ("סופר" if is_he else "SUPER") if is_touch else "H / O / Q", "Xbox RT"],
 			]
 			for i in range(rows.size()):
 				var it: Array = rows[i]
@@ -1346,22 +1346,22 @@ class _GuideCanvas extends Control:
 			GameState.draw_ocean_card(self, foot_r, Color(0.015, 0.05, 0.12, 0.82), Color("#38bdf8"), 14, 1, 0)
 			if is_touch:
 				var foot_items: Array = [
-					{"key": GameState.t("t_stance"), "label": "עמידת 8 זרועות" if is_he else "8-Arm Stance", "col": Color("#2dd4bf")},
-					{"key": "למעלה + מיוחד" if is_he else "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
-					{"key": "אוויר + קיר" if is_he else "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
+					{"key": "למטה" if is_he else "Down", "label": "הגנה במקום" if is_he else "Anchor Guard", "col": Color("#14b8a6")},
+					{"key": "החזק מיוחד" if is_he else "Hold Spec", "label": "EX משופר" if is_he else "EX Boost", "col": Color("#fbbf24")},
+					{"key": "לחיצה כפולה" if is_he else "2x Tap", "label": "סילון / Dash" if is_he else "Jet Dash", "col": Color("#38bdf8")},
 				]
 				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 30.0, foot_items, 13, foot_r.size.x - 28.0)
 			else:
 				var f_row1: Array = [
 					{"key": "WASD / חצים" if is_he else "WASD + Space", "label": "תנועה" if is_he else "Move", "col": Color("#94a3b8")},
-					{"key": "Shift", "label": "סילון" if is_he else "Dash", "col": Color("#38bdf8")},
-					{"key": "N", "label": "עמידת 8 זרועות" if is_he else "8-Arm Stance", "col": Color("#2dd4bf")},
+					{"key": "Shift / 2x", "label": "סילון" if is_he else "Dash", "col": Color("#38bdf8")},
+					{"key": "↓ / ←", "label": "הגנה במקום" if is_he else "Anchor Guard", "col": Color("#14b8a6")},
 					{"key": "V", "label": "התגרות (\u2066+6\u2069 דיו)" if is_he else "Taunt (+6 Ink)", "col": Color("#fbbf24")},
 				]
 				var f_row2: Array = [
-					{"key": "F G R T Q / E", "label": "שחקן 1 (עמידה E)" if is_he else "2P P1 (E Stance)", "col": Color("#38bdf8")},
-					{"key": "J K U I P / ;", "label": "שחקן 2 (עמידה ;)" if is_he else "2P P2 (; Stance)", "col": Color("#f43f5e")},
-					{"key": "למעלה + מיוחד" if is_he else "Up+Spec", "label": "מסך דיו" if is_he else "Ink Veil", "col": Color("#a855f7")},
+					{"key": "F G R T Q", "label": "שחקן 1" if is_he else "2P P1", "col": Color("#38bdf8")},
+					{"key": "J K U I P", "label": "שחקן 2" if is_he else "2P P2", "col": Color("#f43f5e")},
+					{"key": "אוויר + קיר" if is_he else "Air+Wall", "label": "הצמדות לקיר" if is_he else "Wall Cling", "col": Color("#22d3ee")},
 				]
 				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 15.0, f_row1, 13, foot_r.size.x - 28.0)
 				GameState.draw_hint_strip(self, f_bold, f_reg, foot_r.get_center().x, foot_r.position.y + 47.0, f_row2, 13, foot_r.size.x - 28.0)
@@ -1402,21 +1402,20 @@ class _GuideCanvas extends Control:
 				GameState.draw_vector_icon(self, "burst_ring", Vector2(burst_r.position.x + 22.0, burst_r.get_center().y), 11.0, Color("#f0abfc"), aa)
 				GameState.draw_ui_text(self, f_bold, Vector2(burst_r.position.x + 38.0, burst_r.position.y + 28.0), "BURST (1/Rnd)", HORIZONTAL_ALIGNMENT_CENTER, burst_r.size.x - 46.0, 12, Color.WHITE)
 
-			var ink_sub: String = "לחץ דיו לפני מיוחד ל-EX (25), בזמן פגיעה לביטול זינוק דיו (50), וב-100 לסופר. בזמן ספיגה לחץ לחילוץ." if is_he else "Tap INK before a Special for EX (25), on hit to cancel with Surge (50), or at 100 for Super. Press during hitstun to Burst."
+			var ink_sub: String = "החזק מיוחד (25 דיו) ל-EX מחוזק. ב-100 דיו לחץ סופר (H). בזמן ספיגה לחץ לחילוץ." if is_he else "Hold Special (25 Ink) for boosted EX. At 100 Ink cast Super (H). Tap while hit to Burst."
 			GameState.draw_ui_text(self, f_reg, Vector2(24.0, 168.0), ink_sub, HORIZONTAL_ALIGNMENT_CENTER, 824.0, 14, Color("#e0f2fe"))
 
-			# Bottom Card: Active 8-Arm Stance Switching (N / E / ; / STANCE) + Guard Integrity
+			# Bottom Card: Living 8-Arms (Automatic — zero manual Stance button!)
 			var arm_card := Rect2(8.0, 202.0, 856.0, 184.0)
 			GameState.draw_ocean_card(self, arm_card, Color(0.018, 0.06, 0.14, 0.88), Color("#38bdf8"), 16, 2, 8)
 			GameState.draw_vector_icon(self, "players", Vector2(822.0 if is_he else 42.0, 230.0), 14.0, Color("#38bdf8"), aa)
-			var st_bind: String = GameState.t("t_stance") if is_touch else "N / E / ;"
-			var hdr_arm: String = ("עמידות 8 הזרועות (%s) ושחיקת מגן" % st_bind) if is_he else ("8-ARM STANCES (%s) & GUARD INTEGRITY" % st_bind)
+			var hdr_arm: String = "8 זרועות חיות (אוטומטי — ללא כפתור!)" if is_he else "LIVING 8-ARMS (AUTOMATIC — NO BUTTON NEEDED!)"
 			GameState.draw_ui_text(self, f_bold, Vector2(18.0 if is_he else 70.0, 236.0), hdr_arm, align, 760.0, 18, Color("#38bdf8"))
 
 			var pillars: Array = [
-				[Color("#38bdf8"), "מאוזן \u20664/4\u2069" if is_he else "4/4 BALANCED", "מהירות מלאה, \u2066+8%\u2069 נזק וסטארטאפ חד" if is_he else "Full speed, +8% DMG & sharp startup", 4],
-				[Color("#f97316"), "הסתערות 6" if is_he else "6-ARM BARRAGE", "\u2066+16%\u2069 נזק ודיו • מגן ותנועה חשופים" if is_he else "+16% DMG & Ink • Riskier guard", 6],
-				[Color("#2dd4bf"), "עיגון 6" if is_he else "6-ARM ANCHOR", "הדיפה רחבה, \u2066-9%\u2069 נזק ספוג ומגן חזק" if is_he else "Wide Parry, -9% DMG taken & guard", 6],
+				[Color("#38bdf8"), "מאוזן \u20664/4\u2069" if is_he else "4/4 BALANCED", "תנועה רגילה: מהירות מלאה ומכות חדות" if is_he else "Neutral play: full speed & sharp hits", 4],
+				[Color("#f97316"), "הסתערות (אוטו')" if is_he else "AUTO OVERDRIVE", "קומבו 2+ או זעם: \u2066+16%\u2069 נזק ודיו" if is_he else "2+ Combo / Rage: +16% DMG & Ink", 6],
+				[Color("#2dd4bf"), "עיגון (אוטו')" if is_he else "AUTO ANCHOR", "הגנה / למטה: מגן חזק והדיפה רחבה" if is_he else "Hold Down / Guard: tough shield & Parry", 6],
 			]
 			for p_i in range(pillars.size()):
 				var p_col: Color = pillars[p_i][0]

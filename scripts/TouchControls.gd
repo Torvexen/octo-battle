@@ -7,7 +7,7 @@ extends Control
 const STICK_DEADZONE: float = 0.24
 const TOUCH_ACTIONS: Array[String] = [
 	"left", "right", "up", "down",
-	"dash", "stance", "light", "heavy", "special", "grapple", "block", "ink_act",
+	"light", "heavy", "special", "grapple", "block", "ink_act",
 ]
 
 var battle_active: bool = false
@@ -80,14 +80,12 @@ func _update_layout() -> void:
 		_stick_knob = _stick_origin
 
 	_buttons = [
-		{"act": "dash", "side": "left", "pos": Vector2(left_pad + 224.0 * sc, by - 66.0 * sc), "r": 43.0 * sc, "col": Color("#06b6d4"), "lbl": "t_dash", "contextual": false},
-		{"act": "stance", "side": "left", "pos": Vector2(left_pad + 224.0 * sc, by - 166.0 * sc), "r": 44.0 * sc, "col": Color("#38bdf8"), "lbl": "t_stance", "contextual": false},
-		{"act": "light", "side": "right", "pos": Vector2(rx - 168.0 * sc, by - 84.0 * sc), "r": 52.0 * sc, "col": Color("#38bdf8"), "lbl": "t_light", "contextual": false},
-		{"act": "heavy", "side": "right", "pos": Vector2(rx - 66.0 * sc, by - 146.0 * sc), "r": 50.0 * sc, "col": Color("#f59e0b"), "lbl": "t_heavy", "contextual": false},
-		{"act": "special", "side": "right", "pos": Vector2(rx - 66.0 * sc, by - 56.0 * sc), "r": 46.0 * sc, "col": Color("#a855f7"), "lbl": "t_special", "contextual": false},
-		{"act": "block", "side": "right", "pos": Vector2(rx - 268.0 * sc, by - 68.0 * sc), "r": 44.0 * sc, "col": Color("#14b8a6"), "lbl": "t_block", "contextual": false},
-		{"act": "grapple", "side": "right", "pos": Vector2(rx - 168.0 * sc, by - 186.0 * sc), "r": 43.0 * sc, "col": Color("#f43f5e"), "lbl": "t_grab", "contextual": false},
-		{"act": "ink_act", "side": "right", "pos": Vector2(rx - 268.0 * sc, by - 168.0 * sc), "r": 46.0 * sc, "col": Color("#fbbf24"), "lbl": "t_ink_ex", "contextual": false},
+		{"act": "light", "side": "right", "pos": Vector2(rx - 172.0 * sc, by - 78.0 * sc), "r": 54.0 * sc, "col": Color("#38bdf8"), "lbl": "t_light", "contextual": false},
+		{"act": "heavy", "side": "right", "pos": Vector2(rx - 64.0 * sc, by - 142.0 * sc), "r": 52.0 * sc, "col": Color("#f59e0b"), "lbl": "t_heavy", "contextual": false},
+		{"act": "special", "side": "right", "pos": Vector2(rx - 64.0 * sc, by - 50.0 * sc), "r": 48.0 * sc, "col": Color("#a855f7"), "lbl": "t_special", "contextual": false},
+		{"act": "grapple", "side": "right", "pos": Vector2(rx - 172.0 * sc, by - 184.0 * sc), "r": 46.0 * sc, "col": Color("#f43f5e"), "lbl": "t_grab", "contextual": false},
+		{"act": "block", "side": "right", "pos": Vector2(rx - 282.0 * sc, by - 74.0 * sc), "r": 46.0 * sc, "col": Color("#14b8a6"), "lbl": "t_block", "contextual": false},
+		{"act": "ink_act", "side": "right", "pos": Vector2(rx - 282.0 * sc, by - 180.0 * sc), "r": 48.0 * sc, "col": Color("#fbbf24"), "lbl": "t_ink_super", "contextual": true},
 	]
 	queue_redraw()
 
@@ -163,22 +161,20 @@ func _process(dt: float) -> void:
 		queue_redraw()
 
 
-## Computes the contextual Ink Action button appearance (Super at 100% Ink, Surge/EX Prime >= 50%, EX Prime >= 25%).
+## Computes the contextual SUPER / BURST button appearance (visible ONLY when ready!).
 func _get_ink_mode() -> Dictionary:
 	var lf: Fighter = local_fighter if local_fighter != null else p1
 	if lf != null:
 		if lf.state in [Fighter.State.HITSTUN, Fighter.State.BLOCKSTUN, Fighter.State.KNOCKDOWN] and lf.burst_ready:
 			return {"lbl": "t_ink_burst", "icon": "burst_ring", "col": Color("#fb7185"), "active": true, "pulse": true}
-		if lf.state in [Fighter.State.ATTACK_ACTIVE, Fighter.State.ATTACK_RECOVERY] and lf.cancel_window and lf.ink >= 50.0 and not lf.surge_used_this_combo:
-			return {"lbl": "t_ink_surge", "icon": "combo", "col": Color("#38bdf8"), "active": true, "pulse": true}
 		if lf.ink >= Fighter.INK_MAX:
 			return {"lbl": "t_ink_super", "icon": "star8", "col": Color("#fbbf24"), "active": true, "pulse": true}
-		if lf.ink >= Fighter.SPECIAL_COST:
-			return {"lbl": "t_ink_ex", "icon": "star8", "col": Color("#f59e0b"), "active": true, "pulse": lf.ex_prime_timer > 0.0}
-	return {"lbl": "t_ink_ex", "icon": "ink", "col": Color("#475569"), "active": false, "pulse": false}
+	return {"lbl": "t_ink_super", "icon": "star8", "col": Color("#475569"), "active": false, "pulse": false}
 
 
-func _is_button_visible(_act: String) -> bool:
+func _is_button_visible(act: String) -> bool:
+	if act == "ink_act":
+		return bool(_get_ink_mode().get("active", false))
 	return true
 
 
@@ -393,9 +389,9 @@ func _draw() -> void:
 		elif act == "special":
 			var lf_sp: Fighter = local_fighter if local_fighter != null else p1
 			if lf_sp != null:
-				if lf_sp.ex_prime_timer > 0.0:
+				if (pressed_now and lf_sp.ink >= Fighter.SPECIAL_COST) or lf_sp._special_ex_upgraded:
 					col = Color("#fbbf24")
-					halo_pulse = 0.5 + 0.5 * sin(_anim_t * 12.0)
+					halo_pulse = 0.55 + 0.45 * sin(_anim_t * 14.0)
 				elif lf_sp.special_cooldown > 0.0:
 					avail_alpha = 0.72
 					cd_ratio = clampf(lf_sp.special_cooldown / maxf(lf_sp.special_cooldown_max, 0.1), 0.0, 1.0)

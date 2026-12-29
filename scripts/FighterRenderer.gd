@@ -1139,6 +1139,24 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 	var is_heavy_or_sup: bool = active_atk and (bool(f.current_move.get("heavy", false)) or bool(f.current_move.get("is_super", false)))
 	f.arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, f.is_anchored(), is_all_free_air, clampf(f.guard_hp / 100.0, 0.0, 1.0), str(f.data.get("style", "")), is_heavy_or_sup)
 
+	# Glowing curved Energy Guard Shield in front of the fighter when guarding (teal/amber/crimson + white-gold parry pulse)
+	if f.is_guarding() and f.state != Fighter.State.KO:
+		var g_pct: float = clampf(f.guard_hp / 100.0, 0.0, 1.0)
+		var sh_col: Color = Color("#2dd4bf") if g_pct >= 0.55 else (Color("#fbbf24") if g_pct >= 0.25 else Color("#f43f5e"))
+		if f.parry_window > 0.0:
+			sh_col = Color("#fef08a").lerp(Color.WHITE, 0.55)
+		var sh_pos := Vector2(float(f.facing) * 42.0 * s, (-44.0 if f.is_crouch_guarding() else -56.0) * s)
+		var sh_r: float = (36.0 if f.is_crouch_guarding() else 42.0) * s
+		var base_ang: float = 0.0 if f.facing >= 0 else PI
+		if GameState.tex_glow != null:
+			var gl_sz: float = sh_r * 1.9
+			canvas.draw_texture_rect(GameState.tex_glow, Rect2(sh_pos.x - gl_sz * 0.5, sh_pos.y - gl_sz * 0.5, gl_sz, gl_sz), false, Color(sh_col.r, sh_col.g, sh_col.b, 0.32 if f.parry_window > 0.0 else 0.18))
+		canvas.draw_arc(sh_pos, sh_r, base_ang - 0.95, base_ang + 0.95, 18, Color(sh_col.r, sh_col.g, sh_col.b, 0.92), 6.2 * s if f.parry_window > 0.0 else 4.6 * s, aa)
+		canvas.draw_arc(sh_pos, sh_r - 3.0 * s, base_ang - 0.85, base_ang + 0.85, 16, Color(1.0, 1.0, 1.0, 0.72), 2.0 * s, aa)
+	elif f.arm_stance == Fighter.ArmStance.BARRAGE and f.state != Fighter.State.KO:
+		var od_pulse: float = 0.22 + 0.14 * sin(f.anim_time * 12.0)
+		canvas.draw_arc(Vector2(0.0, -6.0 * s), 44.0 * s, 0.0, TAU, 24, Color(0.98, 0.54, 0.16, od_pulse), 3.0 * s, aa)
+
 	var bob_y: float = f._cached_bob_y + f._vis_head_off.y
 	var neck_h: float = get_neck_height(f.data)
 	var mantle_pos := Vector2(f._vis_head_off.x, -(neck_h + 29.0) * s + bob_y)

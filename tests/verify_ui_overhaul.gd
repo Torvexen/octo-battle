@@ -192,7 +192,7 @@ func _run() -> void:
 	tm_cls.update_tutorial(tut_ar, 0.016)
 	tm_cls.update_tutorial(tut_ar, 0.80)
 	assert(tut_ar.tutorial_step == 2, "Tutorial must enter Step 2")
-	tut_ar.p1.arm_stance = tut_ar.p1.ArmStance.BARRAGE
+	tut_ar.p1._special_ex_upgraded = true
 	tm_cls.update_tutorial(tut_ar, 0.016)
 	tm_cls.update_tutorial(tut_ar, 0.80)
 	assert(tut_ar.tutorial_completed, "Tutorial must complete after Step 2")

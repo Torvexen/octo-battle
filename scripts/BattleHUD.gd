@@ -1643,22 +1643,21 @@ class _HudDrawCanvas extends Control:
 			var hint_items: Array = []
 			if has_pad:
 				hint_items = [
-					{"key": "X", "label": "קלה" if is_he else "Light", "col": Color("#38bdf8")},
+					{"key": "X", "label": "קומבו" if is_he else "Attack", "col": Color("#38bdf8")},
 					{"key": "Y", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
 					{"key": "B", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
 					{"key": "A", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
-				{"key": "LT", "label": "הגנה" if is_he else "Guard", "col": Color("#14b8a6")},
-				{"key": "RT", "label": "דיו" if is_he else "Ink", "col": Color("#fbbf24")},
-				{"key": "RS", "label": GameState.t("hint_stance"), "col": Color("#2dd4bf")},
+					{"key": "↓/LT", "label": "הגנה" if is_he else "Guard", "col": Color("#14b8a6")},
+					{"key": "RT", "label": "סופר/חילוץ" if is_he else "Super", "col": Color("#fbbf24")},
 				]
 			elif GameState.game_mode != GameState.GameMode.VS_PLAYER:
 				hint_items = [
-					{"key": "J", "label": "קלה" if is_he else "Light", "col": Color("#38bdf8")},
+					{"key": "J", "label": "קומבו" if is_he else "Attack", "col": Color("#38bdf8")},
 					{"key": "K", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
-					{"key": "L", "label": "מיוחד" if is_he else "Spec", "col": Color("#a855f7")},
+					{"key": "L", "label": "מיוחד (החזק=EX)" if is_he else "Spec (Hold=EX)", "col": Color("#a855f7")},
 					{"key": "I", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
-					{"key": "H", "label": "דיו" if is_he else "Ink", "col": Color("#fbbf24")},
-					{"key": "N", "label": GameState.t("hint_stance"), "col": Color("#2dd4bf")},
+					{"key": "↓/←", "label": "הגנה" if is_he else "Guard", "col": Color("#14b8a6")},
+					{"key": "H", "label": "סופר/חילוץ" if is_he else "Super/Burst", "col": Color("#fbbf24")},
 				]
 			else:
 				hint_items = [

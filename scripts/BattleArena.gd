@@ -1260,6 +1260,7 @@ func _build_human_tick_input(p_idx: int, pending: Dictionary) -> Dictionary:
 		"down": GameState.is_player_action_pressed(p_idx, "down"),
 		"up_held": GameState.is_player_action_pressed(p_idx, "up"),
 		"block_held": GameState.is_player_action_pressed(p_idx, "block"),
+		"special_held": GameState.is_player_action_pressed(p_idx, "special"),
 		"tap_dir": int(pending.get("tap_dir", 0)),
 	}
 	for act in JUST_INPUT_ACTIONS:
