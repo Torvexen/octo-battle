@@ -28,7 +28,7 @@ https://torvexen.github.io/octo-battle/
 | Titan (Giant Pacific) | Juggernaut / Tidal Might armor & extended grab reach | 1435 |
 | Spark (Blue-Ringed) | Speedster / Fast chains, Air Dash & 3-stack Venom Burst | 1100 |
 | Mirage (Mimic Octopus) | Trickster / Shadow Ambush stealth, long whips & Ink Decoy | 1315 |
-| Cloud (Dumbo Octopus) | Aerial Mage / Hover, Glide, Triple Air-Flap & Pressure Orbs | 1475 |
+| Cloud (Dumbo Octopus) | Aerial Mage / Hover, Glide, Triple Air-Flap & Pressure Orbs | 1320 |
 | Zephyr (Air) | Air Element / Tailwind air-speed stacks & jump-cancels | 1190 |
 | Terra (Earth) | Earth Element / Crystal reflect block, armor & spires | 1410 |
 | Blaze (Fire) | Fire Element / Magma Heat gauge, Burn DoT & free EX specials | 1190 |

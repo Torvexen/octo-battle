@@ -461,6 +461,7 @@ func _start_new_match() -> void:
 	var p2_fid: int = GameState.p2_fighter_id
 	var p2_pal: int = GameState.p2_palette
 	var diff_use: int = GameState.ai_difficulty
+	var skill_use: float = float(diff_use)
 	var is_sub_boss: bool = false
 	var arc_tune: Dictionary = {}
 	if is_arcade:
@@ -468,17 +469,19 @@ func _start_new_match() -> void:
 		is_sub_boss = bool(arc_node.get("is_sub_boss", false))
 		arc_tune = ArcadeData.get_difficulty_tuning(GameState.ai_difficulty, GameState.arcade_stage, is_boss_fight, is_sub_boss)
 		diff_use = int(arc_tune["ai_diff"])
+		skill_use = float(arc_tune.get("ai_skill", float(diff_use)))
 		if not is_boss_fight and p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
 			p2_pal = 1 if GameState.p1_palette == 0 else 0
 	elif is_survival:
 		p2_fid = 8 if is_boss_fight else ((GameState.p1_fighter_id + survival_wave) % 8)
-		diff_use = GameState.AIDifficulty.EASY if survival_wave <= 2 else (GameState.AIDifficulty.MEDIUM if survival_wave <= 5 else GameState.AIDifficulty.HARD)
+		skill_use = clampf(0.25 + float(survival_wave - 1) * 0.20, 0.25, 2.05)
+		diff_use = roundi(clampf(skill_use, 0.0, 2.0))
 		if not is_boss_fight and p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
 			p2_pal = 1 if GameState.p1_palette == 0 else 0
 	elif p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
 		p2_pal = 1 if GameState.p1_palette == 0 else 0
 
-	ai_ctrl = AIController.new(diff_use, is_boss_fight) if p2_is_ai else null
+	ai_ctrl = AIController.new(diff_use, is_boss_fight, skill_use) if p2_is_ai else null
 	p2.setup(1, p2_fid, p2_is_ai, 920.0, -1, p2_pal, is_boss_fight)
 	p2.ai_difficulty_level = diff_use
 	if is_arcade:
@@ -2197,8 +2200,9 @@ func _advance_survival_wave() -> void:
 	stage.setup(next_stage)
 	var next_p2_id: int = 8 if is_boss_fight else ((GameState.p1_fighter_id + survival_wave) % 8)
 	var next_pal: int = 1 if (not is_boss_fight and next_p2_id == GameState.p1_fighter_id and GameState.p1_palette == 0) else 0
-	var next_diff: int = GameState.AIDifficulty.EASY if survival_wave <= 2 else (GameState.AIDifficulty.MEDIUM if survival_wave <= 5 else GameState.AIDifficulty.HARD)
-	ai_ctrl = AIController.new(next_diff, is_boss_fight)
+	var next_skill: float = clampf(0.25 + float(survival_wave - 1) * 0.20, 0.25, 2.05)
+	var next_diff: int = roundi(clampf(next_skill, 0.0, 2.0))
+	ai_ctrl = AIController.new(next_diff, is_boss_fight, next_skill)
 	p2.setup(1, next_p2_id, true, 920.0, -1, next_pal, is_boss_fight)
 	p2.ai_difficulty_level = next_diff
 	p2.active_stage_id = next_stage

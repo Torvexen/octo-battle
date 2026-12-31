@@ -6,6 +6,9 @@ extends RefCounted
 
 var difficulty: int = GameState.AIDifficulty.MEDIUM
 var is_boss: bool = false
+var skill_level: float = 1.0
+var _spam_active_frames: int = 0
+var _total_frames: int = 0
 var think_timer: float = 0.0
 var breather_timer: float = 0.0
 var move_hold: float = 0.0
@@ -30,10 +33,24 @@ var _last_opp_move_fam: String = ""
 var _opp_repeat_streak: int = 0
 
 
-## Creates an AI controller tuned for the given AIDifficulty and boss flag.
-func _init(diff: int = GameState.AIDifficulty.MEDIUM, boss: bool = false) -> void:
+## Creates an AI controller tuned for the given AIDifficulty, boss flag, and optional continuous skill_override in [0.0, 2.2].
+func _init(diff: int = GameState.AIDifficulty.MEDIUM, boss: bool = false, skill_override: float = -1.0) -> void:
 	difficulty = diff
 	is_boss = boss
+	skill_level = clampf(skill_override, 0.0, 2.2) if skill_override >= 0.0 else float(diff)
+
+
+func _lerp_skill(easy_v: float, med_v: float, hard_v: float) -> float:
+	if skill_level <= 1.0:
+		return lerpf(easy_v, med_v, clampf(skill_level, 0.0, 1.0))
+	return lerpf(med_v, hard_v, clampf(skill_level - 1.0, 0.0, 1.0))
+
+
+## Returns the fraction of evaluated frames in the current round where anti-spam mode was active.
+func get_spam_trigger_ratio() -> float:
+	if _total_frames <= 0:
+		return 0.0
+	return float(_spam_active_frames) / float(_total_frames)
 
 
 ## Clears per-round decision timers while decaying adaptive habit reads partially across rounds.
@@ -60,6 +77,8 @@ func reset_for_round() -> void:
 	_stance_cd = 0.0
 	_last_opp_move_fam = ""
 	_opp_repeat_streak = 0
+	_spam_active_frames = 0
+	_total_frames = 0
 
 
 func _classify_opp_move_family(m: Dictionary) -> String:
@@ -99,13 +118,16 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	if opp == null or me.state == Fighter.State.KO or opp.state == Fighter.State.KO:
 		return _with_parry_intent(inp, me)
 
+	_total_frames += 1
+
 	# Fair difficulty-scaled single-roll live Throw Tech while held in GRAPPLED (adapts to Grab spam)
 	if me.state == Fighter.State.GRAPPLED:
 		if not _grapple_tech_rolled:
 			_grapple_tech_rolled = true
 			_opp_grab_pressure = minf(1.0, _opp_grab_pressure + 0.34)
-			var base_tech: float = 0.36 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.20 if difficulty == GameState.AIDifficulty.MEDIUM else 0.06)
-			var tech_ch: float = minf(0.86, base_tech + _opp_grab_pressure * (0.48 if difficulty >= GameState.AIDifficulty.MEDIUM else 0.0))
+			var base_tech: float = _lerp_skill(0.05, 0.18, 0.36)
+			var grab_adapt: float = clampf((skill_level - 0.50) / 0.50, 0.0, 1.0) * 0.44
+			var tech_ch: float = minf(0.84, base_tech + _opp_grab_pressure * grab_adapt)
 			if randf() < tech_ch:
 				inp["grapple_just"] = true
 		_prev_state = me.state
@@ -113,21 +135,24 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	else:
 		_grapple_tech_rolled = false
 
-	# Medium/Hard AI or Boss can use Ink Burst once per round to escape long combos!
-	var can_burst_diff: bool = (difficulty >= GameState.AIDifficulty.MEDIUM) or is_boss
-	var burst_rate: float = 0.032 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.012
+	# Skill-scaled Ink Burst to escape long combos (disabled below skill_level 0.65)
+	var burst_rate: float = 0.0
+	if skill_level >= 0.65 or is_boss:
+		burst_rate = _lerp_skill(0.0, 0.008, 0.028)
+		if is_boss:
+			burst_rate = maxf(burst_rate, 0.016)
 	var burst_chance: float = 1.0 - pow(1.0 - burst_rate, dt * 60.0)
-	if can_burst_diff and me.burst_ready and me.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and opp.combo_hits >= 3 and me.hp < me.max_hp * 0.72 and randf() < burst_chance:
+	if burst_rate > 0.0 and me.burst_ready and me.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and opp.combo_hits >= 3 and me.hp < me.max_hp * 0.72 and randf() < burst_chance:
 		_prev_state = me.state
 		inp["burst_just"] = true
 		return _with_parry_intent(inp, me)
 
-	# Post-hitstun defensive reflex prevents zero-to-death mashed strings on Medium/Hard
+	# Post-hitstun defensive reflex prevents zero-to-death mashed strings at higher skill levels
 	if _prev_state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN] and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
-		if difficulty == GameState.AIDifficulty.HARD or is_boss:
-			_post_hit_guard_timer = 0.26
-		elif difficulty == GameState.AIDifficulty.MEDIUM:
-			_post_hit_guard_timer = 0.16
+		if skill_level >= 0.50 or is_boss:
+			_post_hit_guard_timer = _lerp_skill(0.0, 0.14, 0.24)
+			if is_boss:
+				_post_hit_guard_timer = maxf(_post_hit_guard_timer, 0.16)
 	_prev_state = me.state
 
 	# Wall-Cling escape reflex: pounce or dive back into center stage after clinging briefly
@@ -161,13 +186,17 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	var dist: float = absf(dx)
 	var dir_to_opp: float = 1.0 if dx >= 0.0 else -1.0
 	var codename: String = str(me.data.get("codename", "titan"))
-	var adapt_w: float = 1.0 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.55 if difficulty == GameState.AIDifficulty.MEDIUM else 0.0)
+	var adapt_w: float = 0.0
+	if skill_level > 0.35 or is_boss:
+		adapt_w = clampf((skill_level - 0.35) / 0.65 * 0.50, 0.0, 0.50) if skill_level <= 1.0 else clampf(0.50 + (skill_level - 1.0) * 0.50, 0.50, 1.0)
+		if is_boss:
+			adapt_w = maxf(adapt_w, 0.55)
 
 	if adapt_w > 0.0:
 		_proj_sense_cd = maxf(0.0, _proj_sense_cd - dt)
 		_opp_jump_pressure = maxf(0.0, _opp_jump_pressure - 0.16 * dt)
 		_opp_proj_pressure = maxf(0.0, _opp_proj_pressure - 0.14 * dt)
-		_opp_mash_pressure = maxf(0.0, _opp_mash_pressure - 0.24 * dt)
+		_opp_mash_pressure = maxf(0.0, _opp_mash_pressure - 0.28 * dt)
 		_opp_grab_pressure = maxf(0.0, _opp_grab_pressure - 0.12 * dt)
 		if _prev_opp_grounded and not opp.grounded and opp.velocity.y < -80.0:
 			_opp_jump_pressure = minf(1.0, _opp_jump_pressure + 0.28)
@@ -175,13 +204,18 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			var opp_is_spec_atk: bool = bool(opp.current_move.get("is_special", false))
 			if dist < 235.0 or (opp_is_spec_atk and dist < 320.0):
 				var opp_fam: String = _classify_opp_move_family(opp.current_move)
-				if opp_fam != "" and opp_fam == _last_opp_move_fam:
-					_opp_repeat_streak = mini(8, _opp_repeat_streak + 1)
-					_opp_mash_pressure = minf(1.0, _opp_mash_pressure + (0.28 if _opp_repeat_streak >= 2 else 0.16))
-				else:
-					_last_opp_move_fam = opp_fam
-					_opp_repeat_streak = 0
-					_opp_mash_pressure = minf(1.0, _opp_mash_pressure + 0.08)
+				var opp_tag: String = str(opp.current_move.get("tag", ""))
+				# Skip auto-combo follow-ups (light2..light5) and attacks while the AI is in hitstun
+				# so landing a legitimate 3-hit combo never triggers anti-spam defense.
+				var is_light_followup: bool = (opp_tag in ["light2", "light3", "light4", "light5"])
+				if me.state != Fighter.State.HITSTUN and not is_light_followup:
+					if opp_fam != "" and opp_fam == _last_opp_move_fam:
+						_opp_repeat_streak = mini(8, _opp_repeat_streak + 1)
+						_opp_mash_pressure = minf(1.0, _opp_mash_pressure + (0.34 if _opp_repeat_streak >= 2 else 0.20))
+					else:
+						_last_opp_move_fam = opp_fam
+						_opp_repeat_streak = 0
+						_opp_mash_pressure = maxf(0.0, _opp_mash_pressure - 0.22)
 				if bool(opp.current_move.get("is_grapple", false)):
 					_opp_grab_pressure = minf(1.0, _opp_grab_pressure + 0.36)
 		for pr in incoming_projs:
@@ -197,58 +231,39 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	_prev_opp_grounded = opp.grounded
 	_prev_opp_state = opp.state
 
-	# Well-calibrated arcade difficulty presets:
-	# EASY: Kid-friendly (ages 8-10)! Generous pauses, low blocking, rarely grapples/supers.
-	# MEDIUM: Accessible yet challenging arcade rival! Clear openings to punish varied human play.
+	# Smoothly interpolated arcade difficulty presets over skill_level [0.0=EASY, 1.0=MEDIUM, 2.0=HARD]:
+	# EASY: Kid-friendly (ages 8-10). Generous pauses, low blocking, rarely grapples/supers.
+	# MEDIUM: Accessible yet challenging arcade rival. Clear openings to punish varied human play.
 	# HARD: Strong challenge for experienced players - tough but cleanly beatable.
-	var react_min: float = 0.46
-	var react_max: float = 0.72
-	var block_prob: float = 0.10
-	var aggro_prob: float = 0.34
-	var special_prob: float = 0.18
-	var grapple_prob: float = 0.08
-	var super_prob: float = 0.20
-	var anti_air_prob: float = 0.06
-	var post_atk_breather: float = 0.62
-
-	if difficulty == GameState.AIDifficulty.MEDIUM:
-		react_min = 0.20
-		react_max = 0.32
-		block_prob = 0.26
-		aggro_prob = 0.62
-		special_prob = 0.44
-		grapple_prob = 0.24
-		super_prob = 0.52
-		anti_air_prob = 0.24
-		post_atk_breather = 0.29
-	elif difficulty == GameState.AIDifficulty.HARD:
-		react_min = 0.12
-		react_max = 0.21
-		block_prob = 0.42
-		aggro_prob = 0.74
-		special_prob = 0.58
-		grapple_prob = 0.40
-		super_prob = 0.72
-		anti_air_prob = 0.50
-		post_atk_breather = 0.18
+	var react_min: float = _lerp_skill(0.48, 0.24, 0.12)
+	var react_max: float = _lerp_skill(0.74, 0.36, 0.20)
+	var block_prob: float = _lerp_skill(0.10, 0.22, 0.42)
+	var aggro_prob: float = _lerp_skill(0.36, 0.58, 0.76)
+	var special_prob: float = _lerp_skill(0.18, 0.40, 0.58)
+	var grapple_prob: float = _lerp_skill(0.08, 0.21, 0.38)
+	var super_prob: float = _lerp_skill(0.20, 0.48, 0.72)
+	var anti_air_prob: float = _lerp_skill(0.06, 0.24, 0.50)
+	var post_atk_breather: float = _lerp_skill(0.52, 0.15, 0.09)
 
 	if is_boss:
-		react_min *= 0.90
-		react_max *= 0.90
-		post_atk_breather *= 0.88
-		aggro_prob = minf(0.80, aggro_prob + 0.06)
-		special_prob = minf(0.74, special_prob + 0.06)
-		super_prob = minf(0.82, super_prob + 0.06)
+		react_min *= 0.92
+		react_max *= 0.92
+		post_atk_breather *= 0.90
+		aggro_prob = minf(0.84, aggro_prob + 0.05)
+		special_prob = minf(0.74, special_prob + 0.05)
+		super_prob = minf(0.82, super_prob + 0.05)
 
-	if me.arm_stance == Fighter.ArmStance.BARRAGE and difficulty >= GameState.AIDifficulty.MEDIUM:
-		aggro_prob = minf(0.90, aggro_prob + 0.10)
-		post_atk_breather *= 0.80
-	elif me.arm_stance == Fighter.ArmStance.ANCHOR and difficulty >= GameState.AIDifficulty.MEDIUM:
-		block_prob = minf(0.62, block_prob + 0.06)
-		aggro_prob = maxf(0.45, aggro_prob - 0.05)
+	if me.arm_stance == Fighter.ArmStance.BARRAGE and skill_level >= 0.70:
+		aggro_prob = minf(0.88, aggro_prob + 0.05)
+		post_atk_breather *= 0.90
+	elif me.arm_stance == Fighter.ArmStance.ANCHOR and skill_level >= 0.70:
+		block_prob = minf(0.60, block_prob + 0.05)
+		aggro_prob = maxf(0.42, aggro_prob - 0.04)
 
-	var is_spamming: bool = (_opp_mash_pressure > 0.42) or (_opp_repeat_streak >= 2)
-	var height_acc: float = 0.68 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.46 if difficulty == GameState.AIDifficulty.MEDIUM else 0.20)
+	var is_spamming: bool = (_opp_mash_pressure > 0.56) or (_opp_repeat_streak >= 3)
+	if is_spamming:
+		_spam_active_frames += 1
+	var height_acc: float = _lerp_skill(0.18, 0.44, 0.68)
 
 	if adapt_w > 0.0:
 		anti_air_prob = minf(0.78, anti_air_prob + _opp_jump_pressure * 0.18 * adapt_w)
@@ -262,12 +277,12 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 
 	# Reactive anti-grab defense: never sit blocking against telegraphed or repeated Grapple attempts!
 	var opp_is_grab: bool = (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE]) and bool(opp.current_move.get("is_grapple", false))
-	if difficulty >= GameState.AIDifficulty.MEDIUM and me.grounded and dist < 175.0 and (opp_is_grab or (_opp_grab_pressure > 0.45 and dist < 135.0 and opp.state in [Fighter.State.IDLE, Fighter.State.WALK])):
+	if skill_level >= 0.70 and me.grounded and dist < 175.0 and (opp_is_grab or (_opp_grab_pressure > 0.45 and dist < 135.0 and opp.state in [Fighter.State.IDLE, Fighter.State.WALK])):
 		if opp_is_grab:
 			block_timer = 0.0
 			inp["block_held"] = false
-			var base_ag: float = 0.48 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else (0.24 if _opp_grab_pressure <= 0.40 else 0.50)
-			var anti_grab_ch: float = minf(0.90 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.85, base_ag + _opp_grab_pressure * 0.38)
+			var base_ag: float = _lerp_skill(0.10, 0.24, 0.48) if _opp_grab_pressure <= 0.40 else _lerp_skill(0.20, 0.48, 0.54)
+			var anti_grab_ch: float = minf(0.88 if skill_level >= 1.5 else 0.80, base_ag + _opp_grab_pressure * 0.36)
 			if randf() < anti_grab_ch:
 				var ag_roll: float = randf()
 				if ag_roll < 0.42:
@@ -316,7 +331,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	# Archetype Hit-Cancel habits + OCTO-FLOW Ink Surge / Rekka / Branching Mix-ups!
 	if not me.cancel_window:
 		_cancel_rolled = false
-	elif breather_timer <= 0.0 and not _cancel_rolled:
+	elif not _cancel_rolled:
 		_cancel_rolled = true
 		var cur_m_tag: String = str(me.current_move.get("tag", ""))
 		if cur_m_tag == "spec_rekka_1":
@@ -329,11 +344,6 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		elif codename == "zephyr" and me.grounded and cur_m_tag in ["light2", "light3", "light4", "air_cutter", "anti_air"] and randf() < aggro_prob * 0.65:
 			inp["up_just"] = true
 			return _with_parry_intent(inp, me)
-		elif difficulty >= GameState.AIDifficulty.MEDIUM and me.ink >= 55.0 and me.ink < 95.0 and not me.surge_used_this_combo:
-			var surge_c: float = 0.45 if (difficulty == GameState.AIDifficulty.HARD or is_boss) else 0.24
-			if randf() < surge_c:
-				inp["ink_act_just"] = true
-				return _with_parry_intent(inp, me)
 		elif cur_m_tag in ["light", "light2", "poke"] and randf() < aggro_prob * 0.74:
 			inp["heavy_just"] = true
 			if randf() < 0.35:
@@ -342,25 +352,28 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				inp["move_x"] = dir_to_opp
 			return _with_parry_intent(inp, me)
 
-	# Reactive anti-spam defense & whiff punish runs even while think_timer is active.
-	# On MEDIUM, only activate instant reactive defense against genuine repetition spam (is_spamming).
-	if me.grounded and (difficulty == GameState.AIDifficulty.HARD or is_boss or (difficulty == GameState.AIDifficulty.MEDIUM and is_spamming)):
+	# Raise anti-spam block ceiling slightly for genuine 1-button mashers while keeping normal play fair.
+	var blk_cap_sp: float = 0.92
+	# At Medium-range skill levels, only activate against genuine repetition spam (is_spamming).
+	var spam_height_acc: float = minf(0.95, height_acc + 0.35)
+	if me.grounded and skill_level >= 0.75 and (skill_level >= 1.65 or is_boss or is_spamming):
+		var skill_t: float = clampf((skill_level - 0.75) / 1.25, 0.0, 1.0)
 		if me.state == Fighter.State.BLOCKSTUN and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and dist < 235.0:
-			var hold_ch: float = 0.96 if is_spamming else 0.62
+			var hold_ch: float = 0.94 if is_spamming else 0.60
 			if randf() < hold_ch:
 				block_timer = maxf(block_timer, 0.26)
 				inp["block_held"] = true
 				move_hold = 0.0
 				var bs_opp_h: int = int(opp.current_move.get("hit_height", Fighter.HitHeight.MID))
-				if bs_opp_h == Fighter.HitHeight.LOW and (is_spamming or randf() < height_acc):
+				if bs_opp_h == Fighter.HitHeight.LOW and randf() < (spam_height_acc if is_spamming else height_acc):
 					crouch_timer = 0.22
 					inp["down"] = true
-				elif (bs_opp_h == Fighter.HitHeight.OVERHEAD or not opp.grounded) and (is_spamming or randf() < height_acc):
+				elif (bs_opp_h == Fighter.HitHeight.OVERHEAD or not opp.grounded) and randf() < (spam_height_acc if is_spamming else height_acc):
 					crouch_timer = 0.0
 					inp["down"] = false
 				return _with_parry_intent(inp, me)
 		if opp.state == Fighter.State.ATTACK_RECOVERY and dist < 185.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
-			var pun_ch: float = 0.92 if is_spamming else 0.58
+			var pun_ch: float = lerpf(0.86, 0.92, skill_t) if is_spamming else 0.56
 			if randf() < pun_ch:
 				_guard_react_cd = 0.06
 				block_timer = 0.0
@@ -370,13 +383,13 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["super_just"] = true
 				elif is_spamming and dist < 148.0:
 					var grab_reach_eff: float = 96.0 * float(me.data.get("grapple_reach", 1.0))
-					var grab_p: float = 0.72 if _opp_mash_pressure > 0.55 else 0.52
+					var grab_p: float = 0.68 if _opp_mash_pressure > 0.68 else 0.48
 					if dist < grab_reach_eff and randf() < grab_p:
 						inp["grapple_just"] = true
 					else:
 						inp["light_just"] = true
 						picked_light = true
-				elif dist < 126.0 and is_spamming and randf() < 0.55:
+				elif dist < 126.0 and is_spamming and randf() < 0.50:
 					inp["grapple_just"] = true
 				elif dist < 138.0 and is_spamming:
 					inp["light_just"] = true
@@ -389,7 +402,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				move_hold = 0.0
 				breather_timer = 0.0 if (is_spamming and picked_light) else (post_atk_breather * 0.65)
 				return _with_parry_intent(inp, me)
-		if _opp_mash_pressure > 0.64 and dist < 155.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
+		if _opp_mash_pressure > 0.68 and dist < 155.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
 			block_timer = maxf(block_timer, 0.22)
 			inp["block_held"] = true
 			move_hold = 0.0
@@ -400,35 +413,36 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			move_hold = 0.0
 			inp["move_x"] = 0.0
 			var gh_opp_h: int = int(opp.current_move.get("hit_height", Fighter.HitHeight.MID))
-			if gh_opp_h == Fighter.HitHeight.LOW and (is_spamming or randf() < height_acc):
+			if gh_opp_h == Fighter.HitHeight.LOW and randf() < (spam_height_acc if is_spamming else height_acc):
 				crouch_timer = 0.22
 				inp["down"] = true
-			elif (gh_opp_h == Fighter.HitHeight.OVERHEAD or not opp.grounded) and (is_spamming or randf() < height_acc):
+			elif (gh_opp_h == Fighter.HitHeight.OVERHEAD or not opp.grounded) and randf() < (spam_height_acc if is_spamming else height_acc):
 				crouch_timer = 0.0
 				inp["down"] = false
 			return _with_parry_intent(inp, me)
 		elif _guard_react_cd <= 0.0 and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and not opp_is_grab and dist < 235.0:
-			_guard_react_cd = 0.03 if is_spamming else 0.07
-			var react_blk: float = minf(0.94, block_prob + _opp_mash_pressure * 0.65) if is_spamming else minf(0.56, block_prob + 0.14)
+			_guard_react_cd = 0.04 if is_spamming else 0.07
+			var blk_cap: float = blk_cap_sp
+			var react_blk: float = minf(blk_cap, block_prob + _opp_mash_pressure * 0.62) if is_spamming else minf(0.54, block_prob + 0.14)
 			if randf() < react_blk:
 				block_timer = randf_range(0.16, 0.22) if is_spamming else randf_range(0.18, 0.26)
 				inp["block_held"] = true
 				move_hold = 0.0
 				var r_opp_h: int = int(opp.current_move.get("hit_height", Fighter.HitHeight.MID))
-				if r_opp_h == Fighter.HitHeight.LOW and (is_spamming or randf() < height_acc):
+				if r_opp_h == Fighter.HitHeight.LOW and randf() < (spam_height_acc if is_spamming else height_acc):
 					crouch_timer = 0.22
 					inp["down"] = true
-				elif (r_opp_h == Fighter.HitHeight.OVERHEAD or not opp.grounded) and (is_spamming or randf() < height_acc):
+				elif (r_opp_h == Fighter.HitHeight.OVERHEAD or not opp.grounded) and randf() < (spam_height_acc if is_spamming else height_acc):
 					crouch_timer = 0.0
 					inp["down"] = false
 				return _with_parry_intent(inp, me)
 
 	# Quick post-block counter against mashers so spam bots cannot endlessly trap us
-	if difficulty >= GameState.AIDifficulty.MEDIUM and me.grounded and block_timer <= 0.0 and is_spamming and dist < 155.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR] and opp.state in [Fighter.State.ATTACK_RECOVERY, Fighter.State.IDLE, Fighter.State.WALK]:
+	if skill_level >= 0.75 and me.grounded and block_timer <= 0.0 and is_spamming and dist < 155.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR] and opp.state in [Fighter.State.ATTACK_RECOVERY, Fighter.State.IDLE, Fighter.State.WALK]:
 		block_timer = 0.0
 		inp["block_held"] = false
 		var pb_light: bool = false
-		if dist < 124.0 and randf() < 0.55:
+		if dist < 124.0 and randf() < 0.52:
 			inp["grapple_just"] = true
 		elif dist < 142.0:
 			inp["light_just"] = true
@@ -437,7 +451,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			inp["down"] = true
 			inp["heavy_just"] = true
 		move_hold = 0.0
-		breather_timer = 0.0 if pb_light else (post_atk_breather * 0.4)
+		breather_timer = 0.0 if pb_light else (post_atk_breather * 0.45)
 		return _with_parry_intent(inp, me)
 
 	if think_timer > 0.0:
@@ -500,8 +514,8 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					return _with_parry_intent(inp, me)
 
 	# 1b. Whiff / Recovery Punish awareness - actively chase Punish Counters!
-	if opp.state == Fighter.State.ATTACK_RECOVERY and me.grounded and breather_timer <= 0.0 and difficulty >= GameState.AIDifficulty.MEDIUM:
-		if dist < 185.0 and randf() < (0.68 if difficulty == GameState.AIDifficulty.HARD else 0.35):
+	if opp.state == Fighter.State.ATTACK_RECOVERY and me.grounded and breather_timer <= 0.0 and skill_level >= 0.70:
+		if dist < 185.0 and randf() < _lerp_skill(0.10, 0.34, 0.68):
 			if dist < 125.0 and randf() < 0.45:
 				inp["light_just"] = true
 			else:
@@ -512,7 +526,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 
 	# 1c. Anti-zoning aggression vs hovering Cloud or ranged bubble spam
 	if str(opp.data.get("codename", "")) == "cloud" and dist > 190.0 and me.grounded and breather_timer <= 0.0:
-		if randf() < (0.38 if difficulty == GameState.AIDifficulty.HARD else 0.28):
+		if randf() < _lerp_skill(0.18, 0.36, 0.48):
 			move_hold = dir_to_opp
 			inp["move_x"] = move_hold
 			if dist > 250.0 and randf() < 0.55:
@@ -599,24 +613,20 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		if codename == "zephyr" and me.trait_value >= 1.0 and dist < 200.0 and me.grounded and breather_timer <= 0.0 and randf() < 0.16:
 			inp["up_just"] = true
 
+	# Immediate post-hitstun defense when opponent keeps rushing in (never blocks past opp recovery!)
+	if _post_hit_guard_timer > 0.0 and dist < 210.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or (absf(opp.velocity.x) > 120.0 and _opp_mash_pressure < 0.40)):
+		inp["block_held"] = true
+		return _with_parry_intent(inp, me)
+
 	# During post-attack breather, only reposition gently - gives the player a fair opening!
 	if breather_timer > 0.0:
-		if dist > ideal_max + 40.0:
+		if dist > ideal_max + 25.0:
 			move_hold = dir_to_opp
 		elif dist < ideal_min - 20.0 and randf() < 0.55:
 			move_hold = -dir_to_opp
 		else:
 			move_hold = 0.0
 		inp["move_x"] = move_hold
-
-	# Immediate post-hitstun defense when opponent keeps rushing in (never blocks past opp recovery!)
-	if _post_hit_guard_timer > 0.0 and dist < 210.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or (absf(opp.velocity.x) > 120.0 and _opp_mash_pressure < 0.40)):
-		inp["block_held"] = true
-		return _with_parry_intent(inp, me)
-
-	# Occasional EX Prime before offensive pressure (35..90 Ink)
-	if difficulty >= GameState.AIDifficulty.MEDIUM and me.ink >= 40.0 and me.ink < 95.0 and me.ex_prime_timer <= 0.0 and me.special_cooldown <= 0.35 and dist < 260.0 and randf() < 0.14:
-		inp["ink_act_just"] = true
 		return _with_parry_intent(inp, me)
 
 	# 6. Close-range combat choices + High/Low Mix-ups (6H Overhead, 2H Low) & 6S
@@ -701,7 +711,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				else:
 					inp["heavy_just"] = true
 				move_hold = -dir_to_opp if dist < 190.0 else 0.0
-				breather_timer = post_atk_breather
+				breather_timer = post_atk_breather * 1.45
 				return _with_parry_intent(inp, me)
 			elif codename == "titan" and (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and dist < 230.0 and randf() < special_prob:
 				inp["special_just"] = true
@@ -760,7 +770,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			else:
 				inp["heavy_just"] = true
 			move_hold = 0.0
-			breather_timer = post_atk_breather
+			breather_timer = post_atk_breather * 1.45
 			return _with_parry_intent(inp, me)
 		elif dist > 260.0 and (me.special_cooldown <= 0.0 or me.ex_prime_timer > 0.0) and not me.free_proj_active and randf() < special_prob * 0.35:
 			# Every fighter can fire their Free Special projectile at long range (without spamming if already on screen)!
@@ -798,9 +808,11 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 
 func _with_parry_intent(inp: Dictionary, me: Fighter) -> Dictionary:
 	if bool(inp.get("block_held", false)) and not me.prev_block_held and me.parry_cooldown <= 0.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
-		var hard_parry_ch: float = 0.72 if _opp_mash_pressure > 0.45 else 0.14
-		var hard_parry: bool = ((difficulty == GameState.AIDifficulty.HARD or is_boss) and randf() < hard_parry_ch)
-		var med_parry_ch: float = 0.55 if _opp_mash_pressure > 0.45 else 0.06
-		var med_parry: bool = (difficulty == GameState.AIDifficulty.MEDIUM and randf() < med_parry_ch)
-		inp["ai_allow_parry"] = hard_parry or med_parry
+		if skill_level >= 0.70 or is_boss:
+			var pt: float = clampf((skill_level - 0.70) / 1.30, 0.0, 1.0)
+			if is_boss:
+				pt = maxf(pt, 0.55)
+			var is_true_spam: bool = (_opp_mash_pressure > 0.56) or (_opp_repeat_streak >= 3)
+			var parry_ch: float = lerpf(0.48, 0.68, pt) if is_true_spam else lerpf(0.04, 0.14, pt)
+			inp["ai_allow_parry"] = (randf() < parry_ch)
 	return inp

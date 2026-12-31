@@ -27,17 +27,20 @@ static func get_destined_rival(fighter_id: int) -> int:
 	return int(DESTINED_RIVALS.get(fighter_id, (fighter_id + 1) % 8))
 
 
-## Computes difficulty-calibrated enemy HP/damage multipliers, continues, and boss telegraph speed for a given Arcade depth.
+## Computes difficulty-calibrated enemy HP/damage multipliers, continues, boss telegraph speed, and continuous ai_skill for a given Arcade depth.
 static func get_difficulty_tuning(diff: int, depth: int, is_boss: bool, is_sub_boss: bool) -> Dictionary:
-	# Careful 3-tier calibration across 8 stages:
-	# EASY: Kid-friendly (generous reaction windows, lower enemy stats, 5 continues, slow 0.95s boss telegraphs)
-	# MEDIUM: Balanced for every player (gradual ramp, fair openings, 3 continues)
-	# HARD: Strong challenge for skilled players (smart mixups & tight pressure, always beatable, 2 continues)
+	# Smooth 3-tier calibration across 8 stages (no sudden cliff at Stage 3):
+	# EASY: Kid-friendly (gentle skill ramp 0.00 -> 0.46, lower enemy stats, 5 continues, slow 0.95s boss telegraphs)
+	# MEDIUM: Balanced for every player (smooth skill ramp 0.32 -> 1.20, fair openings, 3 continues)
+	# HARD: Strong challenge for skilled players (skill ramp 1.05 -> 2.05, always beatable, 2 continues)
+	var d_f: float = float(depth)
 	match diff:
 		GameState.AIDifficulty.EASY:
+			var sk_e: float = clampf(0.0 + d_f * 0.065, 0.0, 0.46)
 			return {
 				"ai_diff": GameState.AIDifficulty.EASY,
-				"hp_mult": 0.94 if is_sub_boss else 0.80 + float(depth) * 0.02,
+				"ai_skill": sk_e,
+				"hp_mult": 0.92 if is_sub_boss else 0.78 + d_f * 0.02,
 				"dmg_mult": 0.82 if is_boss else 0.76,
 				"boss_hp": 1425.0,
 				"tentacle_telegraph": 0.95,
@@ -45,10 +48,11 @@ static func get_difficulty_tuning(diff: int, depth: int, is_boss: bool, is_sub_b
 				"continues": 5,
 			}
 		GameState.AIDifficulty.HARD:
-			var ai_h: int = GameState.AIDifficulty.MEDIUM if depth <= 1 else GameState.AIDifficulty.HARD
+			var sk_h: float = clampf(1.05 + d_f * 0.14, 1.05, 2.05)
 			return {
-				"ai_diff": ai_h,
-				"hp_mult": 1.12 if is_sub_boss else 0.98 + float(depth) * 0.022,
+				"ai_diff": roundi(clampf(sk_h, 0.0, 2.0)),
+				"ai_skill": sk_h,
+				"hp_mult": 1.12 if is_sub_boss else 0.98 + d_f * 0.022,
 				"dmg_mult": 1.12 if is_boss else 1.05,
 				"boss_hp": 2050.0,
 				"tentacle_telegraph": 0.58,
@@ -56,10 +60,11 @@ static func get_difficulty_tuning(diff: int, depth: int, is_boss: bool, is_sub_b
 				"continues": 2,
 			}
 		_:
-			var ai_m: int = GameState.AIDifficulty.EASY if depth <= 1 else GameState.AIDifficulty.MEDIUM
+			var sk_m: float = clampf(0.32 + d_f * 0.125, 0.32, 1.20)
 			return {
-				"ai_diff": ai_m,
-				"hp_mult": 1.05 if is_sub_boss else 0.92 + float(depth) * 0.02,
+				"ai_diff": roundi(clampf(sk_m, 0.0, 2.0)),
+				"ai_skill": sk_m,
+				"hp_mult": 1.04 if is_sub_boss else 0.90 + d_f * 0.02,
 				"dmg_mult": 1.0,
 				"boss_hp": 1780.0,
 				"tentacle_telegraph": 0.74,

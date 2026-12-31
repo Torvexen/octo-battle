@@ -297,7 +297,7 @@ static func get_all() -> Array[Dictionary]:
 			"bio_en": "Rising from the bioluminescent abyss where deep-sea creatures speak through glowing light and weightless drift, Cloud fights as if dancing on currents. Beneath his dreamy, cheerful expression lies a crafty hydro-mage who blankets the arena in bouncing bubble volleys and surprise geysers.",
 			"traits_he": ["ריחוף וגלישה", "×3 קפיצות אוויר", "בועות לחץ (כפול/5)"],
 			"traits_en": ["Hover & Glide", "Triple Air-Flap", "Overpressure Orbs"],
-			"max_hp": 1475,
+			"max_hp": 1320,
 			"move_speed": 395.0,
 			"jump_force": 730.0,
 			"arm_reach": 1.12,
