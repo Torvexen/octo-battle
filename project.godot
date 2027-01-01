@@ -22,7 +22,7 @@ config/icon="res://icon.svg"
 
 [audio]
 
-driver/output_latency.web=64
+driver/output_latency.web=128
 
 [autoload]
 

@@ -19,6 +19,7 @@ var super_flash_color: Color = Color("#00e5ff")
 var boss_phase2_active: bool = false
 var _embers: Array[Dictionary] = []
 var _is_web: bool = false
+var _is_android_web: bool = false
 var paused: bool = false
 var wall_cracks_left: int = 0
 var wall_cracks_right: int = 0
@@ -364,6 +365,7 @@ func add_floor_decal(x_pos: float, kind: String, col: Color) -> void:
 ## Initializes stage textures, painted wall/prop sprites, background flora/critters, and the caustics shader overlay.
 func setup(p_stage_id: int) -> void:
 	_is_web = OS.has_feature("web")
+	_is_android_web = GameState.is_android_web()
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 	stage_id = p_stage_id
 	boss_phase2_active = false
@@ -449,7 +451,7 @@ func setup(p_stage_id: int) -> void:
 		"phase": GameState.vrandf_range(0.0, TAU),
 	}
 	_fg_motes.clear()
-	var mote_cnt: int = 14 if _is_web else 22
+	var mote_cnt: int = 6 if _is_android_web else (14 if _is_web else 22)
 	var mote_pal: Array[Color] = [Color("#7dd3fc"), Color("#fde047")]
 	match stage_id:
 		GameState.StageId.SUNKEN_TEMPLE:
@@ -477,7 +479,8 @@ func setup(p_stage_id: int) -> void:
 	critters.clear()
 	kelp_strands.clear()
 	decals.clear()
-	for i in range(38):
+	var bubble_cnt: int = 14 if _is_android_web else 38
+	for i in range(bubble_cnt):
 		bubbles.append({
 			"x": GameState.vrandf_range(-160.0, 1440.0),
 			"y": GameState.vrandf_range(40.0, 620.0),

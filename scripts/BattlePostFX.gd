@@ -16,7 +16,7 @@ static func world_to_screen_uv(a: BattleArena, world_pos: Vector2) -> Vector2:
 
 ## Triggers a ring-shaped underwater shockwave refraction ripple (max 2 concurrent slots).
 static func trigger_shockwave(a: BattleArena, world_pos: Vector2, strength: float, max_r: float = 0.65, dur: float = 0.32) -> void:
-	if a._is_resimulating:
+	if a._is_resimulating or GameState.is_android_web():
 		return
 	a._shockwaves.append({
 		"center": world_to_screen_uv(a, world_pos),
@@ -34,7 +34,7 @@ static func trigger_shockwave(a: BattleArena, world_pos: Vector2, strength: floa
 
 ## Triggers a 2-3 frame high-contrast anime impact flash with optional radial chromatic aberration.
 static func trigger_impact_frame(a: BattleArena, dur: float, tint: Color, invert: bool = false, chroma: float = 0.008) -> void:
-	if a._is_resimulating:
+	if a._is_resimulating or GameState.is_android_web():
 		return
 	a._impact_dur = maxf(0.03, dur)
 	a._impact_timer = a._impact_dur

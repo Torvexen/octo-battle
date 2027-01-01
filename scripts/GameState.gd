@@ -483,6 +483,18 @@ func _input(event: InputEvent) -> void:
 		toggle_fullscreen()
 
 
+var _is_android_web_cached: int = -1
+
+
+## Returns true when running in a Web browser on Android (cached once at startup).
+func is_android_web() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	if _is_android_web_cached == -1:
+		_is_android_web_cached = 1 if bool(JavaScriptBridge.eval("!!window.octoIsAndroid")) else 0
+	return _is_android_web_cached == 1
+
+
 ## Returns true when virtual touch controls should be shown and polled for Player 1.
 func is_touch_active() -> bool:
 	if touch_mode == TouchMode.ON:

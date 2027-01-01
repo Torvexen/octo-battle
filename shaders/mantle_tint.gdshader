@@ -94,39 +94,43 @@ void fragment() {
 	}
 
 	vec3 rgb = tex.rgb * COLOR.rgb;
-	vec3 hsv = rgb2hsv(rgb);
-	// Preserve neutral dark ink outlines and pure sclera/specular highlights while recoloring pigments cleanly.
-	float color_mask = smoothstep(0.14, 0.34, hsv.y) * smoothstep(0.16, 0.32, hsv.z);
+	float base_v = max(rgb.r, max(rgb.g, rgb.b));
 
-	// Palette slot 1 (Neon HSV hue shift) vs slot 2 (Champion Gold luminance gradient).
-	if (palette_mode == 1) {
-		vec3 shifted_hsv = vec3(fract(hsv.x + hue_shift), clamp(hsv.y * sat_mult, 0.0, 1.0), clamp(hsv.z * val_mult, 0.0, 1.0));
-		vec3 shifted_rgb = hsv2rgb(shifted_hsv);
-		shifted_rgb = mix(shifted_rgb, shifted_rgb * alt_tint_color.rgb * 1.35, alt_tint_mix);
-		rgb = mix(rgb, shifted_rgb, color_mask);
-	} else if (palette_mode == 2) {
-		float lum = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)) * 1.18, 0.0, 1.0);
-		vec3 gold_shadow = vec3(0.48, 0.26, 0.05);
-		vec3 gold_bright = vec3(1.0, 0.88, 0.34);
-		vec3 gold_tone = mix(gold_shadow, gold_bright, lum);
-		float warm_mask = smoothstep(0.10, 0.26, hsv.z);
-		rgb = mix(rgb, gold_tone, color_mask * warm_mask * 0.86);
-	} else if (palette_mode == 3) {
-		float lum3 = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)) * 1.15, 0.0, 1.0);
-		vec3 abyss_lo = vec3(0.08, 0.06, 0.24);
-		vec3 abyss_mid = vec3(0.42, 0.16, 0.85);
-		vec3 abyss_hi = vec3(0.16, 0.94, 1.0);
-		vec3 abyss_col = mix(abyss_lo, abyss_mid, smoothstep(0.0, 0.55, lum3));
-		abyss_col = mix(abyss_col, abyss_hi, smoothstep(0.55, 1.0, lum3));
-		rgb = mix(rgb, abyss_col, color_mask * 0.88);
-	} else if (palette_mode == 4) {
-		float lum4 = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)) * 1.18, 0.0, 1.0);
-		vec3 ghost_lo = vec3(0.28, 0.36, 0.46);
-		vec3 ghost_mid = vec3(0.68, 0.92, 0.90);
-		vec3 ghost_hi = vec3(1.0, 0.86, 0.90);
-		vec3 ghost_col = mix(ghost_lo, ghost_mid, smoothstep(0.0, 0.55, lum4));
-		ghost_col = mix(ghost_col, ghost_hi, smoothstep(0.55, 1.0, lum4));
-		rgb = mix(rgb, ghost_col, color_mask * 0.84);
+	// Palette slot 1 (Neon HSV hue shift) vs slot 2-4 (Champion Gold / Abyss / Ghost ramps).
+	// Skip rgb2hsv completely for default palette_mode == 0 to cut per-pixel mobile GPU ALU.
+	if (palette_mode != 0) {
+		vec3 hsv = rgb2hsv(rgb);
+		// Preserve neutral dark ink outlines and pure sclera/specular highlights while recoloring pigments cleanly.
+		float color_mask = smoothstep(0.14, 0.34, hsv.y) * smoothstep(0.16, 0.32, hsv.z);
+		if (palette_mode == 1) {
+			vec3 shifted_hsv = vec3(fract(hsv.x + hue_shift), clamp(hsv.y * sat_mult, 0.0, 1.0), clamp(hsv.z * val_mult, 0.0, 1.0));
+			vec3 shifted_rgb = hsv2rgb(shifted_hsv);
+			shifted_rgb = mix(shifted_rgb, shifted_rgb * alt_tint_color.rgb * 1.35, alt_tint_mix);
+			rgb = mix(rgb, shifted_rgb, color_mask);
+		} else if (palette_mode == 2) {
+			float lum = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)) * 1.18, 0.0, 1.0);
+			vec3 gold_shadow = vec3(0.48, 0.26, 0.05);
+			vec3 gold_bright = vec3(1.0, 0.88, 0.34);
+			vec3 gold_tone = mix(gold_shadow, gold_bright, lum);
+			float warm_mask = smoothstep(0.10, 0.26, hsv.z);
+			rgb = mix(rgb, gold_tone, color_mask * warm_mask * 0.86);
+		} else if (palette_mode == 3) {
+			float lum3 = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)) * 1.15, 0.0, 1.0);
+			vec3 abyss_lo = vec3(0.08, 0.06, 0.24);
+			vec3 abyss_mid = vec3(0.42, 0.16, 0.85);
+			vec3 abyss_hi = vec3(0.16, 0.94, 1.0);
+			vec3 abyss_col = mix(abyss_lo, abyss_mid, smoothstep(0.0, 0.55, lum3));
+			abyss_col = mix(abyss_col, abyss_hi, smoothstep(0.55, 1.0, lum3));
+			rgb = mix(rgb, abyss_col, color_mask * 0.88);
+		} else if (palette_mode == 4) {
+			float lum4 = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)) * 1.18, 0.0, 1.0);
+			vec3 ghost_lo = vec3(0.28, 0.36, 0.46);
+			vec3 ghost_mid = vec3(0.68, 0.92, 0.90);
+			vec3 ghost_hi = vec3(1.0, 0.86, 0.90);
+			vec3 ghost_col = mix(ghost_lo, ghost_mid, smoothstep(0.0, 0.55, lum4));
+			ghost_col = mix(ghost_col, ghost_hi, smoothstep(0.55, 1.0, lum4));
+			rgb = mix(rgb, ghost_col, color_mask * 0.84);
+		}
 	}
 
 	// Combat status overlays (pulsing Anchor/Armor sheen, Deep Rage glow, Hit Flash).
@@ -142,13 +146,13 @@ void fragment() {
 	}
 
 	// Subtle cohesive aquatic volume shading (upper dome specular lift + lower collar shadow depth).
-	float dome_hi = smoothstep(0.56, 0.18, uv.y) * smoothstep(0.14, 0.36, hsv.z) * 0.055;
+	float dome_hi = smoothstep(0.56, 0.18, uv.y) * smoothstep(0.14, 0.36, base_v) * 0.055;
 	float collar_sh = smoothstep(0.68, 0.94, uv.y) * 0.12;
 	rgb = rgb * (1.0 - collar_sh) + vec3(dome_hi);
 
 	// Directional underwater caustic shimmer across the upper mantle dome.
 	if (caustic_strength > 0.001) {
-		float c_mask = smoothstep(0.64, 0.08, uv.y) * smoothstep(0.10, 0.35, hsv.z);
+		float c_mask = smoothstep(0.64, 0.08, uv.y) * smoothstep(0.10, 0.35, base_v);
 		float w1 = sin(uv.x * 13.0 + uv.y * 7.0 + TIME * 2.2);
 		float w2 = sin(uv.x * 9.0 - uv.y * 11.0 - TIME * 1.7 + 1.4);
 		float caustic = pow(clamp((w1 * w2) * 0.5 + 0.5, 0.0, 1.0), 3.0);

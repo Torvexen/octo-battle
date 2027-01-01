@@ -217,6 +217,10 @@ var _bgm_http: HTTPRequest = null
 var _bgm_req_id: int = 0
 var _bgm_fetching_path: String = ""
 var _bgm_desired_path: String = ""
+var _use_native_web_bgm: bool = false
+var _native_bgm_url: String = ""
+var _native_bgm_vol: float = -1.0
+var _native_bgm_rate: float = 1.0
 
 
 func _get_music_vol_db() -> float:
@@ -341,6 +345,8 @@ func _make_music_player(node_name: String) -> AudioStreamPlayer:
 func _ready() -> void:
 	_sfx_rng.randomize()
 	_is_web = OS.has_feature("web")
+	if _is_web:
+		_use_native_web_bgm = bool(JavaScriptBridge.eval("!!(window.octoWebBgm && window.octoWebBgm.isSupported && window.octoWebBgm.isSupported())"))
 	_ensure_music_bus()
 	_cached_joypads = Input.get_connected_joypads()
 	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
@@ -515,6 +521,12 @@ func _process(dt: float) -> void:
 
 	var muffle_db: float = lerpf(0.0, -7.5, _muffle_amount) if _is_web else 0.0
 	var user_mus_db: float = _get_music_vol_db()
+	if _use_native_web_bgm:
+		if _web_audio_unlocked:
+			var n_gain: float = maxf(_duck_current, 0.0005)
+			var n_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(n_gain)
+			_native_bgm_sync(clampf(db_to_linear(n_db), 0.0, 1.0), _slowmo_pitch)
+		return
 	var in_fade_gain: float = sin(_xfade_t * PI * 0.5)
 	var out_fade_gain: float = cos(_xfade_t * PI * 0.5)
 
@@ -575,6 +587,58 @@ func _cancel_web_bgm_http() -> void:
 	_bgm_http = null
 
 
+func _get_web_music_url(res_path: String) -> String:
+	var file_name: String = res_path.get_file()
+	var url: String = "music/" + file_name
+	if _is_web:
+		var base_url: String = str(JavaScriptBridge.eval("new URL('music/', window.location.href).href"))
+		if base_url != "" and base_url != "null":
+			url = base_url + file_name
+	return url
+
+
+func _native_bgm_play(res_path: String) -> void:
+	if not _use_native_web_bgm or res_path == "":
+		return
+	var url: String = _get_web_music_url(res_path)
+	var muf_db: float = lerpf(0.0, -7.5, _muffle_amount)
+	var vol_lin: float = clampf(db_to_linear(BASE_BGM_DB + _get_music_vol_db() + muf_db + linear_to_db(maxf(_duck_current, 0.0005))), 0.0, 1.0)
+	var win: JavaScriptObject = JavaScriptBridge.get_interface("window")
+	if win != null and win.octoWebBgm != null:
+		win.octoWebBgm.play(url, vol_lin)
+		_native_bgm_url = url
+		_native_bgm_vol = vol_lin
+		_native_bgm_rate = 1.0
+
+
+func _native_bgm_sync(vol_lin: float, rate: float) -> void:
+	if not _use_native_web_bgm:
+		return
+	var need_vol: bool = absf(vol_lin - _native_bgm_vol) >= 0.015
+	var need_rate: bool = absf(rate - _native_bgm_rate) >= 0.01
+	if not need_vol and not need_rate:
+		return
+	var win: JavaScriptObject = JavaScriptBridge.get_interface("window")
+	if win != null and win.octoWebBgm != null:
+		if need_vol:
+			win.octoWebBgm.setVolume(vol_lin)
+			_native_bgm_vol = vol_lin
+		if need_rate:
+			win.octoWebBgm.setRate(rate)
+			_native_bgm_rate = rate
+
+
+func _native_bgm_stop() -> void:
+	if not _use_native_web_bgm:
+		return
+	var win: JavaScriptObject = JavaScriptBridge.get_interface("window")
+	if win != null and win.octoWebBgm != null:
+		win.octoWebBgm.stop()
+	_native_bgm_url = ""
+	_native_bgm_vol = -1.0
+	_native_bgm_rate = 1.0
+
+
 func _request_web_bgm(res_path: String) -> void:
 	if not _is_web or res_path == "":
 		return
@@ -589,12 +653,7 @@ func _request_web_bgm(res_path: String) -> void:
 	http.request_completed.connect(_on_bgm_http_completed.bind(http, req_id, res_path))
 	add_child(http)
 	_bgm_http = http
-	var file_name: String = res_path.get_file()
-	var url: String = "music/" + file_name
-	if OS.has_feature("web"):
-		var base_url: String = str(JavaScriptBridge.eval("new URL('music/', window.location.href).href"))
-		if base_url != "" and base_url != "null":
-			url = base_url + file_name
+	var url: String = _get_web_music_url(res_path)
 	_bgm_fetching_path = res_path
 	var err: int = http.request(url)
 	if err != OK:
@@ -662,9 +721,15 @@ func play_bgm(track_name: String) -> void:
 		return
 
 	if not _is_music_audible():
+		if _use_native_web_bgm:
+			_native_bgm_stop()
 		for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
 			if p != null:
 				p.stop()
+		return
+
+	if _use_native_web_bgm:
+		_native_bgm_play(str(info.get("base", "")))
 		return
 
 	var base_st: AudioStream = _load_bgm_stream(str(info.get("base", "")))
@@ -678,7 +743,20 @@ func _switch_desktop_bgm_stream(next_st: AudioStream) -> void:
 	if next_st == null or bgm_player == null:
 		return
 	var had_old: bool = bgm_player.playing
-	if had_old:
+	if _is_web:
+		# Avoid decoding two simultaneous OGG streams during crossfade on single-threaded Web exports.
+		if had_old:
+			bgm_player.stop()
+			bgm_player.stream = null
+		if _fade_base_player != null:
+			_fade_base_player.stop()
+			_fade_base_player.stream = null
+		if _fade_intense_player != null:
+			_fade_intense_player.stop()
+			_fade_intense_player.stream = null
+		_xfade_t = 0.62 if had_old else 1.0
+		_fade_old_intensity = 0.0
+	elif had_old:
 		if _fade_base_player != null:
 			_fade_base_player.stop()
 			_fade_base_player.stream = null
@@ -701,7 +779,8 @@ func _switch_desktop_bgm_stream(next_st: AudioStream) -> void:
 	bgm_player.stream = next_st
 	bgm_player.pitch_scale = 1.0
 	var muf_db: float = lerpf(0.0, -7.5, _muffle_amount) if _is_web else 0.0
-	bgm_player.volume_db = (BASE_BGM_DB + _get_music_vol_db() + muf_db) if _xfade_t >= 1.0 else -60.0
+	var start_gain: float = sin(_xfade_t * PI * 0.5)
+	bgm_player.volume_db = (BASE_BGM_DB + _get_music_vol_db() + muf_db + linear_to_db(maxf(start_gain, 0.0005))) if _xfade_t < 1.0 else (BASE_BGM_DB + _get_music_vol_db() + muf_db)
 	bgm_player.play(0.0)
 
 
@@ -710,6 +789,7 @@ func stop_bgm() -> void:
 	_current_bgm = ""
 	_bgm_desired_path = ""
 	_cancel_web_bgm_http()
+	_native_bgm_stop()
 	_climax_active = false
 	_bgm_climax_playing = false
 	_intensity_target = 0.0
@@ -733,6 +813,9 @@ func play_stage_ambience(stage_id: int) -> void:
 		return
 	_current_ambience_stage = sid
 	if _is_web and not _web_audio_unlocked:
+		return
+	# On Android Web, avoid running continuous QOA stream decoders on the single-threaded WASM main thread.
+	if _use_native_web_bgm:
 		return
 	if not _is_sfx_audible() or _ambience_player == null:
 		return
@@ -833,6 +916,22 @@ func refresh_audio_levels() -> void:
 func refresh_bgm_mute() -> void:
 	if bgm_player == null:
 		return
+	if _use_native_web_bgm:
+		if _is_music_audible() and _current_bgm != "" and _web_audio_unlocked:
+			var n_info: Dictionary = BGM_TRACKS.get(_current_bgm, {})
+			var n_key: String = "intense" if (_bgm_climax_playing and str(n_info.get("intense", "")) != "") else "base"
+			var n_path: String = str(n_info.get(n_key, ""))
+			if n_path != "":
+				var n_url: String = _get_web_music_url(n_path)
+				var n_muf: float = lerpf(0.0, -7.5, _muffle_amount)
+				var n_vol: float = clampf(db_to_linear(BASE_BGM_DB + _get_music_vol_db() + n_muf), 0.0, 1.0)
+				if n_url == _native_bgm_url:
+					_native_bgm_sync(n_vol, _slowmo_pitch)
+				else:
+					_native_bgm_play(n_path)
+		else:
+			_native_bgm_stop()
+		return
 	if _is_music_audible():
 		var muffle_db: float = lerpf(0.0, -7.5, _muffle_amount) if _is_web else 0.0
 		var tgt_db: float = BASE_BGM_DB + _get_music_vol_db() + muffle_db
@@ -880,6 +979,9 @@ func set_music_climax(active: bool) -> void:
 	if _is_web and not _web_audio_unlocked:
 		return
 	var target_path: String = int_path if want_climax else str(info.get("base", ""))
+	if _use_native_web_bgm:
+		_native_bgm_play(target_path)
+		return
 	var next_st: AudioStream = _load_bgm_stream(target_path)
 	if next_st != null:
 		_switch_desktop_bgm_stream(next_st)

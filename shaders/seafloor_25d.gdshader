@@ -23,6 +23,7 @@ uniform float climax_heat : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 caustic_color : source_color = vec4(0.76, 0.99, 1.0, 1.0);
 uniform float caustic_strength : hint_range(0.0, 1.0) = 0.24;
 uniform vec4 tint_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform float low_gpu = 0.0;
 
 float caustic_web(vec2 p, float t) {
 	float w1 = sin(p.x * 1.45 + t * 1.15 + sin(p.y * 1.55 - t * 0.85));
@@ -57,9 +58,15 @@ void fragment() {
 
 	// Subtle crisp animated underwater caustics projected onto the floor plane
 	vec2 cp = vec2(tex_world_x / 118.0, (v_lin * 220.0) / 118.0);
-	float c1 = caustic_web(cp + vec2(time * 0.14, -time * 0.10), time * 0.85);
-	float c2 = caustic_web(cp * 1.40 + vec2(-time * 0.11, time * 0.12), time * 1.02 + 1.9);
-	float caustics = clamp((c1 + c2 * 0.82) * 0.62, 0.0, 1.0);
+	float caustics = 0.0;
+	if (low_gpu > 0.5) {
+		float w = sin(cp.x * 1.45 + time * 0.95) * cos(cp.y * 1.60 - time * 0.80);
+		caustics = clamp(pow(w * 0.5 + 0.5, 3.2), 0.0, 1.0);
+	} else {
+		float c1 = caustic_web(cp + vec2(time * 0.14, -time * 0.10), time * 0.85);
+		float c2 = caustic_web(cp * 1.40 + vec2(-time * 0.11, time * 0.12), time * 1.02 + 1.9);
+		caustics = clamp((c1 + c2 * 0.82) * 0.62, 0.0, 1.0);
+	}
 	float c_mask = smoothstep(0.0, 0.16, v_lin) * (1.0 - smoothstep(0.84, 1.0, v_lin) * 0.25);
 	col += caustic_color.rgb * (caustics * caustic_strength * c_mask * (1.0 + climax_heat * 0.20));
 
