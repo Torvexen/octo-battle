@@ -87,6 +87,33 @@ static func trigger_lens_ink(a: BattleArena, col: Color, count: int = 5) -> void
 		a.lens_fx_node.queue_redraw()
 
 
+## Triggers pure-2D anime perimeter speedlines converging around world_pos (Web/iOS safe, zero screen copy).
+static func trigger_speedlines(a: BattleArena, world_pos: Vector2, col: Color, strength: float = 0.65, dur: float = 0.26) -> void:
+	if a._is_resimulating:
+		return
+	a._speedline_center_uv = world_to_screen_uv(a, world_pos)
+	a._speedline_col = col
+	a._speedline_strength = maxf(a._speedline_strength, clampf(strength, 0.1, 1.0))
+	a._speedline_dur = maxf(0.08, dur)
+	a._speedline_timer = maxf(a._speedline_timer, a._speedline_dur)
+	if a.lens_fx_node != null:
+		a.lens_fx_node.visible = true
+		a.lens_fx_node.queue_redraw()
+
+
+## Triggers a subtle screen-edge elemental flash border for crisp impact punch without screen-space shaders.
+static func trigger_edge_flash(a: BattleArena, col: Color, strength: float = 0.36, dur: float = 0.16) -> void:
+	if a._is_resimulating:
+		return
+	a._edge_flash_col = col
+	a._edge_flash_strength = maxf(a._edge_flash_strength, clampf(strength, 0.08, 0.65))
+	a._edge_flash_dur = maxf(0.06, dur)
+	a._edge_flash_timer = maxf(a._edge_flash_timer, a._edge_flash_dur)
+	if a.lens_fx_node != null:
+		a.lens_fx_node.visible = true
+		a.lens_fx_node.queue_redraw()
+
+
 ## Resets all post-processing timers, chromatic aberration, impact frames, and lens ink splatters.
 static func reset_post_fx(a: BattleArena) -> void:
 	a._clear_hitstop_shake()
@@ -97,6 +124,10 @@ static func reset_post_fx(a: BattleArena) -> void:
 	a._vignette_timer = 0.0
 	a._vignette_peak = 0.0
 	a._lens_splats.clear()
+	a._speedline_timer = 0.0
+	a._speedline_strength = 0.0
+	a._edge_flash_timer = 0.0
+	a._edge_flash_strength = 0.0
 	if a.post_fx_rect != null:
 		a.post_fx_rect.visible = false
 	if a.lens_fx_node != null:
@@ -111,7 +142,12 @@ static func trigger_super_finisher(a: BattleArena, attacker: Fighter, defender: 
 	var cname: String = str(attacker.data.get("codename", ""))
 	trigger_impact_frame(a, 0.060, acc, false, 0.012)
 	trigger_shockwave(a, hit_pt, 0.032, 0.68, 0.34)
+	trigger_speedlines(a, hit_pt, acc, 0.92, 0.36)
+	trigger_edge_flash(a, acc, 0.44, 0.20)
+	if a.stage != null:
+		a.stage.pulse_mood_light(acc, 0.55, 0.45)
 	a.vfx.spawn("counter_flash", hit_pt, acc)
+	a.vfx.spawn("hit_crit_burst", hit_pt, acc)
 	a.vfx.spawn("super_ring", hit_pt, acc)
 	a.dramatic_zoom = maxf(a.dramatic_zoom, 0.24)
 	a.stage.scatter_wildlife(hit_pt, 1.35)
@@ -181,6 +217,15 @@ static func step_post_fx(a: BattleArena, dt: float) -> void:
 			var vig_k: float = clampf(a._vignette_timer / maxf(0.01, a._vignette_dur), 0.0, 1.0)
 			a.post_fx_mat.set_shader_parameter("vignette_strength", a._vignette_peak * vig_k)
 
+	if a._speedline_timer > 0.0:
+		a._speedline_timer = maxf(0.0, a._speedline_timer - dt)
+		if a._speedline_timer <= 0.0:
+			a._speedline_strength = 0.0
+	if a._edge_flash_timer > 0.0:
+		a._edge_flash_timer = maxf(0.0, a._edge_flash_timer - dt)
+		if a._edge_flash_timer <= 0.0:
+			a._edge_flash_strength = 0.0
+
 	var ls_i: int = a._lens_splats.size() - 1
 	while ls_i >= 0:
 		var ls: Dictionary = a._lens_splats[ls_i]
@@ -189,7 +234,7 @@ static func step_post_fx(a: BattleArena, dt: float) -> void:
 			a._lens_splats.remove_at(ls_i)
 		ls_i -= 1
 	if a.lens_fx_node != null:
-		var has_lens: bool = not a._lens_splats.is_empty()
+		var has_lens: bool = (not a._lens_splats.is_empty()) or a._speedline_timer > 0.0 or a._edge_flash_timer > 0.0
 		a.lens_fx_node.visible = has_lens
 		if has_lens:
 			a.lens_fx_node.queue_redraw()

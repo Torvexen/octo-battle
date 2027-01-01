@@ -153,6 +153,15 @@ var _vignette_timer: float = 0.0
 var _vignette_peak: float = 0.0
 var _vignette_dur: float = 0.35
 var _lens_splats: Array[Dictionary] = []
+var _speedline_timer: float = 0.0
+var _speedline_dur: float = 0.28
+var _speedline_col: Color = Color("#fde047")
+var _speedline_center_uv: Vector2 = Vector2(0.5, 0.5)
+var _speedline_strength: float = 0.0
+var _edge_flash_timer: float = 0.0
+var _edge_flash_dur: float = 0.16
+var _edge_flash_col: Color = Color.WHITE
+var _edge_flash_strength: float = 0.0
 var _hitstop_defender: Fighter = null
 var _hitstop_shake_amp: float = 0.0
 var _hitstop_osc_t: float = 0.0
@@ -1582,6 +1591,10 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		var parry_pt: Vector2 = defender.position.lerp(attacker.position, 0.42) + Vector2(0.0, -56.0)
 		_trigger_impact_frame(0.040, Color("#38bdf8"), false, 0.007)
 		_trigger_shockwave(parry_pt, 0.022, 0.44, 0.24)
+		_trigger_speedlines(parry_pt, Color("#38bdf8"), 0.72, 0.26)
+		_trigger_edge_flash(Color("#fef08a"), 0.36, 0.16)
+		if not _is_resimulating:
+			stage.pulse_mood_light(Color("#38bdf8"), 0.38, 0.32)
 		SfxPlayer.play_announcer("parry")
 		SfxPlayer.play_impact_sweetener(0.90, parry_pt.x)
 		SfxPlayer.duck_music(0.42, 0.50)
@@ -1669,8 +1682,13 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			vfx.spawn("hit_heavy" if is_heavy else "hit_light", hit_pt, attacker.data["colors"]["accent"])
 		if is_gc:
 			vfx.spawn("guard_crush_burst", hit_pt, Color("#fb7185"))
+			vfx.spawn("hit_crit_burst", hit_pt, Color("#fb7185"))
 			_trigger_impact_frame(0.055, Color("#fb7185"), false, 0.008)
 			_trigger_shockwave(hit_pt, 0.018, 0.36, 0.24)
+			_trigger_speedlines(hit_pt, Color("#fb7185"), 0.84, 0.30)
+			_trigger_edge_flash(Color("#fb7185"), 0.40, 0.18)
+			if not _is_resimulating:
+				stage.pulse_mood_light(Color("#fb7185"), 0.42, 0.36)
 			stage.add_battle_scar(defender.position.x, "crater", Color("#fb7185"), 0.95)
 			BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_guard_crush"), Color("#fb7185"), hit_pt.x, "", 0.72, kb_dir)
 			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#fb7185"), 0.28, 0.50)
@@ -1679,8 +1697,13 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 				stage.scatter_wildlife(hit_pt, 1.0)
 		elif is_punish:
 			vfx.spawn("counter_flash", hit_pt, Color("#ff4d6d"))
+			vfx.spawn("hit_crit_burst", hit_pt, Color("#ff4d6d"))
 			_trigger_impact_frame(0.052, Color("#ff4d6d"), false, 0.008)
 			_trigger_shockwave(hit_pt, 0.024, 0.44, 0.26)
+			_trigger_speedlines(hit_pt, Color("#ff4d6d"), 0.84, 0.30)
+			_trigger_edge_flash(Color("#ff4d6d"), 0.40, 0.18)
+			if not _is_resimulating:
+				stage.pulse_mood_light(Color("#ff4d6d"), 0.42, 0.36)
 			stage.add_battle_scar(defender.position.x, "scorch" if atk_style in ["fire", "blue_ringed"] else "crater", Color("#ff4d6d"), 1.0)
 			BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_punish"), Color("#ff4d6d"), hit_pt.x, "", 0.76, kb_dir)
 			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#ff4d6d"), 0.28, 0.52)
@@ -1689,8 +1712,13 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 				stage.scatter_wildlife(hit_pt, 1.05)
 		elif is_heavy and is_counter:
 			vfx.spawn("counter_flash", hit_pt, Color("#fde047"))
+			vfx.spawn("hit_crit_burst", hit_pt, Color("#fde047"))
 			_trigger_impact_frame(0.050, Color("#fde047"), false, 0.007)
 			_trigger_shockwave(hit_pt, 0.024, 0.42, 0.26)
+			_trigger_speedlines(hit_pt, Color("#fde047"), 0.84, 0.30)
+			_trigger_edge_flash(Color("#fde047"), 0.40, 0.18)
+			if not _is_resimulating:
+				stage.pulse_mood_light(Color("#fde047"), 0.42, 0.36)
 			stage.add_battle_scar(defender.position.x, "scorch" if atk_style in ["fire", "blue_ringed"] else "crater", attacker.data["colors"]["accent"], 0.95)
 			BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_counter"), Color("#fde047"), hit_pt.x, "", 0.72, kb_dir)
 			BattleCinematics.trigger_sumi_wash(self, hit_pt, Color("#fde047"), 0.28, 0.56)
@@ -1698,6 +1726,7 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			if not _is_resimulating:
 				stage.scatter_wildlife(hit_pt, 1.0)
 		elif is_heavy or is_super:
+			var heavy_acc: Color = attacker.data["colors"]["accent"]
 			if not _is_resimulating:
 				stage.scatter_wildlife(hit_pt, 0.75)
 			if is_super:
@@ -1706,6 +1735,11 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 				# Skip full-screen hint_screen_texture copy on routine Heavy hits in WebGL to save mobile RAM/bandwidth.
 				if not OS.has_feature("web"):
 					_trigger_shockwave(hit_pt, 0.014, 0.30, 0.18)
+				vfx.spawn("hit_crit_burst", hit_pt, heavy_acc)
+				_trigger_speedlines(hit_pt, heavy_acc, 0.48, 0.19)
+				_trigger_edge_flash(heavy_acc, 0.24, 0.13)
+				if not _is_resimulating:
+					stage.pulse_mood_light(heavy_acc, 0.24, 0.24)
 				SfxPlayer.play_impact_sweetener(0.75, hit_pt.x)
 		if is_heavy and active_stage_id == GameState.StageId.SUNKEN_GALLEON:
 			for _ci in range(5):
@@ -1741,6 +1775,10 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 				stage.scatter_wildlife(hit_pt, 1.4)
 			_trigger_impact_frame(0.085 if is_match_ko else 0.055, attacker.data["colors"]["accent"], is_match_ko, 0.016 if is_match_ko else 0.010)
 			_trigger_shockwave(hit_pt, 0.038 if is_match_ko else 0.026, 0.85, 0.42)
+			_trigger_speedlines(hit_pt, attacker.data["colors"]["accent"], 1.0, 0.48)
+			_trigger_edge_flash(Color("#ffd166"), 0.52, 0.24)
+			if not _is_resimulating:
+				stage.pulse_mood_light(attacker.data["colors"]["accent"], 0.68, 0.80)
 			_trigger_lens_ink(attacker.data["colors"]["ink"], 7 if is_match_ko else 4)
 			ko_focus_timer = 0.95 if is_match_ko else 0.78
 			ko_focus_pos = hit_pt
@@ -1800,6 +1838,10 @@ func _on_super_triggered(attacker: Fighter) -> void:
 	var sup_pt: Vector2 = attacker.position + Vector2(0.0, -56.0)
 	_trigger_shockwave(sup_pt, 0.026, 0.68, 0.32)
 	_trigger_impact_frame(0.038, attacker.data["colors"]["accent"], false, 0.007)
+	_trigger_speedlines(sup_pt, attacker.data["colors"]["accent"], 0.92, 0.38)
+	_trigger_edge_flash(attacker.data["colors"]["accent"], 0.44, 0.22)
+	if not _is_resimulating:
+		stage.pulse_mood_light(attacker.data["colors"]["accent"], 0.58, 0.62)
 	_trigger_lens_ink(attacker.data["colors"]["ink"], 3)
 	if not _is_resimulating:
 		stage.scatter_wildlife(sup_pt, 1.35)
@@ -2190,6 +2232,14 @@ func _trigger_lens_ink(col: Color, count: int = 5) -> void:
 	BattlePostFX.trigger_lens_ink(self, col, count)
 
 
+func _trigger_speedlines(world_pos: Vector2, col: Color, strength: float = 0.65, dur: float = 0.26) -> void:
+	BattlePostFX.trigger_speedlines(self, world_pos, col, strength, dur)
+
+
+func _trigger_edge_flash(col: Color, strength: float = 0.36, dur: float = 0.16) -> void:
+	BattlePostFX.trigger_edge_flash(self, col, strength, dur)
+
+
 func _reset_post_fx() -> void:
 	BattlePostFX.reset_post_fx(self)
 
@@ -2323,10 +2373,54 @@ class _LensInkCanvas extends Control:
 	var arena: BattleArena = null
 
 	func _draw() -> void:
-		if arena == null or GameState.tex_ink_blot == null:
+		if arena == null:
 			return
 		var sz: Vector2 = size
 		if sz.x < 10.0 or sz.y < 10.0:
+			return
+
+		# 1. Pure-2D Anime Perimeter Speedlines (elliptical clear zone protects center combat clarity)
+		if arena._speedline_timer > 0.0:
+			var sp_k: float = clampf(arena._speedline_timer / maxf(arena._speedline_dur, 0.01), 0.0, 1.0)
+			var sp_a: float = pow(sp_k, 0.65) * arena._speedline_strength
+			var ctr := Vector2(arena._speedline_center_uv.x * sz.x, arena._speedline_center_uv.y * sz.y)
+			var rx: float = sz.x * 0.42
+			var ry: float = sz.y * 0.40
+			var max_len: float = sz.length() * 0.78
+			var ray_cnt: int = 18 if OS.has_feature("web") else 28
+			var spin_off: float = (1.0 - sp_k) * 0.12
+			var s_col: Color = arena._speedline_col
+			for i in range(ray_cnt):
+				var ang: float = float(i) * (TAU / float(ray_cnt)) + spin_off
+				var dx: float = cos(ang)
+				var dy: float = sin(ang)
+				var edge_dist: float = 1.0 / maxf(sqrt((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry)), 0.0001)
+				var inner_r: float = edge_dist * (0.94 + 0.08 * sin(float(i) * 3.7))
+				var p_in: Vector2 = ctr + Vector2(dx, dy) * inner_r
+				var p_out: Vector2 = ctr + Vector2(dx, dy) * (edge_dist + max_len)
+				var perp := Vector2(-dy, dx)
+				var hw: float = lerpf(16.0, 38.0, 0.5 + 0.5 * sin(float(i) * 2.3)) * (0.68 + 0.32 * sp_k)
+				var tri := PackedVector2Array([p_in, p_out + perp * hw, p_out - perp * hw])
+				var col_r: Color = Color(1.0, 1.0, 1.0, sp_a * 0.50) if (i % 3 == 0) else Color(s_col.r, s_col.g, s_col.b, sp_a * 0.44)
+				draw_colored_polygon(tri, col_r)
+
+		# 2. Feathered Screen-Edge Elemental Flash Blooms (soft organic glow, zero boxy seams)
+		if arena._edge_flash_timer > 0.0 and GameState.tex_glow != null:
+			var ef_k: float = clampf(arena._edge_flash_timer / maxf(arena._edge_flash_dur, 0.01), 0.0, 1.0)
+			var ef_a: float = minf(0.42, arena._edge_flash_strength) * ef_k
+			var ec: Color = arena._edge_flash_col
+			var cg: float = minf(sz.x, sz.y) * 0.52
+			var bloom_c := Color(ec.r, ec.g, ec.b, ef_a * 0.85)
+			for corner in [Vector2.ZERO, Vector2(sz.x, 0.0), Vector2(0.0, sz.y), sz]:
+				draw_texture_rect(GameState.tex_glow, Rect2(corner.x - cg, corner.y - cg, cg * 2.0, cg * 2.0), false, bloom_c)
+			var ew: float = sz.x * 0.22
+			var eh: float = sz.y * 0.38
+			var side_c := Color(ec.r, ec.g, ec.b, ef_a * 0.55)
+			draw_texture_rect(GameState.tex_glow, Rect2(-ew, sz.y * 0.5 - eh, ew * 2.0, eh * 2.0), false, side_c)
+			draw_texture_rect(GameState.tex_glow, Rect2(sz.x - ew, sz.y * 0.5 - eh, ew * 2.0, eh * 2.0), false, side_c)
+
+		# 3. Edge-Anchored Camera Lens Ink Splatters
+		if GameState.tex_ink_blot == null:
 			return
 		for ls in arena._lens_splats:
 			var age: float = float(ls["age"])

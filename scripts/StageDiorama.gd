@@ -27,6 +27,10 @@ var cam_y: float = 360.0
 var climax_heat: float = 0.0
 var boss_phase2: bool = false
 var _phase2_blend: float = 0.0
+var _mood_tint: Color = Color.WHITE
+var _mood_str: float = 0.0
+var _mood_timer: float = 0.0
+var _mood_dur: float = 0.40
 
 var tex_bg: Texture2D = null
 var tex_fg: Texture2D = null
@@ -77,9 +81,9 @@ static func _get_stage_config(p_stage_id: int) -> Dictionary:
 				"sky_top": Color("#052c38"),
 				"sky_bot": Color("#0b3a44"),
 				"ray_col": Color(0.42, 0.98, 0.92, 1.0),
-				"ray_int": 0.15,
+				"ray_int": 0.20,
 				"caustic_col": Color(0.42, 0.99, 0.90, 1.0),
-				"caustic_str": 0.22,
+				"caustic_str": 0.27,
 				"kelp_mod": Color(0.46, 0.76, 0.70, 0.68),
 				"fg_alpha": 0.52,
 				"wildlife": "temple",
@@ -95,9 +99,9 @@ static func _get_stage_config(p_stage_id: int) -> Dictionary:
 				"sky_top": Color("#05081d"),
 				"sky_bot": Color("#09112c"),
 				"ray_col": Color(0.44, 0.58, 1.0, 1.0),
-				"ray_int": 0.12,
+				"ray_int": 0.17,
 				"caustic_col": Color(0.28, 0.90, 1.0, 1.0),
-				"caustic_str": 0.14,
+				"caustic_str": 0.20,
 				"kelp_mod": Color(0.44, 0.60, 0.94, 0.68),
 				"fg_alpha": 0.58,
 				"wildlife": "trench",
@@ -113,9 +117,9 @@ static func _get_stage_config(p_stage_id: int) -> Dictionary:
 				"sky_top": Color("#08161e"),
 				"sky_bot": Color("#07151a"),
 				"ray_col": Color(0.32, 0.96, 0.78, 1.0),
-				"ray_int": 0.15,
+				"ray_int": 0.21,
 				"caustic_col": Color(0.30, 0.95, 0.76, 1.0),
-				"caustic_str": 0.18,
+				"caustic_str": 0.24,
 				"kelp_mod": Color(0.24, 0.56, 0.48, 0.64),
 				"fg_alpha": 0.62,
 				"wildlife": "galleon",
@@ -131,9 +135,9 @@ static func _get_stage_config(p_stage_id: int) -> Dictionary:
 				"sky_top": Color("#051224"),
 				"sky_bot": Color("#080d1e"),
 				"ray_col": Color(0.40, 0.84, 0.98, 1.0),
-				"ray_int": 0.14,
+				"ray_int": 0.19,
 				"caustic_col": Color(0.56, 0.44, 1.0, 1.0),
-				"caustic_str": 0.16,
+				"caustic_str": 0.22,
 				"kelp_mod": Color(0.26, 0.20, 0.46, 0.60),
 				"fg_alpha": 0.58,
 				"wildlife": "throne",
@@ -149,9 +153,9 @@ static func _get_stage_config(p_stage_id: int) -> Dictionary:
 				"sky_top": Color("#084f6b"),
 				"sky_bot": Color("#0d586e"),
 				"ray_col": Color(0.68, 0.99, 1.0, 1.0),
-				"ray_int": 0.16,
+				"ray_int": 0.23,
 				"caustic_col": Color(0.78, 0.99, 1.0, 1.0),
-				"caustic_str": 0.24,
+				"caustic_str": 0.30,
 				"kelp_mod": Color(0.72, 0.88, 0.86, 0.76),
 				"fg_alpha": 0.56,
 				"wildlife": "reef",
@@ -557,11 +561,30 @@ func set_climax_heat(heat: float) -> void:
 	climax_heat = clampf(heat, 0.0, 1.0)
 
 
+## Pulses elemental mood lighting across underwater god-rays and seafloor caustics on big impacts.
+func pulse_mood_light(col: Color, strength: float = 0.40, dur: float = 0.40) -> void:
+	var eff_dur: float = maxf(0.08, dur)
+	var cur_k: float = clampf(_mood_timer / maxf(_mood_dur, 0.01), 0.0, 1.0) * _mood_str
+	var new_s: float = clampf(strength, 0.0, 0.90)
+	if cur_k > new_s * 0.65:
+		_mood_tint = _mood_tint.lerp(col, 0.55)
+		_mood_str = maxf(_mood_str, new_s)
+	else:
+		_mood_tint = col
+		_mood_str = new_s
+	_mood_dur = maxf(_mood_dur * cur_k, eff_dur)
+	_mood_timer = maxf(_mood_timer, eff_dur)
+
+
 ## Advances diorama wildlife motion, kelp shockwave decay, Phase 2 blending, and shader uniforms.
 func step(dt: float) -> void:
 	if not active or paused:
 		return
 	time += dt
+	if _mood_timer > 0.0:
+		_mood_timer = maxf(0.0, _mood_timer - dt)
+		if _mood_timer <= 0.0:
+			_mood_str = 0.0
 	var target_p2: float = 1.0 if (stage_id == GameState.StageId.KRAKEN_THRONE and boss_phase2) else 0.0
 	_phase2_blend = lerpf(_phase2_blend, target_p2, clampf(dt * 2.5, 0.0, 1.0))
 
@@ -660,12 +683,21 @@ func _sync_node_positions() -> void:
 
 func _sync_uniforms() -> void:
 	var p2: float = _phase2_blend
+	var mood_k: float = clampf(_mood_timer / maxf(_mood_dur, 0.01), 0.0, 1.0) * _mood_str
+	var cl_k: float = clampf((climax_heat - 0.35) / 0.65, 0.0, 1.0)
 	if _godrays_mat != null:
 		var rc: Color = _cfg.get("ray_col", Color(0.68, 0.99, 1.0, 1.0))
-		var ri: float = float(_cfg.get("ray_int", 0.16))
+		var ri: float = float(_cfg.get("ray_int", 0.20))
 		if stage_id == GameState.StageId.KRAKEN_THRONE and p2 > 0.005:
 			rc = rc.lerp(Color(1.0, 0.32, 0.34, 1.0), p2)
-			ri = lerpf(ri, 0.22, p2)
+			ri = lerpf(ri, 0.26, p2)
+		if cl_k > 0.01:
+			var cl_ray: Color = Color(1.0, 0.44, 0.50, 1.0) if stage_id == GameState.StageId.KRAKEN_THRONE else Color(1.0, 0.86, 0.52, 1.0)
+			rc = rc.lerp(cl_ray, cl_k * 0.28)
+			ri += cl_k * 0.04
+		if mood_k > 0.005:
+			rc = rc.lerp(_mood_tint, minf(0.68, mood_k * 1.15))
+			ri = minf(0.38, ri + mood_k * 0.14)
 		_godrays_mat.set_shader_parameter("ray_color", rc)
 		_godrays_mat.set_shader_parameter("intensity", ri)
 		_godrays_mat.set_shader_parameter("cam_x", cam_x)
@@ -677,6 +709,12 @@ func _sync_uniforms() -> void:
 		if stage_id == GameState.StageId.KRAKEN_THRONE and p2 > 0.005:
 			cc = cc.lerp(Color(1.0, 0.34, 0.30, 1.0), p2)
 			ft = Color.WHITE.lerp(Color(1.0, 0.72, 0.74, 1.0), p2)
+		if cl_k > 0.01:
+			var cl_floor: Color = Color(1.0, 0.78, 0.80, 1.0) if stage_id == GameState.StageId.KRAKEN_THRONE else Color(1.0, 0.92, 0.80, 1.0)
+			ft = ft.lerp(cl_floor, cl_k * 0.18)
+		if mood_k > 0.005:
+			cc = cc.lerp(_mood_tint, minf(0.65, mood_k * 1.1))
+			ft = ft.lerp(_mood_tint.lerp(Color.WHITE, 0.42), minf(0.45, mood_k * 0.80))
 		_floor_mat.set_shader_parameter("caustic_color", cc)
 		_floor_mat.set_shader_parameter("tint_color", ft)
 		_floor_mat.set_shader_parameter("cam_x", cam_x)

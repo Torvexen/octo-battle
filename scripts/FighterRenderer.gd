@@ -658,17 +658,28 @@ func draw_base_aura(f: Fighter) -> void:
 			var gr_af: float = 48.0 * s
 			f.draw_texture_rect(glow_tex, Rect2(rel.x - gr_af, rel.y - 46.0 * s - gr_af, gr_af * 2.0, gr_af * 2.0), false, Color(tint_c.r, tint_c.g, tint_c.b, a * 0.65))
 
-	# Soft feathered underwater seafloor shadow
+	# 2-layer grounded underwater contact shadow (wide soft penumbra + crisp inner core)
 	var h_above: float = maxf(0.0, Fighter.FLOOR_Y - f.position.y)
 	var sh_scale: float = clampf(1.0 - h_above / 450.0, 0.35, 1.0)
 	if glow_tex != null:
-		var sw_sh: float = 165.0 * sh_scale * s
-		var sh_sh: float = 46.0 * sh_scale * s
-		f.draw_texture_rect(glow_tex, Rect2(-sw_sh * 0.5, h_above - sh_sh * 0.5, sw_sh, sh_sh), false, Color(0.0, 0.03, 0.08, 0.62 * sh_scale))
+		var sw_sh: float = 186.0 * sh_scale * s
+		var sh_sh: float = 52.0 * sh_scale * s
+		f.draw_texture_rect(glow_tex, Rect2(-sw_sh * 0.5, h_above - sh_sh * 0.5, sw_sh, sh_sh), false, Color(0.0, 0.025, 0.075, 0.60 * sh_scale))
+		var cw_sh: float = 112.0 * sh_scale * s
+		var ch_sh: float = 26.0 * sh_scale * s
+		f.draw_texture_rect(glow_tex, Rect2(-cw_sh * 0.5, h_above - ch_sh * 0.5, cw_sh, ch_sh), false, Color(0.0, 0.015, 0.045, 0.78 * sh_scale))
 	else:
 		f.draw_set_transform(Vector2(0.0, h_above), 0.0, Vector2(sh_scale * s, sh_scale * 0.28 * s))
 		f.draw_circle(Vector2.ZERO, 62.0, Color(0.0, 0.04, 0.10, 0.42 * sh_scale))
 		f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Elemental seafloor glow pool when attacking, enraged, or Super Ready
+	if glow_tex != null and f.state != Fighter.State.KO and (f.state == Fighter.State.ATTACK_ACTIVE or f.rage_active or f.ink >= Fighter.INK_MAX):
+		var eg_col: Color = colors["accent"]
+		var eg_a: float = (0.30 if f.state == Fighter.State.ATTACK_ACTIVE else (0.24 if f.rage_active else 0.18)) * sh_scale
+		var eg_w: float = 176.0 * sh_scale * s
+		var eg_h: float = 40.0 * sh_scale * s
+		f.draw_texture_rect(glow_tex, Rect2(-eg_w * 0.5, h_above - eg_h * 0.5, eg_w, eg_h), false, Color(eg_col.r, eg_col.g, eg_col.b, eg_a))
 
 	# Cohesive grounded suction-brace aura during CROUCH_ANCHOR (replaces noisy individual foot rings)
 	if f.is_anchored() and f.state != Fighter.State.KO:
@@ -1305,6 +1316,44 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 		if GameState.tex_spark_star != null:
 			var gls: float = 16.0 * s
 			canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(b_center.x - 26.0 * s - gls, b_center.y - 28.0 * s - gls, gls * 2.0, gls * 2.0), false, Color(1.0, 1.0, 1.0, 0.85))
+
+	# Hitstun / Knockdown directional water & sweat recoil droplets (deterministic anim_time math)
+	if f.state in [Fighter.State.HITSTUN, Fighter.State.KNOCKDOWN]:
+		var back_d: float = -float(f.facing)
+		for dr_i in range(3):
+			var ph: float = fposmod(f.anim_time * 3.8 + float(dr_i) * 0.33, 1.0)
+			var dx: float = back_d * (22.0 + ph * (34.0 + float(dr_i) * 9.0)) * s
+			var dy: float = (-18.0 - float(dr_i) * 10.0 - sin(ph * PI) * 18.0 + ph * 22.0) * s
+			var dp: Vector2 = mantle_pos + Vector2(dx, dy)
+			var dr: float = lerpf(5.8, 2.2, ph) * s
+			var da: float = (1.0 - ph * 0.85) * 0.90
+			canvas.draw_line(dp - Vector2(back_d * 8.0 * s, -3.0 * s), dp, Color(0.84, 0.96, 1.0, da * 0.72), 2.4 * s, aa)
+			canvas.draw_circle(dp, dr, Color(0.95, 0.99, 1.0, da))
+
+	# Hydrodynamic cavitation wake arcs during Jet Dash or high-speed lunges
+	if (f.state == Fighter.State.JET_DASH or absf(f.velocity.x) > 370.0) and f.state != Fighter.State.KO:
+		var trail_d: float = -signf(f.velocity.x) if absf(f.velocity.x) > 10.0 else -float(f.facing)
+		var wk_acc: Color = colors["accent"].lerp(Color("#e0f2fe"), 0.55)
+		for wk_i in range(3):
+			var wy: float = (-32.0 - float(wk_i) * 24.0) * s + bob_y * 0.5
+			var wx: float = trail_d * (34.0 + float(wk_i) * 18.0 + fmod(f.anim_time * 180.0 + float(wk_i) * 14.0, 26.0)) * s
+			var wl: float = (34.0 + float(wk_i) * 10.0) * s
+			var wa: float = 0.62 - float(wk_i) * 0.14
+			canvas.draw_line(Vector2(wx, wy), Vector2(wx + trail_d * wl, wy + (float(wk_i - 1) * 4.0) * s), Color(wk_acc.r, wk_acc.g, wk_acc.b, wa), (3.4 - float(wk_i) * 0.7) * s, aa)
+			canvas.draw_line(Vector2(wx, wy), Vector2(wx + trail_d * wl * 0.55, wy), Color(1.0, 1.0, 1.0, wa * 0.85), 1.6 * s, aa)
+
+	# Orbiting golden-cyan KO stars halo above defeated fighter
+	if f.state == Fighter.State.KO:
+		var ko_halo_c: Vector2 = mantle_pos + Vector2(0.0, -34.0 * s)
+		for st_i in range(3):
+			var ang_s: float = f.anim_time * 3.2 + float(st_i) * (TAU / 3.0)
+			var sp_s: Vector2 = ko_halo_c + Vector2(cos(ang_s) * 36.0 * s, sin(ang_s) * 11.0 * s)
+			var sc_c: Color = Color("#ffd166") if st_i % 2 == 0 else Color("#7dd3fc")
+			if GameState.tex_spark_star != null:
+				var sr_k: float = (13.0 if sin(ang_s) >= 0.0 else 9.5) * s
+				canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(sp_s.x - sr_k, sp_s.y - sr_k, sr_k * 2.0, sr_k * 2.0), false, sc_c)
+			else:
+				canvas.draw_circle(sp_s, 4.5 * s, sc_c)
 
 	# Player tag badge above head (P1 / P2 / CPU) - hidden in non-combat UI showcases
 	if not f.preview_mode:

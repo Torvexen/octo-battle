@@ -198,10 +198,44 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 				})
 			rings.append({"pos": pos, "r": 16.0, "max_r": 152.0, "col": Color("#fb7185"), "life": 0.30, "age": 0.0, "w": 8.0})
 			rings.append({"pos": pos, "r": 10.0, "max_r": 102.0, "col": Color("#fef08a"), "life": 0.22, "age": 0.0, "w": 4.5})
+		"hit_crit_burst":
+			var ca_cr: float = GameState.vrandf_range(-0.45, 0.45)
+			_spawn_slash(pos, col, 168.0, 26.0, ca_cr, 0.19, false)
+			_spawn_slash(pos, Color.WHITE, 146.0, 16.0, ca_cr + PI * 0.5, 0.16, true)
+			_spawn_light_pulse(pos, col, 150.0, 0.40, 0.22)
+			rings.append({"pos": pos, "r": 12.0, "max_r": 108.0, "col": Color.WHITE, "life": 0.18, "age": 0.0, "w": 5.0})
+			rings.append({"pos": pos, "r": 18.0, "max_r": 138.0, "col": col, "life": 0.24, "age": 0.0, "w": 4.2})
+			for cb_cr in range(6):
+				var ba_cr: float = GameState.vrandf() * TAU
+				particles.append({
+					"pos": pos + Vector2(cos(ba_cr), sin(ba_cr)) * GameState.vrandf_range(6.0, 18.0),
+					"vel": Vector2(cos(ba_cr), sin(ba_cr)) * GameState.vrandf_range(120.0, 290.0) + Vector2(0.0, -55.0),
+					"r": GameState.vrandf_range(4.0, 8.5),
+					"col": Color("#e0f2fe") if cb_cr % 2 == 0 else col.lightened(0.35),
+					"life": GameState.vrandf_range(0.24, 0.42),
+					"age": 0.0,
+					"mode": "bubble",
+				})
+		"water_splash":
+			rings.append({"pos": pos, "r": 10.0, "max_r": 64.0, "col": col.lightened(0.30), "life": 0.22, "age": 0.0, "w": 4.0})
+			for ws_i in range(6):
+				var wa_s: float = GameState.vrandf_range(-PI * 0.90, -PI * 0.10)
+				particles.append({
+					"pos": pos + Vector2(GameState.vrandf_range(-16.0, 16.0), GameState.vrandf_range(-4.0, 2.0)),
+					"vel": Vector2(cos(wa_s), sin(wa_s)) * GameState.vrandf_range(95.0, 220.0),
+					"r": GameState.vrandf_range(4.0, 8.0),
+					"col": Color("#e0f2fe") if ws_i % 2 == 0 else col,
+					"life": GameState.vrandf_range(0.24, 0.40),
+					"age": 0.0,
+					"mode": "bubble" if ws_i % 3 == 0 else "droplet",
+				})
 		"block":
-			rings.append({"pos": pos, "r": 14.0, "max_r": 72.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.5})
-			starbursts.append({"pos": pos, "r": 32.0, "col": col, "life": 0.14, "age": 0.0, "rot": 0.0, "pts": 4})
-			_spawn_streaks(pos, col, 7, 220.0)
+			rings.append({"pos": pos, "r": 14.0, "max_r": 74.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.5})
+			rings.append({"pos": pos, "r": 8.0, "max_r": 50.0, "col": Color("#e0f2fe"), "life": 0.16, "age": 0.0, "w": 3.2})
+			_spawn_slash(pos, col.lightened(0.35), 96.0, 20.0, -0.78, 0.15, false)
+			_spawn_slash(pos, Color.WHITE, 82.0, 14.0, 0.78, 0.13, true)
+			starbursts.append({"pos": pos, "r": 34.0, "col": col, "life": 0.14, "age": 0.0, "rot": 0.0, "pts": 4})
+			_spawn_streaks(pos, col, 7, 230.0)
 		"ring":
 			rings.append({"pos": pos, "r": 12.0, "max_r": 84.0, "col": col, "life": 0.26, "age": 0.0, "w": 5.0})
 		"overhead_flash":
@@ -268,6 +302,17 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 					"life": GameState.vrandf_range(0.26, 0.44),
 					"age": 0.0,
 					"mode": "dust",
+				})
+			for lb_i in range(4):
+				var l_ang: float = GameState.vrandf_range(-PI * 0.88, -PI * 0.12)
+				particles.append({
+					"pos": pos + Vector2(GameState.vrandf_range(-18.0, 18.0), -2.0),
+					"vel": Vector2(cos(l_ang), sin(l_ang)) * GameState.vrandf_range(75.0, 185.0),
+					"r": GameState.vrandf_range(3.8, 7.2),
+					"col": Color("#e0f2fe") if lb_i % 2 == 0 else col.lightened(0.32),
+					"life": GameState.vrandf_range(0.24, 0.42),
+					"age": 0.0,
+					"mode": "bubble" if lb_i < 2 else "droplet",
 				})
 		"cast_fire":
 			rings.append({"pos": pos, "r": 8.0, "max_r": 46.0, "col": Color("#fb923c"), "life": 0.16, "age": 0.0, "w": 4.5})
@@ -625,9 +670,12 @@ func _draw() -> void:
 			var floor_d: float = Fighter.FLOOR_Y - dl_p.y
 			if floor_d >= -30.0 and floor_d <= 220.0:
 				var refl_k: float = clampf(1.0 - maxf(0.0, floor_d) / 220.0, 0.0, 1.0)
-				var rx: float = dl_r * 0.92
-				var ry: float = dl_r * 0.22
-				draw_texture_rect(GameState.tex_glow, Rect2(dl_p.x - rx, Fighter.FLOOR_Y - ry * 0.65, rx * 2.0, ry * 2.0), false, Color(dl_c.r, dl_c.g, dl_c.b, dl_a * 0.68 * refl_k))
+				var rx: float = dl_r * 0.96
+				var ry: float = dl_r * 0.24
+				draw_texture_rect(GameState.tex_glow, Rect2(dl_p.x - rx, Fighter.FLOOR_Y - ry * 0.65, rx * 2.0, ry * 2.0), false, Color(dl_c.r, dl_c.g, dl_c.b, dl_a * 0.72 * refl_k))
+				var crx: float = rx * 0.55
+				var cry: float = dl_r * 0.14
+				draw_texture_rect(GameState.tex_glow, Rect2(dl_p.x - crx, Fighter.FLOOR_Y - cry * 0.60, crx * 2.0, cry * 2.0), false, Color(minf(1.0, dl_c.r + 0.35), minf(1.0, dl_c.g + 0.35), minf(1.0, dl_c.b + 0.35), dl_a * 0.56 * refl_k))
 		for lp in light_pulses:
 			var lpt: float = clampf(float(lp["age"]) / float(lp["life"]), 0.0, 1.0)
 			var lpp: Vector2 = Vector2(lp["pos"])

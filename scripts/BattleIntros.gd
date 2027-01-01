@@ -385,6 +385,8 @@ static func finish_intro(a: BattleArena, skipped: bool) -> void:
 	a.p2.finish_round_intro()
 	a.p1.state = Fighter.State.IDLE
 	a.p2.state = Fighter.State.IDLE
+	_tick_idle_arms(a.p1, 0.016)
+	_tick_idle_arms(a.p2, 0.016)
 	a.p1._update_body_shader_uniforms()
 	a.p2._update_body_shader_uniforms()
 	a.p1._queue_all_redraws()

@@ -449,25 +449,27 @@ func setup(p_stage_id: int) -> void:
 		"phase": GameState.vrandf_range(0.0, TAU),
 	}
 	_fg_motes.clear()
-	var mote_cnt: int = 7 if _is_web else 12
-	var mote_col: Color = Color("#7dd3fc")
+	var mote_cnt: int = 14 if _is_web else 22
+	var mote_pal: Array[Color] = [Color("#7dd3fc"), Color("#fde047")]
 	match stage_id:
-		GameState.StageId.SUNKEN_TEMPLE: mote_col = Color("#5eead4")
-		GameState.StageId.ABYSSAL_TRENCH: mote_col = Color("#818cf8")
-		GameState.StageId.KRAKEN_THRONE: mote_col = Color("#c084fc")
-		GameState.StageId.SUNKEN_GALLEON: mote_col = Color("#fde047")
+		GameState.StageId.SUNKEN_TEMPLE:
+			mote_pal = [Color("#5eead4"), Color("#38bdf8")]
+		GameState.StageId.ABYSSAL_TRENCH:
+			mote_pal = [Color("#60a5fa"), Color("#a78bfa")]
+		GameState.StageId.KRAKEN_THRONE:
+			mote_pal = [Color("#fb7185"), Color("#c084fc")]
+		GameState.StageId.SUNKEN_GALLEON:
+			mote_pal = [Color("#34d399"), Color("#f5c252")]
 	for m_i in range(mote_cnt):
-		var m_col: Color = mote_col
-		if stage_id == GameState.StageId.SUNKEN_GALLEON:
-			m_col = Color("#34d399") if (m_i % 2 == 0) else Color("#f5c252")
+		var m_col: Color = mote_pal[m_i % mote_pal.size()]
 		_fg_motes.append({
 			"x": GameState.vrandf_range(-260.0, 1540.0),
-			"y": GameState.vrandf_range(90.0, 690.0),
-			"r": GameState.vrandf_range(6.0, 14.0),
-			"vx": GameState.vrandf_range(-18.0, 18.0),
-			"vy": GameState.vrandf_range(-16.0, -5.0),
+			"y": GameState.vrandf_range(70.0, 690.0),
+			"r": GameState.vrandf_range(6.5, 16.5),
+			"vx": GameState.vrandf_range(-20.0, 20.0),
+			"vy": GameState.vrandf_range(-18.0, -5.0),
 			"col": m_col,
-			"a": GameState.vrandf_range(0.14, 0.26),
+			"a": GameState.vrandf_range(0.16, 0.30),
 			"p": GameState.vrandf_range(0.0, TAU),
 		})
 
@@ -620,18 +622,33 @@ func scatter_wildlife(origin: Vector2, strength: float = 1.0) -> void:
 			c["burst_t"] = 1.35
 
 
-## Draws soft 2.5D foreground silhouettes and bioluminescent plankton motes above fighters and VFX.
+## Pulses dynamic elemental mood lighting through the active 2.5D stage diorama.
+func pulse_mood_light(col: Color, strength: float = 0.40, dur: float = 0.40) -> void:
+	if diorama != null and diorama.active:
+		diorama.pulse_mood_light(col, strength, dur)
+
+
+## Draws soft 2.5D foreground silhouettes, cinematic underwater vignette, surface sheen, and dual-layer bokeh motes.
 func draw_foreground_layer(canvas: CanvasItem, cam_x_val: float) -> void:
 	var px: float = cam_x_val - 640.0
 	var wb: Vector2 = _get_world_x_bounds()
 	var fg_col := Color(0.015, 0.045, 0.095, 0.28)
+	var sheen_col := Color(0.45, 0.94, 1.0, 0.08)
 	match stage_id:
-		GameState.StageId.SUNKEN_TEMPLE: fg_col = Color(0.012, 0.040, 0.068, 0.30)
-		GameState.StageId.ABYSSAL_TRENCH: fg_col = Color(0.008, 0.018, 0.048, 0.34)
-		GameState.StageId.KRAKEN_THRONE: fg_col = Color(0.025, 0.008, 0.045, 0.32)
-		GameState.StageId.SUNKEN_GALLEON: fg_col = Color(0.010, 0.032, 0.036, 0.34)
+		GameState.StageId.SUNKEN_TEMPLE:
+			fg_col = Color(0.012, 0.040, 0.068, 0.30)
+			sheen_col = Color(0.32, 0.96, 0.86, 0.07)
+		GameState.StageId.ABYSSAL_TRENCH:
+			fg_col = Color(0.008, 0.018, 0.048, 0.34)
+			sheen_col = Color(0.34, 0.56, 1.0, 0.06)
+		GameState.StageId.KRAKEN_THRONE:
+			fg_col = Color(0.025, 0.008, 0.045, 0.32)
+			sheen_col = Color(0.68, 0.38, 0.98, 0.07)
+		GameState.StageId.SUNKEN_GALLEON:
+			fg_col = Color(0.010, 0.032, 0.036, 0.34)
+			sheen_col = Color(0.30, 0.94, 0.72, 0.08)
 
-	# Outer corner foreground kelp/coral framing (parallax 1.34x painted DoF sprites on Coral Reef pilot)
+	# Outer corner foreground kelp/coral framing (parallax 1.34x painted DoF sprites)
 	if diorama != null and diorama.active:
 		diorama.draw_foreground(canvas, cam_x_val)
 	else:
@@ -657,7 +674,21 @@ func draw_foreground_layer(canvas: CanvasItem, cam_x_val: float) -> void:
 			])
 			canvas.draw_colored_polygon(poly, fg_col)
 
-	# Soft drifting foreground plankton / bioluminescent motes
+	# Lightweight pure-2D underwater corner vignette & subtle sunlit top water sheen (center stays 100% clear)
+	if GameState.tex_glow != null:
+		var vig_col := Color(0.006, 0.020, 0.052, 0.22 + climax_heat * 0.06)
+		var v_corners: Array[Vector2] = [
+			Vector2(wb.x - 40.0, -80.0),
+			Vector2(wb.y + 40.0, -80.0),
+			Vector2(wb.x - 40.0, 800.0),
+			Vector2(wb.y + 40.0, 800.0),
+		]
+		for vc in v_corners:
+			canvas.draw_texture_rect(GameState.tex_glow, Rect2(vc.x - 460.0, vc.y - 340.0, 920.0, 680.0), false, vig_col)
+		var sheen_pulse: float = 0.80 + 0.20 * sin(time * 1.4)
+		canvas.draw_texture_rect(GameState.tex_glow, Rect2(cam_x_val - 540.0, -170.0, 1080.0, 260.0), false, Color(sheen_col.r, sheen_col.g, sheen_col.b, sheen_col.a * sheen_pulse))
+
+	# Dual-layer drifting foreground plankton bokeh (soft wide halo + crisp inner core)
 	if GameState.tex_glow != null:
 		for m in _fg_motes:
 			var mx: float = float(m["x"]) - px * 0.32 + sin(time * 1.6 + float(m["p"])) * 14.0
@@ -665,7 +696,10 @@ func draw_foreground_layer(canvas: CanvasItem, cam_x_val: float) -> void:
 			var mr: float = float(m["r"])
 			var mc: Color = m["col"]
 			var ma: float = float(m["a"]) * (0.72 + 0.28 * sin(time * 2.4 + float(m["p"]))) * (1.0 + climax_heat * 0.32)
-			canvas.draw_texture_rect(GameState.tex_glow, Rect2(mx - mr, my - mr, mr * 2.0, mr * 2.0), false, Color(mc.r, mc.g, mc.b, minf(0.40, ma)))
+			var halo_r: float = mr * 1.45
+			canvas.draw_texture_rect(GameState.tex_glow, Rect2(mx - halo_r, my - halo_r, halo_r * 2.0, halo_r * 2.0), false, Color(mc.r, mc.g, mc.b, minf(0.32, ma * 0.72)))
+			var core_r: float = mr * 0.42
+			canvas.draw_texture_rect(GameState.tex_glow, Rect2(mx - core_r, my - core_r, core_r * 2.0, core_r * 2.0), false, Color(minf(1.0, mc.r + 0.35), minf(1.0, mc.g + 0.35), minf(1.0, mc.b + 0.35), minf(0.56, ma * 1.65)))
 
 
 func _process(dt: float) -> void:
