@@ -12,6 +12,7 @@ Microsoft Neural TTS (edge-tts) followed by FFmpeg studio broadcast mastering:
 import asyncio
 import math
 import os
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import edge_tts
 
-FFMPEG_EXE = r"C:\Users\Ilann\AppData\Local\Programs\Stremio\ffmpeg.exe"
+FFMPEG_EXE = shutil.which("ffmpeg") or r"C:\Users\Ilann\AppData\Local\Programs\Stremio\ffmpeg.exe"
 OUT_DIR = Path(__file__).resolve().parent.parent / "assets" / "sfx"
 SAMPLE_RATE = 44100
 PEAK_TARGET = 10 ** (-0.8 / 20.0)  # -0.8 dBFS
@@ -44,6 +45,8 @@ CLIPS = [
     ("ann_perfect.wav", "Perfect!", "+6%", "-5Hz", "0.83:0.76:44|88:0.18|0.09"),
     ("ann_first_strike.wav", "First Strike!", "+12%", "-4Hz", "0.86:0.80:32|64:0.13|0.06"),
     ("ann_dramatic_finish.wav", "Dramatic Finish!", "+4%", "-8Hz", "0.82:0.74:48|98:0.22|0.11"),
+    ("ann_punish.wav", "Punish Counter!", "+10%", "-6Hz", "0.84:0.78:36|74:0.16|0.08"),
+    ("ann_parry.wav", "Perfect Parry!", "+12%", "-4Hz", "0.85:0.79:32|66:0.14|0.06"),
 ]
 
 
@@ -149,12 +152,12 @@ async def generate_one(tmp_dir: Path, filename: str, text: str, rate: str, pitch
 async def main() -> None:
     if not os.path.exists(FFMPEG_EXE):
         raise FileNotFoundError(f"FFmpeg not found at {FFMPEG_EXE}")
-    print(f"Generating 14 neural announcer clips using {VOICE} + FFmpeg studio mastering...")
+    print(f"Generating {len(CLIPS)} neural announcer clips using {VOICE} + FFmpeg studio mastering...")
     with tempfile.TemporaryDirectory(prefix="octo_ann_") as td:
         tmp_dir = Path(td)
         for filename, text, rate, pitch, echo in CLIPS:
             await generate_one(tmp_dir, filename, text, rate, pitch, echo)
-    print("All 14 neural announcer clips generated successfully.")
+    print(f"All {len(CLIPS)} neural announcer clips generated successfully.")
 
 
 if __name__ == "__main__":

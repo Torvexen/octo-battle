@@ -5,11 +5,11 @@ extends Node
 ## on both Desktop and Web, and controller rumble.
 
 const SAMPLE_RATE: int = 44100
-const BASE_BGM_DB: float = -6.0
+const BASE_BGM_DB: float = -6.8
 const BASE_AMBIENCE_DB: float = -21.0
-const SFX_MASTER_TRIM_DB: float = -4.5
-const STINGER_DB: float = -7.5
-const ANNOUNCER_DB: float = -5.5
+const SFX_MASTER_TRIM_DB: float = -2.8
+const STINGER_DB: float = -6.2
+const ANNOUNCER_DB: float = -3.8
 const WEB_BGM_CACHE_MAX: int = 3
 
 const BGM_TRACKS: Dictionary = {
@@ -35,6 +35,7 @@ const STAGE_AMBIENCE: Dictionary = {
 	1: "res://assets/sfx/amb_stage_1.wav",
 	2: "res://assets/sfx/amb_stage_2.wav",
 	3: "res://assets/sfx/amb_stage_3.wav",
+	4: "res://assets/sfx/amb_stage_4.wav",
 }
 
 const STINGER_CLIPS: Dictionary = {
@@ -58,6 +59,8 @@ const ANNOUNCER_CLIPS: Dictionary = {
 	"perfect": "res://assets/sfx/ann_perfect.wav",
 	"first_strike": "res://assets/sfx/ann_first_strike.wav",
 	"dramatic_finish": "res://assets/sfx/ann_dramatic_finish.wav",
+	"punish": "res://assets/sfx/ann_punish.wav",
+	"parry": "res://assets/sfx/ann_parry.wav",
 }
 
 const ANNOUNCER_PRIORITY: Dictionary = {
@@ -73,6 +76,8 @@ const ANNOUNCER_PRIORITY: Dictionary = {
 	"victory": 3,
 	"guard_crush": 2,
 	"clash": 2,
+	"punish": 2,
+	"parry": 2,
 	"counter": 1,
 	"first_strike": 1,
 }
@@ -100,6 +105,10 @@ const SFX_FILES: Dictionary = {
 	"rage": "res://assets/sfx/rage.wav",
 	"burst": "res://assets/sfx/burst.wav",
 	"taunt": "res://assets/sfx/taunt.wav",
+	"sub_impact": "res://assets/sfx/sub_impact.wav",
+	"ui_move": "res://assets/sfx/ui_move.wav",
+	"ui_confirm": "res://assets/sfx/ui_confirm.wav",
+	"trophy": "res://assets/sfx/trophy.wav",
 	"elem_electric": "res://assets/sfx/elem_electric.wav",
 	"elem_fire": "res://assets/sfx/elem_fire.wav",
 	"elem_water": "res://assets/sfx/elem_water.wav",
@@ -180,6 +189,7 @@ var bgm_intense_player: AudioStreamPlayer
 var _fade_base_player: AudioStreamPlayer
 var _fade_intense_player: AudioStreamPlayer
 var _music_bus_name: StringName = &"Master"
+var _sfx_bus_name: StringName = &"Master"
 var _music_lpf: AudioEffectLowPassFilter = null
 
 var _current_bgm: String = ""
@@ -193,6 +203,9 @@ var _xfade_t: float = 1.0
 var _fade_old_intensity: float = 0.0
 var _duck_timer: float = 0.0
 var _duck_current: float = 1.0
+var _duck_depth: float = 0.62
+var _slowmo_target: bool = false
+var _slowmo_pitch: float = 1.0
 var _announcer_last_prio: int = 0
 var _announcer_flavor_cd: float = 0.0
 var _bgm_climax_playing: bool = false
@@ -260,6 +273,7 @@ func _ensure_music_bus() -> void:
 	# Single-threaded Godot 4 Web exports can go silent when using extra AudioBuses or AudioEffectLowPassFilter.
 	if _is_web:
 		_music_bus_name = &"Master"
+		_sfx_bus_name = &"Master"
 		_music_lpf = null
 		return
 	var idx: int = AudioServer.get_bus_index("Music")
@@ -279,6 +293,34 @@ func _ensure_music_bus() -> void:
 		_music_lpf.cutoff_hz = 20500.0
 		_music_lpf.resonance = 0.52
 		AudioServer.add_bus_effect(idx, _music_lpf, 0)
+
+	var s_idx: int = AudioServer.get_bus_index("SFX")
+	if s_idx == -1:
+		s_idx = AudioServer.bus_count
+		AudioServer.add_bus(s_idx)
+		AudioServer.set_bus_name(s_idx, "SFX")
+		AudioServer.set_bus_send(s_idx, &"Master")
+	_sfx_bus_name = &"SFX"
+	var has_comp: bool = false
+	var has_lim: bool = false
+	for se_i in range(AudioServer.get_bus_effect_count(s_idx)):
+		var se: AudioEffect = AudioServer.get_bus_effect(s_idx, se_i)
+		if se is AudioEffectCompressor:
+			has_comp = true
+		elif se is AudioEffectLimiter:
+			has_lim = true
+	if not has_comp:
+		var comp := AudioEffectCompressor.new()
+		comp.threshold = -10.0
+		comp.ratio = 3.0
+		comp.attack_us = 2000.0
+		comp.release_ms = 90.0
+		AudioServer.add_bus_effect(s_idx, comp)
+	if not has_lim:
+		var lim := AudioEffectLimiter.new()
+		lim.ceiling_db = -0.8
+		lim.threshold_db = -2.0
+		AudioServer.add_bus_effect(s_idx, lim)
 
 
 func _make_music_player(node_name: String) -> AudioStreamPlayer:
@@ -303,6 +345,7 @@ func _ready() -> void:
 
 	for i in range(16):
 		var p := AudioStreamPlayer.new()
+		p.bus = _sfx_bus_name
 		if _is_web:
 			# Hardware browser WebAudio Sample keeps SFX off the single-threaded WASM mixer.
 			p.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
@@ -312,7 +355,7 @@ func _ready() -> void:
 
 	for i in range(8):
 		var p2 := AudioStreamPlayer2D.new()
-		p2.bus = &"Master"
+		p2.bus = _sfx_bus_name
 		if _is_web:
 			# Godot 4.7 WebAudio SampleNodeBus handles per-channel L/R stereo gains natively on hardware WebAudio.
 			p2.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
@@ -338,7 +381,7 @@ func _ready() -> void:
 
 	_stinger_player = AudioStreamPlayer.new()
 	_stinger_player.name = "Stinger"
-	_stinger_player.bus = &"Master"
+	_stinger_player.bus = _sfx_bus_name
 	if _is_web:
 		_stinger_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
 	_stinger_player.volume_db = STINGER_DB
@@ -346,7 +389,7 @@ func _ready() -> void:
 
 	_announcer_player = AudioStreamPlayer.new()
 	_announcer_player.name = "Announcer"
-	_announcer_player.bus = &"Master"
+	_announcer_player.bus = _sfx_bus_name
 	if _is_web:
 		_announcer_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
 	_announcer_player.volume_db = ANNOUNCER_DB
@@ -398,13 +441,22 @@ func _exit_tree() -> void:
 		if m_idx != -1:
 			while AudioServer.get_bus_effect_count(m_idx) > 0:
 				AudioServer.remove_bus_effect(m_idx, 0)
+		var s_idx: int = AudioServer.get_bus_index("SFX")
+		if s_idx != -1:
+			while AudioServer.get_bus_effect_count(s_idx) > 0:
+				AudioServer.remove_bus_effect(s_idx, 0)
 
 
 func _process(dt: float) -> void:
 	if _duck_timer > 0.0:
 		_duck_timer = maxf(0.0, _duck_timer - dt)
-	var duck_tgt: float = 0.70 if _duck_timer > 0.0 else 1.0
+		if _duck_timer <= 0.0:
+			_duck_depth = 0.62
+	var duck_tgt: float = _duck_depth if _duck_timer > 0.0 else 1.0
 	_duck_current = lerpf(_duck_current, duck_tgt, clampf(dt * 9.0, 0.0, 1.0))
+
+	var slow_tgt_p: float = 0.84 if _slowmo_target else 1.0
+	_slowmo_pitch = move_toward(_slowmo_pitch, slow_tgt_p, dt * (3.6 if _slowmo_target else 2.2))
 
 	if _announcer_flavor_cd > 0.0:
 		_announcer_flavor_cd = maxf(0.0, _announcer_flavor_cd - dt)
@@ -437,6 +489,8 @@ func _process(dt: float) -> void:
 			var amb_tgt_db: float = BASE_AMBIENCE_DB + _get_sfx_vol_db() + amb_duck_db + amb_muf_db
 			if absf(amb_tgt_db - _ambience_player.volume_db) >= 0.15:
 				_ambience_player.volume_db = amb_tgt_db
+			if (not _is_web) or absf(_ambience_player.pitch_scale - _slowmo_pitch) >= 0.005:
+				_ambience_player.pitch_scale = _slowmo_pitch
 
 	# Smooth live underwater low-pass sweep for pause screens & dossier/guide modals
 	if _music_lpf != null:
@@ -465,6 +519,8 @@ func _process(dt: float) -> void:
 		var target_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(gain)
 		if (not _is_web) or absf(target_db - bgm_player.volume_db) >= 0.15:
 			bgm_player.volume_db = target_db
+		if (not _is_web) or absf(bgm_player.pitch_scale - _slowmo_pitch) >= 0.005:
+			bgm_player.pitch_scale = _slowmo_pitch
 
 	if _fade_base_player != null and _fade_base_player.playing:
 		if _xfade_t >= 1.0:
@@ -651,14 +707,18 @@ func stop_bgm() -> void:
 	_intensity_current = 0.0
 	_muffled_target = false
 	_muffle_amount = 0.0
+	_slowmo_target = false
+	_slowmo_pitch = 1.0
+	_duck_timer = 0.0
+	_duck_depth = 0.62
 	for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
 		if p != null:
 			p.stop()
 
 
-## Starts the looping underwater stage ambience bed matching stage_id (0..3).
+## Starts the looping underwater stage ambience bed matching stage_id (0..4).
 func play_stage_ambience(stage_id: int) -> void:
-	var sid: int = clampi(stage_id, 0, 3)
+	var sid: int = clampi(stage_id, 0, 4)
 	if _current_ambience_stage == sid and _ambience_player != null and _ambience_player.playing:
 		return
 	_current_ambience_stage = sid
@@ -789,10 +849,28 @@ func set_music_muffled(muffled: bool) -> void:
 
 
 ## Temporarily dips BGM volume for dur seconds so announcer or KO cues stay crisp in the mix.
-func duck_music(dur: float = 0.55) -> void:
+func duck_music(dur: float = 0.55, depth: float = 0.58) -> void:
 	if resim_muted:
 		return
 	_duck_timer = maxf(_duck_timer, dur)
+	_duck_depth = minf(_duck_depth, clampf(depth, 0.28, 0.85))
+
+
+## Applies a gentle WebAudio-safe pitch dip during slow-motion KO and Super impact beats.
+func set_slowmo_audio(active: bool) -> void:
+	if resim_muted:
+		return
+	_slowmo_target = active
+
+
+## Plays a punchy sub-bass transient sweetener layered under Heavy, Counter, Parry, Guard Crush, and KO impacts.
+func play_impact_sweetener(weight: float = 1.0, world_x: float = -1.0) -> void:
+	if resim_muted:
+		return
+	var w_t: float = clampf(weight, 0.0, 1.5) / 1.5
+	var p_eff: float = lerpf(1.06, 0.82, w_t)
+	var v_db: float = lerpf(-8.0, -2.5, w_t)
+	play("sub_impact", 0.0, v_db, p_eff, world_x)
 
 
 ## Plays a voice announcer clip from ANNOUNCER_CLIPS with priority protection and flavor cooldown.
@@ -992,11 +1070,14 @@ func _load_sfx_samples() -> void:
 				_ambience_streams[aid] = ast
 
 
-## Synthesizes only the 3 tiny crisp UI feedback tones at startup (all combat audio uses pre-baked WAV Foley).
+## Synthesizes tiny crisp UI feedback tones only when pre-baked studio WAV files are missing.
 func _generate_ui_sfx() -> void:
-	_streams["ui_move"] = _make_tone(0.06, 520.0, 680.0, 0.35, false, 0.0)
-	_streams["ui_confirm"] = _make_chord(0.16, [440.0, 554.0, 659.0], 0.4)
-	_streams["trophy"] = _make_chord(0.36, [523.25, 659.25, 783.99, 1046.50, 1318.51], 0.50)
+	if not _streams.has("ui_move"):
+		_streams["ui_move"] = _make_tone(0.06, 520.0, 680.0, 0.35, false, 0.0)
+	if not _streams.has("ui_confirm"):
+		_streams["ui_confirm"] = _make_chord(0.16, [440.0, 554.0, 659.0], 0.4)
+	if not _streams.has("trophy"):
+		_streams["trophy"] = _make_chord(0.36, [523.25, 659.25, 783.99, 1046.50, 1318.51], 0.50)
 
 
 func _build_wav(samples: PackedFloat32Array) -> AudioStreamWAV:

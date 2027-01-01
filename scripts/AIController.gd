@@ -220,6 +220,8 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					if opp_fam != "" and opp_fam == _last_opp_move_fam:
 						_opp_repeat_streak = mini(8, _opp_repeat_streak + 1)
 						_opp_mash_pressure = minf(1.0, _opp_mash_pressure + (0.36 if _opp_repeat_streak >= 2 else 0.22))
+					elif opp_fam == "":
+						_opp_mash_pressure = minf(1.0, _opp_mash_pressure + 0.10)
 					else:
 						_last_opp_move_fam = opp_fam
 						_opp_repeat_streak = 0

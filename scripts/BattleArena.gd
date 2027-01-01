@@ -602,6 +602,7 @@ func _start_round(is_first: bool) -> void:
 	round_clock = 99.0
 	hitstop_timer = 0.0
 	slowmo_timer = 0.0
+	SfxPlayer.set_slowmo_audio(false)
 	_is_match_ko_slowmo = false
 	clash_cooldown = 0.0
 	dramatic_zoom = 0.0
@@ -871,10 +872,12 @@ func _process(raw_dt: float) -> void:
 		ko_focus_timer = maxf(0.0, ko_focus_timer - raw_dt)
 	if slowmo_timer > 0.0:
 		slowmo_timer -= dt
+		SfxPlayer.set_slowmo_audio(slowmo_timer > 0.0)
 		if not is_online:
 			dt *= (0.26 if _is_match_ko_slowmo else 0.35)
 	elif _is_match_ko_slowmo:
 		_is_match_ko_slowmo = false
+		SfxPlayer.set_slowmo_audio(false)
 
 	_update_camera(dt)
 
@@ -1345,6 +1348,8 @@ func _check_tentacle_clash() -> void:
 		BattleCinematics.pulse_camera(self, mid, 0.14, dir_x * 0.036, 0.34)
 		_trigger_impact_frame(0.050, Color("#ffd166"), false, 0.010)
 		_trigger_shockwave(mid, 0.028, 0.56, 0.30)
+		SfxPlayer.play_announcer("clash")
+		SfxPlayer.play_impact_sweetener(0.85, mid.x)
 		if not _is_resimulating:
 			stage.scatter_wildlife(mid, 1.15)
 		SfxPlayer.play("clash", 0.05, -3.0, -1.0, mid.x)
@@ -1565,6 +1570,9 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		var parry_pt: Vector2 = defender.position.lerp(attacker.position, 0.42) + Vector2(0.0, -56.0)
 		_trigger_impact_frame(0.040, Color("#38bdf8"), false, 0.007)
 		_trigger_shockwave(parry_pt, 0.022, 0.44, 0.24)
+		SfxPlayer.play_announcer("parry")
+		SfxPlayer.play_impact_sweetener(0.90, parry_pt.x)
+		SfxPlayer.duck_music(0.42, 0.50)
 		hud.push_combat_badge(defender.player_idx, GameState.t("badge_parry"), Color("#ffd166"))
 		BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_parry"), Color("#38bdf8"), attacker.position.x, "", 0.65, -kb_dir)
 		BattleCinematics.pulse_camera(self, attacker.position + Vector2(0.0, -56.0), 0.12, -kb_dir * 0.032, 0.30)
@@ -1600,22 +1608,29 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		if is_punish:
 			SfxPlayer.play("counter_hit", 0.02, -3.0, 0.84, hit_pt.x)
 			SfxPlayer.play("heavy_hit", 0.03, -2.5, 0.80, hit_pt.x)
-			SfxPlayer.duck_music(0.32)
+			SfxPlayer.duck_music(0.48, 0.48)
+			SfxPlayer.play_announcer("punish")
+			SfxPlayer.play_impact_sweetener(1.15, hit_pt.x)
 			hud.push_combat_badge(attacker.player_idx, GameState.t("badge_punish"), Color("#ff4d6d"))
 		elif is_counter:
 			SfxPlayer.play("counter_hit", 0.03, -4.5, -1.0, hit_pt.x)
 			if is_heavy:
-				SfxPlayer.duck_music(0.24)
+				SfxPlayer.duck_music(0.38, 0.54)
+				SfxPlayer.play_announcer("counter")
+				SfxPlayer.play_impact_sweetener(1.0, hit_pt.x)
 			hud.push_combat_badge(attacker.player_idx, GameState.t("badge_counter"), Color("#fde047"))
 		if is_gc:
 			SfxPlayer.play("guard_crush", 0.04, -2.5, 1.0, hit_pt.x)
-			SfxPlayer.duck_music(0.32)
+			SfxPlayer.duck_music(0.48, 0.48)
+			SfxPlayer.play_announcer("guard_crush")
+			SfxPlayer.play_impact_sweetener(1.15, hit_pt.x)
 			hud.push_combat_badge(attacker.player_idx, GameState.t("badge_guard_crush"), Color("#fb7185"))
 		elif (not is_training) and (not _first_strike_awarded) and outcome == "hit":
 			_first_strike_awarded = true
 			attacker.ink = minf(Fighter.INK_MAX, attacker.ink + 12.0)
 			hud.push_combat_badge(attacker.player_idx, GameState.t("badge_first_attack"), Color("#38bdf8"))
 			SfxPlayer.play("ui_confirm", 0.03, -6.0, 1.24, hit_pt.x)
+			SfxPlayer.play_announcer("first_strike")
 		var m_tag_aa: String = str(move_data.get("tag", ""))
 		var is_anti_air: bool = (not defender.grounded) and (m_tag_aa in ["anti_air", "mimic_manta", "fire_upper"] or m_tag_aa.begins_with("cmd_8h_"))
 		if is_anti_air and outcome == "hit":
@@ -1677,6 +1692,7 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 				_trigger_shockwave(hit_pt, 0.022, 0.48, 0.28)
 			elif is_heavy:
 				_trigger_shockwave(hit_pt, 0.014, 0.30, 0.18)
+				SfxPlayer.play_impact_sweetener(0.75, hit_pt.x)
 		if is_heavy and active_stage_id == GameState.StageId.SUNKEN_GALLEON:
 			for _ci in range(5):
 				vfx.spawn("coin", hit_pt + Vector2(GameState.vrandf_range(-16.0, 16.0), GameState.vrandf_range(-12.0, 12.0)), Color("#ffd166"))
@@ -1715,7 +1731,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			ko_focus_timer = 0.95 if is_match_ko else 0.78
 			ko_focus_pos = hit_pt
 			hitstop_timer = 0.20 if is_match_ko else 0.18
-			SfxPlayer.duck_music(0.95)
+			SfxPlayer.duck_music(1.10, 0.34)
+			SfxPlayer.play_impact_sweetener(1.45, hit_pt.x)
 			SfxPlayer.play("ko_finish", 0.02, -1.5, -1.0, hit_pt.x)
 			if is_match_ko:
 				SfxPlayer.play_stinger("ko")
@@ -1772,7 +1789,9 @@ func _on_super_triggered(attacker: Fighter) -> void:
 	_trigger_lens_ink(attacker.data["colors"]["ink"], 3)
 	if not _is_resimulating:
 		stage.scatter_wildlife(sup_pt, 1.35)
-	SfxPlayer.duck_music(0.95)
+	SfxPlayer.duck_music(0.95, 0.36)
+	SfxPlayer.play_announcer("super")
+	SfxPlayer.play_impact_sweetener(1.25, sup_pt.x)
 	SfxPlayer.rumble(attacker.player_idx, 0.5, 0.8, 0.26)
 	if not _is_resimulating:
 		stage.trigger_super_flash(attacker.data["colors"]["accent"])
@@ -1955,7 +1974,8 @@ func _step_projectiles(dt: float) -> void:
 							ko_focus_timer = 0.95 if p_is_match_ko else 0.78
 							ko_focus_pos = proj.position
 							hitstop_timer = 0.20 if p_is_match_ko else 0.18
-							SfxPlayer.duck_music(0.95)
+							SfxPlayer.duck_music(1.10, 0.34)
+							SfxPlayer.play_impact_sweetener(1.45, proj.position.x)
 							SfxPlayer.play("ko_finish", 0.02, -1.5, -1.0, proj.position.x)
 							if p_is_match_ko:
 								SfxPlayer.play_stinger("ko")
