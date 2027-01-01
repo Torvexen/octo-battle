@@ -1,6 +1,7 @@
 class_name StageDiorama
 extends RefCounted
-## Native-resolution 2.5D horizon-split parallax diorama subsystem for all 4 battle arenas.
+## Native-resolution 2.5D horizon-split parallax diorama subsystem for all 5 battle arenas
+## (including the Sunken Galleon Hold breach arena).
 ## Uses each stage's intact painted bg_*.jpg for both the crisp upper backdrop (0.42x) and
 ## the razor-sharp 1:1 linear perspective seafloor (0.42x locked at horizon -> 1.00x locked
 ## at Fighter.FLOOR_Y -> 1.26x at screen bottom). Adds volumetric god-rays (0.18x), living

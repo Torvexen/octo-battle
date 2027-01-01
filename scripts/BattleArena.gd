@@ -1691,7 +1691,9 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			if is_super:
 				_trigger_shockwave(hit_pt, 0.022, 0.48, 0.28)
 			elif is_heavy:
-				_trigger_shockwave(hit_pt, 0.014, 0.30, 0.18)
+				# Skip full-screen hint_screen_texture copy on routine Heavy hits in WebGL to save mobile RAM/bandwidth.
+				if not OS.has_feature("web"):
+					_trigger_shockwave(hit_pt, 0.014, 0.30, 0.18)
 				SfxPlayer.play_impact_sweetener(0.75, hit_pt.x)
 		if is_heavy and active_stage_id == GameState.StageId.SUNKEN_GALLEON:
 			for _ci in range(5):

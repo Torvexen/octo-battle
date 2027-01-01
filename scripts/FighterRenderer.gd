@@ -3,8 +3,9 @@ extends RefCounted
 
 ## Handles the unified 4-child CanvasGroup fighter render stack (all children at z_index = 0 on
 ## Desktop for uniform Ink Veil/flash/rim compositing; fast Node2D on Web): back arms + body core ->
-## passive legs + Mantle-Crown Sandwich attack arms -> painted mantle (`mantle_tint.gdshader`) ->
-## reactive eyes/expressions -> guard shield arms (`tentacle_tint.gdshader`), plus posture & HUD badges.
+## passive legs + Mantle-Crown Sandwich attack arms + back FighterAccessories -> painted mantle
+## (`mantle_tint.gdshader` with underwater caustics) -> reactive eyes with opponent tracking ->
+## guard shield arms (`tentacle_tint.gdshader`), plus silhouette afterimages and front accessories.
 
 const MANTLE_SHADER_PATH: String = "res://shaders/mantle_tint.gdshader"
 const TENTACLE_SHADER_PATH: String = "res://shaders/tentacle_tint.gdshader"
@@ -50,6 +51,13 @@ static var _mantle_unit_cache: Dictionary = {}
 static var _mantle_tex_cache: Dictionary = {}
 static var _tentacle_tex_cache: Dictionary = {}
 static var _unit_ellipse_poly: PackedVector2Array = PackedVector2Array()
+
+
+## Releases cached painted mantle and tentacle textures to reclaim Web/mobile memory between battles.
+static func clear_static_cache() -> void:
+	_mantle_tex_cache.clear()
+	_tentacle_tex_cache.clear()
+	_mantle_unit_cache.clear()
 
 var _work_mantle_poly: PackedVector2Array = PackedVector2Array()
 var _work_ellipse_poly: PackedVector2Array = PackedVector2Array()

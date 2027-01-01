@@ -152,6 +152,7 @@ func _exit_tree() -> void:
 	var fr_cls: Script = load("res://scripts/FighterRoster.gd") as Script
 	if fr_cls != null and fr_cls.has_method("clear_static_cache"):
 		fr_cls.clear_static_cache()
+	FighterRenderer.clear_static_cache()
 	AchievementsData.clear_static_cache()
 
 
@@ -860,6 +861,21 @@ func draw_ocean_atmosphere(
 	mote_tint: Color = Color(0.62, 0.96, 1.0, 0.42)
 ) -> void:
 	UITheme.draw_ocean_atmosphere(canvas, self, sz, t, ray_tint, mote_tint)
+
+
+## Evicts heavy battle/stage/portrait textures and idle audio streams on Web to prevent iOS Safari Jetsam OOM.
+func purge_battle_caches_for_web() -> void:
+	if not OS.has_feature("web"):
+		return
+	var drop_keys: Array[String] = []
+	for key in _tex_cache.keys():
+		var k: String = str(key)
+		if k.contains("/bg_") or k.contains("/props/") or k.contains("/stages/") or k.contains("/portrait_"):
+			drop_keys.append(k)
+	for dk in drop_keys:
+		_tex_cache.erase(dk)
+	FighterRenderer.clear_static_cache()
+	SfxPlayer.purge_web_transient_audio()
 
 
 func load_texture(res_path: String) -> Texture2D:

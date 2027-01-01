@@ -52,6 +52,11 @@ func _transition_to(builder: Callable) -> void:
 	await tw_in.finished
 	if not is_inside_tree():
 		return
+	if current_screen != null and is_instance_valid(current_screen):
+		current_screen.queue_free()
+		current_screen = null
+	# Reclaim previous battle's Web textures and idle audio streams before constructing the next screen.
+	GameState.purge_battle_caches_for_web()
 	_swap_screen(builder.call())
 	var tw_out := create_tween()
 	tw_out.tween_property(_curtain, "progress", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

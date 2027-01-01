@@ -1,8 +1,9 @@
 extends Node
 ## Studio-grade layered Foley SFX, spatial stereo panning, underwater ambience, vocalizations,
-## extended arcade announcer, musical stingers, and adaptive multi-layer soundtrack engine.
-## Supports Web Audio gesture unlocking, LRU BGM stream eviction on WebGL, dual-deck crossfades
-## on both Desktop and Web, and controller rumble.
+## 16-clip neural arcade announcer, musical stingers, and adaptive multi-layer soundtrack engine.
+## On Desktop: dedicated Music low-pass filter and SFX Compressor/Limiter buses.
+## On Web/iOS: PLAYBACK_TYPE_STREAM for BGM/ambience (prevents Float32 PCM buffer duplication OOM),
+## PLAYBACK_TYPE_SAMPLE for short one-shot SFX, LRU BGM eviction, slow-mo pitch sweep, and ducking.
 
 const SAMPLE_RATE: int = 44100
 const BASE_BGM_DB: float = -6.8
@@ -10,7 +11,7 @@ const BASE_AMBIENCE_DB: float = -21.0
 const SFX_MASTER_TRIM_DB: float = -2.8
 const STINGER_DB: float = -6.2
 const ANNOUNCER_DB: float = -3.8
-const WEB_BGM_CACHE_MAX: int = 3
+const WEB_BGM_CACHE_MAX: int = 2
 
 const BGM_TRACKS: Dictionary = {
 	"menu": {"base": "res://assets/music/menu_title.ogg", "intense": ""},
@@ -328,8 +329,10 @@ func _make_music_player(node_name: String) -> AudioStreamPlayer:
 	p.name = node_name
 	p.bus = _music_bus_name
 	if _is_web:
-		# Hardware browser WebAudio Sample prevents battle-frame CPU dips from stuttering BGM.
-		p.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
+		# PLAYBACK_TYPE_STREAM streams OGG via AudioWorklet with <1 MB RAM.
+		# Avoid PLAYBACK_TYPE_SAMPLE on long BGM tracks: Godot 4.7 Web expands full Float32 PCM
+		# and calls _duplicateAudioBuffer() on every play/loop, causing iOS Safari Jetsam OOM crashes.
+		p.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	p.volume_db = -80.0
 	add_child(p)
 	return p
@@ -375,7 +378,8 @@ func _ready() -> void:
 	_ambience_player.name = "StageAmbience"
 	_ambience_player.bus = _music_bus_name
 	if _is_web:
-		_ambience_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
+		# Stream looping ambience on Web so AudioBuffer is never duplicated on every loop cycle.
+		_ambience_player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	_ambience_player.volume_db = BASE_AMBIENCE_DB
 	add_child(_ambience_player)
 
@@ -525,6 +529,7 @@ func _process(dt: float) -> void:
 	if _fade_base_player != null and _fade_base_player.playing:
 		if _xfade_t >= 1.0:
 			_fade_base_player.stop()
+			_fade_base_player.stream = null
 		else:
 			var ob_gain: float = maxf(out_fade_gain * _duck_current, 0.0005)
 			var ob_db: float = BASE_BGM_DB + user_mus_db + muffle_db + linear_to_db(ob_gain)
@@ -676,14 +681,18 @@ func _switch_desktop_bgm_stream(next_st: AudioStream) -> void:
 	if had_old:
 		if _fade_base_player != null:
 			_fade_base_player.stop()
+			_fade_base_player.stream = null
 		if _fade_intense_player != null:
 			_fade_intense_player.stop()
+			_fade_intense_player.stream = null
 		var tmp_b: AudioStreamPlayer = _fade_base_player
 		_fade_base_player = bgm_player
 		bgm_player = tmp_b
 		_fade_old_intensity = _intensity_current
 		_xfade_t = 0.0
 	else:
+		if _fade_base_player != null:
+			_fade_base_player.stream = null
 		_xfade_t = 1.0
 		_fade_old_intensity = 0.0
 	if bgm_intense_player != null:
@@ -714,6 +723,7 @@ func stop_bgm() -> void:
 	for p in [bgm_player, bgm_intense_player, _fade_base_player, _fade_intense_player]:
 		if p != null:
 			p.stop()
+			p.stream = null
 
 
 ## Starts the looping underwater stage ambience bed matching stage_id (0..4).
@@ -730,6 +740,10 @@ func play_stage_ambience(stage_id: int) -> void:
 	if _ambience_streams.has(sid):
 		st = _ambience_streams[sid]
 	else:
+		if _is_web:
+			_ambience_player.stop()
+			_ambience_player.stream = null
+			_ambience_streams.clear()
 		var path: String = str(STAGE_AMBIENCE.get(sid, ""))
 		if path != "" and ResourceLoader.exists(path):
 			st = load(path) as AudioStream
@@ -743,11 +757,39 @@ func play_stage_ambience(stage_id: int) -> void:
 	_ambience_player.play(0.0)
 
 
-## Stops any active underwater stage ambience loop.
+## Stops any active underwater stage ambience loop and releases the Web stream reference.
 func stop_stage_ambience() -> void:
 	_current_ambience_stage = -1
 	if _ambience_player != null:
 		_ambience_player.stop()
+		if _is_web:
+			_ambience_player.stream = null
+
+
+## Releases idle cached Web audio streams (announcer and non-playing BGM) between Arcade stages.
+func purge_web_transient_audio() -> void:
+	if not _is_web:
+		return
+	if _announcer_player != null and not _announcer_player.playing:
+		_announcer_player.stream = null
+		_announcer_streams.clear()
+	if _fade_base_player != null and not _fade_base_player.playing:
+		_fade_base_player.stream = null
+	if _fade_intense_player != null and not _fade_intense_player.playing:
+		_fade_intense_player.stream = null
+	var keep_list: Array[String] = []
+	for path in _bgm_lru:
+		var cand_st: AudioStream = _bgm_streams.get(path, null)
+		var in_use: bool = false
+		if bgm_player != null and bgm_player.stream == cand_st:
+			in_use = true
+		if _fade_base_player != null and _fade_base_player.stream == cand_st and _fade_base_player.playing:
+			in_use = true
+		if in_use:
+			keep_list.append(path)
+		else:
+			_bgm_streams.erase(path)
+	_bgm_lru = keep_list
 
 
 ## Plays a short musical stinger ("super", "wall_break", "ko") on the dedicated stinger channel.
@@ -1062,12 +1104,13 @@ func _load_sfx_samples() -> void:
 			var sst: AudioStream = load(sp) as AudioStream
 			if sst != null:
 				_stinger_streams[sk] = sst
-	for aid in STAGE_AMBIENCE.keys():
-		var ap: String = str(STAGE_AMBIENCE[aid])
-		if ResourceLoader.exists(ap):
-			var ast: AudioStream = load(ap) as AudioStream
-			if ast != null:
-				_ambience_streams[aid] = ast
+	if not _is_web:
+		for aid in STAGE_AMBIENCE.keys():
+			var ap: String = str(STAGE_AMBIENCE[aid])
+			if ResourceLoader.exists(ap):
+				var ast: AudioStream = load(ap) as AudioStream
+				if ast != null:
+					_ambience_streams[aid] = ast
 
 
 ## Synthesizes tiny crisp UI feedback tones only when pre-baked studio WAV files are missing.

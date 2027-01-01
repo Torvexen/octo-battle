@@ -17,6 +17,8 @@ var _mode_t: float = 0.0
 var _line_t: float = 0.0
 var bg_tex: Texture2D = null
 var _stage_bgs: Array[Texture2D] = []
+var _active_stage_bg_id: int = -1
+var _active_stage_bg_tex: Texture2D = null
 var portraits: Dictionary = {} # fighter_id -> Texture2D
 var roster: Array[Dictionary] = []
 
@@ -74,12 +76,13 @@ func _ready() -> void:
 		GameState.safe_area_changed.connect(_sync_viewport_layout)
 	_sync_viewport_layout()
 	bg_tex = GameState.load_texture("res://assets/bg_abyssal_trench.jpg")
-	_stage_bgs = [
-		GameState.load_texture("res://assets/bg_coral_reef.jpg"),
-		GameState.load_texture("res://assets/bg_sunken_temple.jpg"),
-		GameState.load_texture("res://assets/bg_abyssal_trench.jpg"),
-		GameState.load_texture("res://assets/bg_kraken_throne.jpg"),
-	]
+	if not OS.has_feature("web"):
+		_stage_bgs = [
+			GameState.load_texture("res://assets/bg_coral_reef.jpg"),
+			GameState.load_texture("res://assets/bg_sunken_temple.jpg"),
+			GameState.load_texture("res://assets/bg_abyssal_trench.jpg"),
+			GameState.load_texture("res://assets/bg_kraken_throne.jpg"),
+		]
 	roster = FighterRoster.get_all()
 	for f in roster:
 		var fid: int = int(f["id"])
@@ -103,6 +106,29 @@ func _exit_tree() -> void:
 		vp.size_changed.disconnect(_sync_viewport_layout)
 	if GameState.safe_area_changed.is_connected(_sync_viewport_layout):
 		GameState.safe_area_changed.disconnect(_sync_viewport_layout)
+	bg_tex = null
+	_active_stage_bg_tex = null
+	_active_stage_bg_id = -1
+	_stage_bgs.clear()
+	portraits.clear()
+
+
+## Returns the active stage background texture, lazily loading only 1 background at a time on Web.
+func _get_active_stage_bg(cur_st_id: int) -> Texture2D:
+	var sid: int = clampi(cur_st_id, 0, 3)
+	if not _stage_bgs.is_empty():
+		return _stage_bgs[clampi(sid, 0, _stage_bgs.size() - 1)]
+	if _active_stage_bg_id == sid and _active_stage_bg_tex != null:
+		return _active_stage_bg_tex
+	var paths: Array[String] = [
+		"res://assets/bg_coral_reef.jpg",
+		"res://assets/bg_sunken_temple.jpg",
+		"res://assets/bg_abyssal_trench.jpg",
+		"res://assets/bg_kraken_throne.jpg",
+	]
+	_active_stage_bg_id = sid
+	_active_stage_bg_tex = GameState.load_texture(paths[sid])
+	return _active_stage_bg_tex
 
 
 func _build_vs_fighters() -> void:
@@ -593,7 +619,7 @@ func _draw() -> void:
 
 	draw_set_transform(-position / s, 0.0, Vector2(1.0 / s, 1.0 / s))
 	var cur_st_id: int = int(GameState.arcade_current_node.get("stage_id", 2)) if mode != Mode.ENDING else GameState.StageId.KRAKEN_THRONE
-	var active_bg: Texture2D = _stage_bgs[clampi(cur_st_id, 0, maxi(_stage_bgs.size() - 1, 0))] if not _stage_bgs.is_empty() else bg_tex
+	var active_bg: Texture2D = _get_active_stage_bg(cur_st_id)
 	if active_bg == null:
 		active_bg = bg_tex
 	var depth_ratio: float = clampf(float(GameState.arcade_stage) / 7.0, 0.0, 1.0)
