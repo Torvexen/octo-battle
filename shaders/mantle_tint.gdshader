@@ -18,6 +18,8 @@ uniform vec4 rim_color : source_color = vec4(0.75, 0.94, 1.0, 1.0);
 uniform float rim_strength = 0.0;
 uniform float outline_strength = 0.0;
 uniform vec4 outline_color : source_color = vec4(0.08, 0.04, 0.14, 1.0);
+uniform float caustic_strength = 0.0;
+uniform vec4 stage_light_color : source_color = vec4(0.45, 0.92, 1.0, 1.0);
 
 // Living tissue & secondary accessory animation uniforms (collar at UV.y >= 0.86 remains locked)
 uniform float breath_phase = 0.0;
@@ -143,6 +145,15 @@ void fragment() {
 	float dome_hi = smoothstep(0.56, 0.18, uv.y) * smoothstep(0.14, 0.36, hsv.z) * 0.055;
 	float collar_sh = smoothstep(0.68, 0.94, uv.y) * 0.12;
 	rgb = rgb * (1.0 - collar_sh) + vec3(dome_hi);
+
+	// Directional underwater caustic shimmer across the upper mantle dome.
+	if (caustic_strength > 0.001) {
+		float c_mask = smoothstep(0.64, 0.08, uv.y) * smoothstep(0.10, 0.35, hsv.z);
+		float w1 = sin(uv.x * 13.0 + uv.y * 7.0 + TIME * 2.2);
+		float w2 = sin(uv.x * 9.0 - uv.y * 11.0 - TIME * 1.7 + 1.4);
+		float caustic = pow(clamp((w1 * w2) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+		rgb += stage_light_color.rgb * caustic * c_mask * caustic_strength;
+	}
 
 	// Crisp unified comic contour outline + underwater rim-light figure-ground pop (Desktop & Web).
 	float eff_rim_str = rim_strength + flare * 0.24;

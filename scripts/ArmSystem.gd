@@ -65,6 +65,8 @@ var _work_verts: PackedVector2Array = PackedVector2Array()
 var _work_cols: PackedColorArray = PackedColorArray()
 var _work_uvs: PackedVector2Array = PackedVector2Array()
 var _work_poly_pts: PackedVector2Array = PackedVector2Array()
+var _smear_verts: PackedVector2Array = PackedVector2Array()
+var _smear_cols: PackedColorArray = PackedColorArray()
 
 
 
@@ -1390,6 +1392,6 @@ func draw_arm_layer(canvas: CanvasItem, 	pass_mode: int, 	colors: Dictionary, 	s
 
 
 
-func draw_arm_vfx_overlay(canvas: CanvasItem, 	colors: Dictionary, 	body_scale: float, 	is_active_attack: bool, 	is_anchored: bool, 	is_all_free_air: bool = false, 	guard_ratio: float = 1.0, 	style: String = "", 	is_heavy_or_super: bool = false) -> void:
-	ArmRenderer.draw_arm_vfx_overlay(self, canvas, colors, body_scale, is_active_attack, is_anchored, is_all_free_air, guard_ratio, style, is_heavy_or_super)
+func draw_arm_vfx_overlay(canvas: CanvasItem, 	colors: Dictionary, 	body_scale: float, 	is_active_attack: bool, 	is_anchored: bool, 	is_all_free_air: bool = false, 	guard_ratio: float = 1.0, 	style: String = "", 	is_heavy_or_super: bool = false, 	is_ex_or_super: bool = false) -> void:
+	ArmRenderer.draw_arm_vfx_overlay(self, canvas, colors, body_scale, is_active_attack, is_anchored, is_all_free_air, guard_ratio, style, is_heavy_or_super, is_ex_or_super)
 

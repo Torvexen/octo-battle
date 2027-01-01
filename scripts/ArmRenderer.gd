@@ -5,6 +5,18 @@ extends RefCounted
 static var _ribbon_idx_cache: Dictionary = {}
 static var _ribbon4_idx_cache: Dictionary = {}
 static var _tex_ribbon_idx_cache: Dictionary = {}
+static var _smear_idx_cache: Dictionary = {}
+
+## Builds and caches triangle strip indices for continuous swept attack smear ribbons.
+static func _get_smear_indices(cnt: int) -> PackedInt32Array:
+	if _smear_idx_cache.has(cnt):
+		return _smear_idx_cache[cnt]
+	var idx := PackedInt32Array()
+	for k in range(cnt - 1):
+		var a: int = k * 2
+		idx.append_array([a, a + 2, a + 1, a + 1, a + 2, a + 3])
+	_smear_idx_cache[cnt] = idx
+	return idx
 
 ## Builds and caches triangle strip indices for UV-skinned textured tentacle ribbons.
 static func _get_tex_ribbon_indices(n: int) -> PackedInt32Array:
@@ -311,11 +323,11 @@ static func draw_textured_tentacle(a: ArmSystem, canvas: CanvasItem, 	pts: Packe
 		elif j == n - 1 and n >= 2:
 			sm_n = (norms[n - 2] + norms[n - 1]).normalized()
 		var u: float = float(j) / denom
-		var hw_j: float = lerpf(half_h, half_h * 0.66, u * u)
+		var hw_j: float = lerpf(half_h * 1.12, half_h * 0.64, u * u)
 		if j == 0:
-			hw_j *= 0.88
+			hw_j *= 0.90
 		elif j == 1:
-			hw_j *= 0.96
+			hw_j *= 0.98
 		a._work_verts[j * 2] = pts[j] - sm_n * hw_j
 		a._work_verts[j * 2 + 1] = pts[j] + sm_n * hw_j
 		a._work_uvs[j * 2] = Vector2(u, v_neg)
@@ -364,11 +376,19 @@ static func draw_body_core(a: ArmSystem, canvas: CanvasItem, 	colors: Dictionary
 
 
 ## Draws the muscular scalloped webbing skirt and dark collar cavity shadow anchoring arms to the neck rim.
-static func draw_collar_webbing(a: ArmSystem, canvas: CanvasItem, 	colors: Dictionary, 	body_scale: float, 	alpha_mult: float) -> void:
+static func draw_collar_webbing(a: ArmSystem, canvas: CanvasItem, 	colors: Dictionary, 	body_scale: float, 	alpha_mult: float, 	style: String = "") -> void:
 	var npos: Vector2 = a.cached_neck_pos
 	var hw: float = a.cached_collar_half_w * 0.92
 	var s: float = body_scale
 	var web_fill: Color = colors["body"].lerp(colors["shadow"], 0.44)
+	if style == "fire":
+		web_fill = colors["shadow"].darkened(0.68)
+	elif style == "blue_ringed":
+		web_fill = colors["body"].lerp(colors["ink"].darkened(0.45), 0.72)
+	elif style == "earth":
+		web_fill = colors["body"].lerp(colors["shadow"], 0.65).darkened(0.16)
+	elif style == "kraken":
+		web_fill = colors["shadow"].darkened(0.40)
 	web_fill.a *= alpha_mult
 	var web_rim: Color = Color(0.05, 0.025, 0.08, 0.88 * alpha_mult).lerp(Color(colors["shadow"].r, colors["shadow"].g, colors["shadow"].b, 0.88 * alpha_mult), 0.35)
 	var skirt := PackedVector2Array([
@@ -450,6 +470,8 @@ static func draw_arm_layer(a: ArmSystem, canvas: CanvasItem, 	pass_mode: int, 	c
 					canvas.draw_arc(gp, 12.0 * body_scale, 0.0, TAU, 12 if a._is_web else 18, Color(g_col.r, g_col.g, g_col.b, 0.78 * alpha_mult), 2.6, not a._is_web)
 		if pass_mode == 0:
 			draw_body_core(a, canvas, colors, style, body_scale, alpha_mult)
+		if pass_mode == 1:
+			draw_collar_webbing(a, canvas, colors, body_scale, alpha_mult, style)
 		return
 
 	var base_col: Color = colors["body"] if is_front_layer else colors["body"].darkened(0.24)
@@ -601,16 +623,16 @@ static func draw_arm_layer(a: ArmSystem, canvas: CanvasItem, 	pass_mode: int, 	c
 
 	# Draw muscular collar webbing skirt cleanly over the passive arm roots right behind the painted collar rim.
 	if pass_mode == 1:
-		draw_collar_webbing(a, canvas, colors, body_scale, alpha_mult)
+		draw_collar_webbing(a, canvas, colors, body_scale, alpha_mult, style)
 
 
 ## Draws stylized elemental smear ribbons along active strike history curves without body-outline contamination.
-static func draw_arm_vfx_overlay(a: ArmSystem, canvas: CanvasItem, 	colors: Dictionary, 	body_scale: float, 	is_active_attack: bool, 	is_anchored: bool, 	is_all_free_air: bool = false, 	guard_ratio: float = 1.0, 	style: String = "", 	is_heavy_or_super: bool = false) -> void:
+static func draw_arm_vfx_overlay(a: ArmSystem, canvas: CanvasItem, 	colors: Dictionary, 	body_scale: float, 	is_active_attack: bool, 	is_anchored: bool, 	is_all_free_air: bool = false, 	guard_ratio: float = 1.0, 	style: String = "", 	is_heavy_or_super: bool = false, 	is_ex_or_super: bool = false) -> void:
 	## Draws glowing attack slash smears & stance rings OUTSIDE CanvasGroup silhouette outline.
 	var accent_col: Color = colors["accent"]
+	var smear_col: Color = accent_col.lerp(Color("#fde047"), 0.45) if is_ex_or_super else accent_col
 	var aa: bool = not a._is_web
-	var w_mult: float = 1.32 if is_heavy_or_super else 1.0
-	var slash_tex: Texture2D = GameState.tex_slash_arc
+	var w_mult: float = 1.35 if (is_heavy_or_super or is_ex_or_super) else 1.0
 	var glow_tex: Texture2D = GameState.tex_glow
 	var spark_tex: Texture2D = GameState.tex_spark_star
 	var shock_tex: Texture2D = GameState.tex_shock_ring
@@ -624,32 +646,80 @@ static func draw_arm_vfx_overlay(a: ArmSystem, canvas: CanvasItem, 	colors: Dict
 		var pts: PackedVector2Array = a.points[i]
 		var role: int = a.roles[i]
 		var hist: Array = a.tip_history[i]
+		var m_hist: Array = a.mid_history[i]
 		if role == ArmSystem.Role.ATTACK and is_active_attack and hist.size() >= 2:
 			var trail_pts := PackedVector2Array()
+			var inner_pts := PackedVector2Array()
+			var mid_idx: int = int(ArmSystem.POINTS_PER_ARM * 0.55)
 			trail_pts.append(pts[ArmSystem.POINTS_PER_ARM - 1])
-			for hp in hist:
-				trail_pts.append(hp)
+			inner_pts.append(pts[mid_idx])
+			var pair_cnt: int = mini(hist.size(), m_hist.size())
+			for k in range(pair_cnt):
+				trail_pts.append(hist[k])
+				inner_pts.append(m_hist[k])
 			var tip_now: Vector2 = pts[ArmSystem.POINTS_PER_ARM - 1]
-			var seg_cnt: int = trail_pts.size() - 1
+			var pt_cnt: int = trail_pts.size()
+			var seg_cnt: int = pt_cnt - 1
+			var arc_len: float = 0.0
 			for k in range(seg_cnt):
-				var p0: Vector2 = trail_pts[k]
-				var p1: Vector2 = trail_pts[k + 1]
-				var dv: Vector2 = p1 - p0
-				var seg_len: float = dv.length()
-				if seg_len < 1.5:
-					continue
-				var alpha: float = (1.0 - float(k) / float(seg_cnt)) * 0.78
-				var sw: float = lerpf(28.0, 9.0, float(k) / float(seg_cnt)) * body_scale * w_mult
-				if slash_tex != null:
-					canvas.draw_set_transform((p0 + p1) * 0.5, dv.angle(), Vector2.ONE)
-					canvas.draw_texture_rect(slash_tex, Rect2(-seg_len * 0.9, -sw, seg_len * 1.8, sw * 2.0), false, Color(accent_col.r, accent_col.g, accent_col.b, alpha * 0.78))
-					canvas.draw_texture_rect(slash_tex, Rect2(-seg_len * 0.75, -sw * 0.45, seg_len * 1.5, sw * 0.9), false, Color(1.0, 1.0, 1.0, alpha * 0.85))
-					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-				else:
-					canvas.draw_line(p0, p1, Color(accent_col.r, accent_col.g, accent_col.b, alpha * 0.68), sw, aa)
+				arc_len += trail_pts[k].distance_to(trail_pts[k + 1])
 
-			# Signature elemental painterly crest overlays along active strike arc
-			var n_smear: int = mini(seg_cnt, 3)
+			# Continuous 3-layer swept crescent smear ribbon bridging tip_history and mid_history
+			if pt_cnt >= 2 and arc_len >= 6.0:
+				var v_cnt: int = pt_cnt * 2
+				if a._smear_verts.size() != v_cnt:
+					a._smear_verts.resize(v_cnt)
+					a._smear_cols.resize(v_cnt)
+				var s_idx: PackedInt32Array = _get_smear_indices(pt_cnt)
+				var inv_seg: float = 1.0 / float(maxi(1, seg_cnt))
+				var boost_px: float = 10.0 * body_scale * (w_mult - 0.85)
+				for k in range(pt_cnt):
+					var tk: float = float(k) * inv_seg
+					var fade: float = pow(1.0 - tk, 1.35)
+					var out_p: Vector2 = trail_pts[k]
+					var in_p: Vector2 = inner_pts[k]
+					var rad_v: Vector2 = out_p - in_p
+					var rad_len: float = rad_v.length()
+					if rad_len > 0.5:
+						out_p += (rad_v / rad_len) * (boost_px * fade)
+					var c_out := Color(smear_col.r, smear_col.g, smear_col.b, 0.78 * fade)
+					var c_in := Color(smear_col.r, smear_col.g, smear_col.b, 0.14 * fade)
+					a._smear_verts[k * 2] = out_p
+					a._smear_verts[k * 2 + 1] = in_p.lerp(out_p, tk * 0.65)
+					a._smear_cols[k * 2] = c_out
+					a._smear_cols[k * 2 + 1] = c_in
+				RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), s_idx, a._smear_verts, a._smear_cols)
+
+				# Layer 2: inner white-hot leading crescent core
+				for k in range(pt_cnt):
+					var tk: float = float(k) * inv_seg
+					var fade: float = pow(1.0 - tk, 1.5)
+					var out_p: Vector2 = trail_pts[k]
+					var in_p: Vector2 = inner_pts[k]
+					var core_in: Vector2 = in_p.lerp(out_p, 0.68 + tk * 0.24)
+					a._smear_verts[k * 2] = out_p
+					a._smear_verts[k * 2 + 1] = core_in
+					a._smear_cols[k * 2] = Color(1.0, 0.99, 0.92, 0.85 * fade)
+					a._smear_cols[k * 2 + 1] = Color(1.0, 0.98, 0.86, 0.0)
+				RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), s_idx, a._smear_verts, a._smear_cols)
+
+				# Layer 3: crisp dark comic ink outer contour + white-hot leading-edge gleam
+				var ink_pts := PackedVector2Array()
+				var edge_cnt: int = mini(pt_cnt, 5)
+				ink_pts.resize(edge_cnt)
+				for k in range(edge_cnt):
+					ink_pts[k] = trail_pts[k]
+				canvas.draw_polyline(ink_pts, Color(0.06, 0.03, 0.10, 0.52), maxf(1.8, 2.8 * body_scale), aa)
+				if edge_cnt >= 2:
+					var lead_pts := PackedVector2Array()
+					var l_cnt: int = mini(edge_cnt, 3)
+					lead_pts.resize(l_cnt)
+					for k in range(l_cnt):
+						lead_pts[k] = trail_pts[k]
+					canvas.draw_polyline(lead_pts, Color(1.0, 0.99, 0.94, 0.82), maxf(1.4, 2.2 * body_scale), aa)
+
+			# Signature elemental painterly crest overlays along active strike arc (kept crisp and sparing)
+			var n_smear: int = mini(seg_cnt, 2)
 			match style:
 				"blue_ringed":
 					if bolt_tex != null:

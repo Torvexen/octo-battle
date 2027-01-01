@@ -236,6 +236,7 @@ var _vis_head_tilt: float = 0.0
 var _vis_turn_sx: float = 1.0
 var _vis_wobble: float = 0.0
 var _vis_shear_x: float = 0.0
+var _vis_acc_state: Dictionary = {}
 var _vis_prev_facing: int = 1
 var _vis_prev_grounded: bool = true
 var _vfx_accum_rage: float = 0.0
@@ -395,6 +396,7 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	venom_stack_timer = 0.0
 	camo_alpha = 1.0
 	afterimages.clear()
+	FighterAccessories.reset(self)
 	afterimage_timer = 0.0
 	footstep_timer = 0.0
 	bull_rush_hit_done = false
@@ -728,20 +730,40 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	if grapple_pummel_vis_t > 0.0:
 		grapple_pummel_vis_t = maxf(0.0, grapple_pummel_vis_t - dt)
 
-	# Fade Spark's speed afterimages
+	# Fade universal painted-mantle silhouette afterimages
 	var af_i: int = afterimages.size() - 1
 	while af_i >= 0:
 		afterimages[af_i]["age"] = float(afterimages[af_i]["age"]) + dt
-		if float(afterimages[af_i]["age"]) >= 0.20:
+		if float(afterimages[af_i]["age"]) >= 0.22:
 			afterimages.remove_at(af_i)
 		af_i -= 1
 
 	var codename: String = str(data.get("codename", ""))
-	if codename == "spark" and state in [State.JET_DASH, State.WALK, State.AIRBORNE, State.ATTACK_ACTIVE] and absf(velocity.x) > 260.0:
+	var is_ex_move: bool = bool(current_move.get("is_ex", false))
+	var is_sup_move: bool = bool(current_move.get("is_super", false))
+	var want_ghost: bool = state != State.KO and (
+		state == State.JET_DASH
+		or ((is_ex_move or is_sup_move) and state in [State.ATTACK_STARTUP, State.ATTACK_ACTIVE])
+		or ((codename == "spark" or arm_stance == ArmStance.BARRAGE or momentum_timer > 0.0) and state in [State.WALK, State.AIRBORNE, State.ATTACK_ACTIVE] and absf(velocity.x) > 320.0)
+	)
+	if want_ghost:
 		afterimage_timer -= dt
 		if afterimage_timer <= 0.0:
-			afterimage_timer = 0.045
-			afterimages.append({"pos": position, "facing": facing, "age": 0.0})
+			afterimage_timer = 0.052 if _use_web_fast_render else 0.042
+			var acc_col: Color = data["colors"]["accent"]
+			var ghost_tint: Color = Color("#fde047") if is_ex_move else (Color("#ff4d6d").lerp(acc_col, 0.45) if is_sup_move else acc_col.lerp(Color.WHITE, 0.22))
+			afterimages.append({
+				"pos": position,
+				"facing": facing,
+				"neck_pos": _mantle_sprite.position if _mantle_sprite != null else Vector2(0.0, -76.0),
+				"head_tilt": _vis_head_tilt,
+				"spr_scale": _mantle_sprite.scale if _mantle_sprite != null else Vector2(0.36, 0.36),
+				"spr_offset": _mantle_sprite.offset if _mantle_sprite != null else Vector2(-40.0, -80.0),
+				"tint": ghost_tint,
+				"age": 0.0,
+			})
+			while afterimages.size() > 4:
+				afterimages.remove_at(0)
 	elif codename == "titan" and state == State.WALK and grounded:
 		footstep_timer -= dt
 		if footstep_timer <= 0.0:
@@ -1096,6 +1118,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	_vis_prev_grounded = grounded
 	if landed_this_tick:
 		_vis_wobble = maxf(_vis_wobble, 0.65)
+		spawn_vfx.emit("foot_dust", position, data["colors"]["accent"], "")
 	_update_cached_posture(dt)
 
 	arm_system.update_arms(
@@ -1279,6 +1302,8 @@ func _handle_neutral_state(
 		squash = Vector2(1.24, 0.82)
 		SfxPlayer.play("jet_dash", 0.08, -7.0)
 		spawn_vfx.emit("ring", position + Vector2(0.0, -45.0), data["colors"]["accent"], "")
+		if grounded:
+			spawn_vfx.emit("foot_dust", position, data["colors"]["accent"], "")
 		return
 
 	_apply_physics(dt)

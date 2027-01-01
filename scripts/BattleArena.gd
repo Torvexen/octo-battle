@@ -1562,6 +1562,10 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 		hitstop_timer = 0.09
 		shake_mag = 7.0
 		dramatic_zoom = 0.08
+		var parry_pt: Vector2 = defender.position.lerp(attacker.position, 0.42) + Vector2(0.0, -56.0)
+		_trigger_impact_frame(0.040, Color("#38bdf8"), false, 0.007)
+		_trigger_shockwave(parry_pt, 0.022, 0.44, 0.24)
+		hud.push_combat_badge(defender.player_idx, GameState.t("badge_parry"), Color("#ffd166"))
 		BattleCinematics.trigger_kinetic_call(self, GameState.t("cine_parry"), Color("#38bdf8"), attacker.position.x, "", 0.65, -kb_dir)
 		BattleCinematics.pulse_camera(self, attacker.position + Vector2(0.0, -56.0), 0.12, -kb_dir * 0.032, 0.30)
 		return
@@ -1671,6 +1675,8 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 				stage.scatter_wildlife(hit_pt, 0.75)
 			if is_super:
 				_trigger_shockwave(hit_pt, 0.022, 0.48, 0.28)
+			elif is_heavy:
+				_trigger_shockwave(hit_pt, 0.014, 0.30, 0.18)
 		if is_heavy and active_stage_id == GameState.StageId.SUNKEN_GALLEON:
 			for _ci in range(5):
 				vfx.spawn("coin", hit_pt + Vector2(GameState.vrandf_range(-16.0, 16.0), GameState.vrandf_range(-12.0, 12.0)), Color("#ffd166"))
@@ -1722,9 +1728,6 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			slowmo_timer = 1.15 if is_match_ko else 0.95
 			dramatic_zoom = 0.30 if is_match_ko else 0.24
 			shake_mag = 22.0
-	elif outcome == "parried":
-		hud.push_combat_badge(defender.player_idx, GameState.t("badge_parry"), Color("#ffd166"))
-		hitstop_timer = 0.06
 	elif outcome == "teched":
 		hud.push_combat_badge(defender.player_idx, GameState.t("badge_throw_tech"), Color("#2dd4bf"))
 		hitstop_timer = 0.045

@@ -20,6 +20,8 @@ uniform vec4 rim_color : source_color = vec4(0.75, 0.94, 1.0, 1.0);
 uniform float rim_strength = 0.0;
 uniform float outline_strength = 0.0;
 uniform vec4 outline_color : source_color = vec4(0.08, 0.04, 0.14, 1.0);
+uniform float caustic_strength = 0.0;
+uniform vec4 stage_light_color : source_color = vec4(0.45, 0.92, 1.0, 1.0);
 
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -91,6 +93,13 @@ void fragment() {
 		float dorsal_hi = exp(-pow((UV.y - 0.30) / 0.16, 2.0)) * 0.09;
 		float ventral_sh = smoothstep(0.56, 0.92, UV.y) * 0.14;
 		rgb = rgb * (1.0 - ventral_sh) + vec3(dorsal_hi);
+		if (caustic_strength > 0.001) {
+			float t_cmask = smoothstep(0.56, 0.08, UV.y) * smoothstep(0.08, 0.28, UV.x);
+			float tw1 = sin(UV.x * 14.0 + UV.y * 8.0 + TIME * 2.1);
+			float tw2 = sin(UV.x * 10.0 - UV.y * 10.0 - TIME * 1.6 + 1.1);
+			float t_caustic = pow(clamp((tw1 * tw2) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+			rgb += stage_light_color.rgb * t_caustic * t_cmask * caustic_strength * 0.85;
+		}
 		if (outline_strength > 0.01) {
 			float edge_dark = smoothstep(0.41, 0.50, abs(UV.y - 0.5));
 			rgb = mix(rgb, outline_color.rgb, edge_dark * outline_strength);

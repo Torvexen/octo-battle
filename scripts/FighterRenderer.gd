@@ -10,15 +10,15 @@ const MANTLE_SHADER_PATH: String = "res://shaders/mantle_tint.gdshader"
 const TENTACLE_SHADER_PATH: String = "res://shaders/tentacle_tint.gdshader"
 
 const MANTLE_LAYOUT: Dictionary = {
-	"titan":  {"scale": 0.34, "collar_cx": 20.0, "collar_off_y": -86.0, "collar_hw": 46.0, "neck_h": 74.0, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.0,  0.022, 0.0)},
-	"spark":  {"scale": 0.34, "collar_cx": 53.0, "collar_off_y": -84.0, "collar_hw": 36.0, "neck_h": 78.0, "breath_amp": 0.016, "sway_zone": Vector4(0.0,  0.34, 0.008, 3.0)},
-	"mirage": {"scale": 0.32, "collar_cx": 74.0, "collar_off_y": -84.0, "collar_hw": 36.0, "neck_h": 82.0, "breath_amp": 0.013, "sway_zone": Vector4(0.46, 0.0,  0.022, 0.0)},
-	"cloud":  {"scale": 0.36, "collar_cx": 24.5, "collar_off_y": -80.0, "collar_hw": 42.0, "neck_h": 72.0, "breath_amp": 0.018, "sway_zone": Vector4(0.34, 0.0,  0.020, 2.0)},
-	"zephyr": {"scale": 0.33, "collar_cx": 66.0, "collar_off_y": -78.0, "collar_hw": 38.0, "neck_h": 78.0, "breath_amp": 0.014, "sway_zone": Vector4(0.42, 0.0,  0.024, 0.0)},
-	"terra":  {"scale": 0.35, "collar_cx": 22.0, "collar_off_y": -80.0, "collar_hw": 44.0, "neck_h": 72.0, "breath_amp": 0.007, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
-	"blaze":  {"scale": 0.31, "collar_cx": 64.5, "collar_off_y": -86.0, "collar_hw": 40.0, "neck_h": 80.0, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.36, 0.022, 1.0)},
-	"aqua":   {"scale": 0.33, "collar_cx": 58.0, "collar_off_y": -78.0, "collar_hw": 40.0, "neck_h": 80.0, "breath_amp": 0.016, "sway_zone": Vector4(0.36, 0.34, 0.020, 1.0)},
-	"kraken": {"scale": 0.36, "collar_cx": 30.0, "collar_off_y": -84.0, "collar_hw": 44.0, "neck_h": 86.0, "breath_amp": 0.011, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
+	"titan":  {"scale": 0.37, "collar_cx": 20.0, "collar_off_y": -86.0, "collar_hw": 46.0, "neck_h": 74.0, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.0,  0.022, 0.0)},
+	"spark":  {"scale": 0.37, "collar_cx": 53.0, "collar_off_y": -84.0, "collar_hw": 36.0, "neck_h": 78.0, "breath_amp": 0.016, "sway_zone": Vector4(0.0,  0.34, 0.008, 3.0)},
+	"mirage": {"scale": 0.35, "collar_cx": 74.0, "collar_off_y": -84.0, "collar_hw": 36.0, "neck_h": 82.0, "breath_amp": 0.013, "sway_zone": Vector4(0.46, 0.0,  0.022, 0.0)},
+	"cloud":  {"scale": 0.39, "collar_cx": 24.5, "collar_off_y": -80.0, "collar_hw": 42.0, "neck_h": 72.0, "breath_amp": 0.018, "sway_zone": Vector4(0.34, 0.0,  0.020, 2.0)},
+	"zephyr": {"scale": 0.36, "collar_cx": 66.0, "collar_off_y": -78.0, "collar_hw": 38.0, "neck_h": 78.0, "breath_amp": 0.014, "sway_zone": Vector4(0.42, 0.0,  0.024, 0.0)},
+	"terra":  {"scale": 0.38, "collar_cx": 22.0, "collar_off_y": -80.0, "collar_hw": 44.0, "neck_h": 72.0, "breath_amp": 0.007, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
+	"blaze":  {"scale": 0.34, "collar_cx": 64.5, "collar_off_y": -86.0, "collar_hw": 40.0, "neck_h": 80.0, "breath_amp": 0.015, "sway_zone": Vector4(0.36, 0.36, 0.022, 1.0)},
+	"aqua":   {"scale": 0.36, "collar_cx": 58.0, "collar_off_y": -78.0, "collar_hw": 40.0, "neck_h": 80.0, "breath_amp": 0.016, "sway_zone": Vector4(0.36, 0.34, 0.020, 1.0)},
+	"kraken": {"scale": 0.39, "collar_cx": 30.0, "collar_off_y": -84.0, "collar_hw": 44.0, "neck_h": 86.0, "breath_amp": 0.011, "sway_zone": Vector4(0.0,  0.0,  0.000, 4.0)},
 }
 
 # Verified 256x256 sprite-space eye ellipses (x, y, rx, ry) used for dynamic blink, wince, glint, and KO overlays.
@@ -390,6 +390,7 @@ func step_visual_springs(f: Fighter, dt: float) -> void:
 	f._vis_shear_x = lerpf(f._vis_shear_x, target_shear, clampf(dt * 20.0, 0.0, 1.0))
 	f._vis_turn_sx = lerpf(f._vis_turn_sx, 1.0, clampf(dt * 26.0, 0.0, 1.0))
 	f._vis_wobble = maxf(0.0, f._vis_wobble - dt * 2.4)
+	FighterAccessories.step(f, dt)
 
 
 ## Pushes live armor, rage, flash, stealth alpha, stage rim, and elastic deformation uniforms to mantle and body shaders.
@@ -405,10 +406,12 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	if f._body_group != null:
 		f._body_group.position = Vector2(f.hitstop_shake_x, 0.0)
 
-	var st_id: int = GameState.stage_id
+	var st_id: int = f.active_stage_id
+	var stage_light: Color = get_stage_rim_color(st_id)
 	var rim_base: Color = f.data["colors"]["accent"]
 	var rim_c: Color = rim_base.lerp(Color.WHITE, 0.45)
 	var is_dark_stage: bool = (st_id == GameState.StageId.ABYSSAL_TRENCH or st_id == GameState.StageId.KRAKEN_THRONE or st_id == GameState.StageId.SUNKEN_GALLEON)
+	var caust_str: float = 0.0 if f.state == Fighter.State.KO else (0.08 if f.preview_mode else (0.095 if is_dark_stage else 0.13))
 	var is_same_hue_coral: bool = (st_id == GameState.StageId.CORAL_REEF and str(f.data.get("codename", "")) in ["aqua", "titan"])
 	var stage_rim_str: float = (0.50 if (is_dark_stage or is_same_hue_coral) else 0.34) if f._use_web_fast_render else (0.42 if (is_dark_stage or is_same_hue_coral) else 0.26)
 	var comic_outline_str: float = 0.68 if f._use_web_fast_render else 0.34
@@ -458,6 +461,8 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 			f._mantle_mat.set_shader_parameter("rim_strength", stage_rim_str)
 			f._mantle_mat.set_shader_parameter("outline_strength", comic_outline_str)
 			f._mantle_mat.set_shader_parameter("outline_color", comic_ink_col)
+			f._mantle_mat.set_shader_parameter("caustic_strength", caust_str)
+			f._mantle_mat.set_shader_parameter("stage_light_color", stage_light)
 			if f._use_web_fast_render:
 				f._mantle_mat.set_shader_parameter("flash_color", f.flash_color)
 				f._mantle_mat.set_shader_parameter("flash_amount", flash_amt)
@@ -477,6 +482,8 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 		f._tentacle_mat.set_shader_parameter("rim_strength", stage_rim_str)
 		f._tentacle_mat.set_shader_parameter("outline_strength", comic_outline_str)
 		f._tentacle_mat.set_shader_parameter("outline_color", comic_ink_col)
+		f._tentacle_mat.set_shader_parameter("caustic_strength", caust_str)
+		f._tentacle_mat.set_shader_parameter("stage_light_color", stage_light)
 		if f._use_web_fast_render:
 			f._tentacle_mat.set_shader_parameter("flash_color", f.flash_color)
 			f._tentacle_mat.set_shader_parameter("flash_amount", flash_amt)
@@ -625,22 +632,23 @@ func draw_base_aura(f: Fighter) -> void:
 	var slash_tex: Texture2D = GameState.tex_slash_arc
 	var vortex_tex: Texture2D = GameState.tex_vortex_ring
 
-	# Spark's painterly electric speed afterimages (behind body)
+	# Universal painted-mantle silhouette afterimages (behind body)
+	var mantle_tex: Texture2D = f._mantle_sprite.texture if (f._has_painted_mantle and f._mantle_sprite != null) else null
 	for af in f.afterimages:
-		var a: float = (1.0 - float(af["age"]) / 0.20) * 0.48
+		var t_age: float = clampf(float(af["age"]) / 0.22, 0.0, 1.0)
+		var a: float = pow(1.0 - t_age, 1.3) * 0.56
 		var rel: Vector2 = Vector2(af["pos"]) - f.position
-		var acc_c: Color = colors["accent"]
-		if glow_tex != null:
-			var gr_af: float = 52.0 * s
-			f.draw_texture_rect(glow_tex, Rect2(rel.x - gr_af, rel.y - 46.0 * s - gr_af, gr_af * 2.0, gr_af * 2.0), false, Color(acc_c.r, acc_c.g, acc_c.b, a * 0.75))
-		if mist_tex != null:
-			var ms_af: float = 38.0 * s
-			f.draw_texture_rect(mist_tex, Rect2(rel.x - ms_af, rel.y - 46.0 * s - ms_af * 1.15, ms_af * 2.0, ms_af * 2.2), false, Color(acc_c.r, acc_c.g, acc_c.b, a * 0.65))
-		if slash_tex != null:
-			var sl_af: float = 42.0 * s
-			f.draw_set_transform(rel + Vector2(0.0, -48.0 * s), -float(f.facing) * 0.25, Vector2(float(f.facing), 1.0))
-			f.draw_texture_rect(slash_tex, Rect2(-sl_af, -sl_af, sl_af * 2.0, sl_af * 2.0), false, Color(1.0, 0.96, 0.65, a * 0.60))
+		var tint_c: Color = Color(af.get("tint", colors["accent"]))
+		if mantle_tex != null and af.has("neck_pos"):
+			var np: Vector2 = Vector2(af["neck_pos"])
+			var sc: Vector2 = Vector2(af["spr_scale"])
+			var off: Vector2 = Vector2(af["spr_offset"])
+			f.draw_set_transform(rel + np, float(af["head_tilt"]), sc)
+			f.draw_texture(mantle_tex, off - mantle_tex.get_size() * 0.5, Color(tint_c.r, tint_c.g, tint_c.b, a))
 			f.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		elif glow_tex != null:
+			var gr_af: float = 48.0 * s
+			f.draw_texture_rect(glow_tex, Rect2(rel.x - gr_af, rel.y - 46.0 * s - gr_af, gr_af * 2.0, gr_af * 2.0), false, Color(tint_c.r, tint_c.g, tint_c.b, a * 0.65))
 
 	# Soft feathered underwater seafloor shadow
 	var h_above: float = maxf(0.0, Fighter.FLOOR_Y - f.position.y)
@@ -787,6 +795,7 @@ func draw_body_inside_group(f: Fighter, canvas: CanvasItem) -> void:
 	if f._has_painted_mantle:
 		if f._has_painted_tentacles:
 			f.arm_system.draw_arm_layer(canvas, 3, colors, style, s, active_atk, arm_thick, 1.0, t_tex)
+		FighterAccessories.draw_back(f, canvas)
 	else:
 		# 3. Procedural octopus mantle/head fallback when painted sprite is unavailable
 		var mantle_pos := Vector2(0.0, -58.0 * s + f._cached_bob_y)
@@ -998,6 +1007,19 @@ func draw_painted_expressions(f: Fighter, canvas: CanvasItem) -> void:
 		var gl_v := Vector2(ne_v.x - 128.0 - collar_cx + 4.0, ne_v.y - 128.0 + collar_off_y - 4.0)
 		canvas.draw_line(gl_v + Vector2(-9.0, 0.0), gl_v + Vector2(9.0, 0.0), Color(1.0, 1.0, 1.0, 0.92 * alpha_m), 2.4, aa)
 		canvas.draw_line(gl_v + Vector2(0.0, -9.0), gl_v + Vector2(0.0, 9.0), acc_col, 2.4, aa)
+	else:
+		# Subtle opponent-tracking specular catchlights so fighters visibly watch jumps and dashes.
+		var lx: float = clampf(f.eye_look_target.x * dir_f, -1.0, 1.0)
+		var ly: float = clampf(f.eye_look_target.y, -0.8, 0.8)
+		var look_off := Vector2(lx * 3.4, ly * 2.4)
+		for ek in eye_keys:
+			if ek == "third":
+				continue
+			var ea: Vector4 = anchors[ek]
+			var ec := Vector2(ea.x - 128.0 - collar_cx, ea.y - 128.0 + collar_off_y)
+			var cp: Vector2 = ec + look_off
+			canvas.draw_circle(cp, 3.4, Color(acc_col.r, acc_col.g, acc_col.b, 0.28 * alpha_m))
+			canvas.draw_circle(cp, 2.0, Color(1.0, 1.0, 1.0, 0.72 * alpha_m))
 
 	# Power eye flare star during Attack Active, Rage, Overdrive/Boss Phase 2, or active trait
 	var power_glint: bool = (f.state == Fighter.State.ATTACK_ACTIVE or is_rage_now or (f.trait_active_flag and codename in ["spark", "blaze", "kraken"]))
@@ -1136,8 +1158,22 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 	var is_all_free_air: bool = (not f.grounded and f.arm_system.count_move == 0 and f.state in [Fighter.State.AIRBORNE, Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE])
 
 	# Active attack slash smears & Anchor/Guard/Air-bonus rings outside CanvasGroup outline
-	var is_heavy_or_sup: bool = active_atk and (bool(f.current_move.get("heavy", false)) or bool(f.current_move.get("is_super", false)))
-	f.arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, f.is_anchored(), is_all_free_air, clampf(f.guard_hp / 100.0, 0.0, 1.0), str(f.data.get("style", "")), is_heavy_or_sup)
+	var is_ex_or_sup: bool = bool(f.current_move.get("is_ex", false)) or bool(f.current_move.get("is_super", false))
+	var is_heavy_or_sup: bool = active_atk and (bool(f.current_move.get("heavy", false)) or is_ex_or_sup)
+	f.arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, f.is_anchored(), is_all_free_air, clampf(f.guard_hp / 100.0, 0.0, 1.0), str(f.data.get("style", "")), is_heavy_or_sup, is_ex_or_sup)
+	FighterAccessories.draw_front(f, canvas)
+
+	# Crisp contracting anticipation telegraph gleam during Heavy/EX/Super startup
+	if f.state == Fighter.State.ATTACK_STARTUP and (bool(f.current_move.get("heavy", false)) or is_ex_or_sup):
+		var tele_dur: float = maxf(0.04, float(f.current_move.get("startup", 0.14)))
+		var tele_k: float = clampf(f.state_timer / tele_dur, 0.0, 1.0)
+		var tele_c: Color = Color("#fde047") if is_ex_or_sup else colors["accent"]
+		var tele_p := Vector2(float(f.facing) * 20.0 * s, -62.0 * s + f._cached_bob_y)
+		var tele_r: float = lerpf(10.0, 32.0, tele_k) * s
+		canvas.draw_arc(tele_p, tele_r, 0.0, TAU, 16, Color(tele_c.r, tele_c.g, tele_c.b, (1.0 - tele_k * 0.45) * 0.85), 2.8 * s, aa)
+		if GameState.tex_spark_star != null:
+			var ts: float = (11.0 if is_ex_or_sup else 8.0) * s * (0.65 + (1.0 - tele_k) * 0.55)
+			canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(tele_p.x - ts, tele_p.y - ts, ts * 2.0, ts * 2.0), false, Color(1.0, 0.99, 0.88, 0.88))
 
 	# Glowing curved Energy Guard Shield in front of the fighter when guarding (teal/amber/crimson + white-gold parry pulse)
 	if f.is_guarding() and f.state != Fighter.State.KO:
