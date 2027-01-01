@@ -541,7 +541,7 @@ func _build_settings_modal() -> void:
 
 	var panel := PanelContainer.new()
 	_settings_panel = panel
-	panel.custom_minimum_size = Vector2(680.0, 0.0)
+	panel.custom_minimum_size = Vector2(720.0, 0.0)
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#38bdf8"), 22, 20))

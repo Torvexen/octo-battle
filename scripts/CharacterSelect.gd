@@ -73,6 +73,7 @@ var _online_launch_sent: bool = false
 var _lock_hint_text: String = ""
 var _lock_hint_timer: float = 0.0
 var _diff_btns: Array[Button] = []
+var stage_thumbs: Array[Texture2D] = []
 var _stage_bg_cache: Dictionary = {}
 var _p1_lock_flash: float = 0.0
 var _p2_lock_flash: float = 0.0
@@ -91,6 +92,12 @@ func _ready() -> void:
 	portraits.clear()
 	for fdata in roster:
 		portraits.append(GameState.load_texture(str(fdata.get("portrait", ""))))
+	stage_thumbs = [
+		GameState.load_texture("res://assets/stages/thumb_stage_0.jpg"),
+		GameState.load_texture("res://assets/stages/thumb_stage_1.jpg"),
+		GameState.load_texture("res://assets/stages/thumb_stage_2.jpg"),
+		GameState.load_texture("res://assets/stages/thumb_stage_3.jpg"),
+	]
 	if not OS.has_feature("web"):
 		stage_bgs = [
 			GameState.load_texture("res://assets/bg_coral_reef.jpg"),
@@ -148,6 +155,7 @@ func _exit_tree() -> void:
 	if NetManager.peer_left.is_connected(_on_online_peer_left):
 		NetManager.peer_left.disconnect(_on_online_peer_left)
 	portraits.clear()
+	stage_thumbs.clear()
 	stage_bgs.clear()
 	_stage_bg_cache.clear()
 
@@ -1128,7 +1136,7 @@ func _draw() -> void:
 				sr.position.y -= 2.0
 			var rim_c: Color = Color("#ffd166") if is_sel else (Color("#bae6fd") if is_hov else Color(0.24, 0.38, 0.56, 0.85))
 			GameState.draw_ocean_card(self, sr, Color(0.02, 0.06, 0.14, 0.92), rim_c, 12, 3 if is_sel else 2, 10 if is_sel else 4)
-			var s_tex: Texture2D = stage_bgs[s_idx] if s_idx < stage_bgs.size() else null
+			var s_tex: Texture2D = stage_thumbs[s_idx] if (s_idx < stage_thumbs.size() and stage_thumbs[s_idx] != null) else (stage_bgs[s_idx] if s_idx < stage_bgs.size() else null)
 			var inner := sr.grow(-3.0)
 			if s_tex != null:
 				draw_texture_rect(s_tex, inner, false, Color.WHITE if (is_sel or is_hov) else Color(0.72, 0.78, 0.88, 0.88))
