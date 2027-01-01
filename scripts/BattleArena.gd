@@ -162,6 +162,8 @@ var _edge_flash_timer: float = 0.0
 var _edge_flash_dur: float = 0.16
 var _edge_flash_col: Color = Color.WHITE
 var _edge_flash_strength: float = 0.0
+var _fps_sample_time: float = 0.0
+var _fps_sample_frames: int = 0
 var _hitstop_defender: Fighter = null
 var _hitstop_shake_amp: float = 0.0
 var _hitstop_osc_t: float = 0.0
@@ -279,6 +281,8 @@ func _ready() -> void:
 		f.projectile_shield_triggered.connect(_on_projectile_shield)
 		f.reversal_triggered.connect(_on_reversal_triggered)
 	p2.boss_phase2_triggered.connect(_on_boss_phase2_triggered)
+	if not GameState.graphics_tier_changed.is_connected(_on_graphics_tier_changed):
+		GameState.graphics_tier_changed.connect(_on_graphics_tier_changed)
 
 	_start_new_match()
 
@@ -681,6 +685,8 @@ func _clear_projectiles() -> void:
 ## Clears active touch holds, restores music low-pass filter, and resets combat intensity on scene exit.
 func _exit_tree() -> void:
 	GameState.clear_touch_actions()
+	if GameState.graphics_tier_changed.is_connected(_on_graphics_tier_changed):
+		GameState.graphics_tier_changed.disconnect(_on_graphics_tier_changed)
 	SfxPlayer.set_music_muffled(false)
 	SfxPlayer.set_combat_intensity(0.0)
 	_disconnect_online_signals()
@@ -859,6 +865,14 @@ func _process(raw_dt: float) -> void:
 
 	if paused:
 		return
+
+	if phase == Phase.FIGHTING and hitstop_timer <= 0.0 and slowmo_timer <= 0.0 and not is_replay_mode:
+		_fps_sample_time += raw_dt
+		_fps_sample_frames += 1
+		if _fps_sample_time >= 1.0:
+			GameState.report_runtime_fps_sample(float(_fps_sample_frames) / _fps_sample_time)
+			_fps_sample_time = 0.0
+			_fps_sample_frames = 0
 
 	_step_post_fx(raw_dt)
 	BattleCinematics.step_visuals(self, raw_dt)
@@ -1820,6 +1834,11 @@ func _on_reversal_triggered(f: Fighter) -> void:
 	vfx.spawn("ring", f.position + Vector2(0.0, -56.0), Color("#fde047"))
 	SfxPlayer.play("ui_confirm", 0.03, -6.0, 1.25, f.position.x)
 	hud.push_combat_badge(f.player_idx, GameState.t("badge_reversal"), Color("#fde047"))
+
+
+func _on_graphics_tier_changed(tier: int) -> void:
+	if stage != null:
+		stage.apply_graphics_tier(tier)
 
 
 func _on_spawn_projectile(proj: Projectile) -> void:

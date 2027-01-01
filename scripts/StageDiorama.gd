@@ -31,7 +31,7 @@ var _mood_tint: Color = Color.WHITE
 var _mood_str: float = 0.0
 var _mood_timer: float = 0.0
 var _mood_dur: float = 0.40
-var _is_android_web: bool = false
+var _gfx_tier: int = 2
 
 var tex_bg: Texture2D = null
 var tex_fg: Texture2D = null
@@ -207,7 +207,7 @@ func setup(p_host: Node2D, p_stage_id: int) -> bool:
 		return false
 
 	active = true
-	_is_android_web = GameState.is_android_web()
+	_gfx_tier = GameState.get_effective_graphics_tier()
 	time = 0.0
 	climax_heat = 0.0
 	boss_phase2 = false
@@ -233,7 +233,7 @@ func setup(p_host: Node2D, p_stage_id: int) -> bool:
 		_godrays_mat.shader = ray_shader
 		_godrays_mat.set_shader_parameter("ray_color", _cfg["ray_col"])
 		_godrays_mat.set_shader_parameter("intensity", float(_cfg["ray_int"]))
-		_godrays_mat.set_shader_parameter("low_gpu", 1.0 if _is_android_web else 0.0)
+		_godrays_mat.set_shader_parameter("low_gpu", 1.0 if _gfx_tier <= 1 else 0.0)
 		_godrays_rect.material = _godrays_mat
 		host.add_child(_godrays_rect)
 		_nodes.append(_godrays_rect)
@@ -267,7 +267,7 @@ func setup(p_host: Node2D, p_stage_id: int) -> bool:
 			spr.modulate = k_mod
 			spr.z_index = -16
 			var mat: ShaderMaterial = null
-			if sway_shader != null and not _is_android_web:
+			if sway_shader != null and _gfx_tier >= 2:
 				mat = ShaderMaterial.new()
 				mat.shader = sway_shader
 				mat.set_shader_parameter("sway_amp", 14.0)
@@ -320,7 +320,7 @@ func setup(p_host: Node2D, p_stage_id: int) -> bool:
 		_floor_mat.set_shader_parameter("caustic_color", _cfg["caustic_col"])
 		_floor_mat.set_shader_parameter("caustic_strength", float(_cfg["caustic_str"]))
 		_floor_mat.set_shader_parameter("tint_color", Color.WHITE)
-		_floor_mat.set_shader_parameter("low_gpu", 1.0 if _is_android_web else 0.0)
+		_floor_mat.set_shader_parameter("low_gpu", 1.0 if _gfx_tier <= 1 else 0.0)
 		_floor_rect.material = _floor_mat
 		host.add_child(_floor_rect)
 		_nodes.append(_floor_rect)
@@ -349,7 +349,7 @@ func _init_wildlife() -> void:
 			"sc": 0.44 if kind == "reef" else 0.40,
 			"tint": Color(0.28, 0.66, 0.78, 0.34) if kind == "reef" else Color(0.18, 0.56, 0.58, 0.28),
 		}
-		var counts: Array = [2, 2] if _is_android_web else [4 if is_web else 5, 3 if is_web else 4]
+		var counts: Array = [2, 2] if _gfx_tier == 0 else ([3, 2] if _gfx_tier == 1 else [4 if is_web else 5, 3 if is_web else 4])
 		var tints: Array = (
 			[Color(0.86, 0.94, 0.92, 0.72), Color(0.90, 0.74, 0.80, 0.68)]
 			if kind == "reef"
@@ -377,7 +377,7 @@ func _init_wildlife() -> void:
 			})
 	elif kind == "galleon":
 		# Translucent spectral fish drifting gently through the stern cavern
-		var g_cnt: int = 2 if _is_android_web else (3 if is_web else 5)
+		var g_cnt: int = 2 if _gfx_tier == 0 else (3 if (_gfx_tier == 1 or is_web) else 5)
 		var g_members: Array = []
 		for _gi in range(g_cnt):
 			g_members.append({
@@ -563,6 +563,16 @@ func scatter_wildlife(world_pos: Vector2, strength: float = 1.0) -> void:
 ## Updates normalized combat climax intensity (0..1) for subtle caustic and ray amplification.
 func set_climax_heat(heat: float) -> void:
 	climax_heat = clampf(heat, 0.0, 1.0)
+
+
+## Applies a live graphics tier change (0=Low, 1=Medium, 2=High) to active stage shaders.
+func apply_graphics_tier(tier: int) -> void:
+	_gfx_tier = clampi(tier, 0, 2)
+	var low_f: float = 1.0 if _gfx_tier <= 1 else 0.0
+	if _godrays_mat != null:
+		_godrays_mat.set_shader_parameter("low_gpu", low_f)
+	if _floor_mat != null:
+		_floor_mat.set_shader_parameter("low_gpu", low_f)
 
 
 ## Pulses elemental mood lighting across underwater god-rays and seafloor caustics on big impacts.

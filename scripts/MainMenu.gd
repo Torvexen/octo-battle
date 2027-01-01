@@ -549,7 +549,7 @@ func _build_settings_modal() -> void:
 	_bind_backdrop_close(_settings_overlay, _settings_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 9)
+	vbox.add_theme_constant_override("separation", 7)
 	panel.add_child(vbox)
 
 	var title := Label.new()
@@ -630,6 +630,39 @@ func _build_settings_modal() -> void:
 		)
 		pace_row.add_child(pb)
 		_focus_map[p_key] = pb
+
+	# Graphics Quality Row (Auto / High / Balanced / Fast)
+	var gfx_row := HBoxContainer.new()
+	gfx_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	gfx_row.add_theme_constant_override("separation", 8)
+	GameState.apply_row_dir(gfx_row)
+	vbox.add_child(gfx_row)
+
+	var g_lbl := Label.new()
+	g_lbl.text = GameState.t("gfx_label")
+	g_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	GameState.apply_font(g_lbl, 16, true)
+	g_lbl.add_theme_color_override("font_color", Color("#bae6fd"))
+	gfx_row.add_child(g_lbl)
+
+	for g_item in [
+		[GameState.GraphicsQuality.AUTO, GameState.t("gfx_auto"), "gfx_0"],
+		[GameState.GraphicsQuality.HIGH, GameState.t("gfx_high"), "gfx_1"],
+		[GameState.GraphicsQuality.MEDIUM, GameState.t("gfx_med"), "gfx_2"],
+		[GameState.GraphicsQuality.LOW, GameState.t("gfx_low"), "gfx_3"],
+	]:
+		var g_val: int = int(g_item[0])
+		var g_key: String = str(g_item[2])
+		var g_act: bool = (GameState.graphics_quality == g_val)
+		var gb := _make_menu_btn(str(g_item[1]), Color("#0ea5e9") if g_act else Color("#334155"), 36.0, g_act, 14)
+		gb.custom_minimum_size = Vector2(104.0, 36.0)
+		gb.pressed.connect(func():
+			SfxPlayer.play("ui_move", 0.05, -6.0)
+			GameState.set_graphics_quality(g_val)
+			_rebuild_ui(g_key, "settings")
+		)
+		gfx_row.add_child(gb)
+		_focus_map[g_key] = gb
 
 	# Audio Volume Sliders (Music & SFX)
 	var mus_row := HBoxContainer.new()

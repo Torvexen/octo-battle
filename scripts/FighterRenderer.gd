@@ -419,7 +419,7 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 	var rim_base: Color = f.data["colors"]["accent"]
 	var rim_c: Color = rim_base.lerp(Color.WHITE, 0.45)
 	var is_dark_stage: bool = (st_id == GameState.StageId.ABYSSAL_TRENCH or st_id == GameState.StageId.KRAKEN_THRONE or st_id == GameState.StageId.SUNKEN_GALLEON)
-	var caust_str: float = 0.0 if (f.state == Fighter.State.KO or GameState.is_android_web()) else (0.08 if f.preview_mode else (0.095 if is_dark_stage else 0.13))
+	var caust_str: float = 0.0 if (f.state == Fighter.State.KO or GameState.is_low_gpu()) else (0.08 if f.preview_mode else (0.095 if is_dark_stage else 0.13))
 	var is_same_hue_coral: bool = (st_id == GameState.StageId.CORAL_REEF and str(f.data.get("codename", "")) in ["aqua", "titan"])
 	var stage_rim_str: float = (0.50 if (is_dark_stage or is_same_hue_coral) else 0.34) if f._use_web_fast_render else (0.42 if (is_dark_stage or is_same_hue_coral) else 0.26)
 	var comic_outline_str: float = 0.68 if f._use_web_fast_render else 0.34

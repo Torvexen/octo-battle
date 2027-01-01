@@ -4,6 +4,7 @@ extends Node
 
 signal safe_area_changed
 signal achievement_unlocked(ach: Dictionary)
+signal graphics_tier_changed(new_tier: int)
 
 enum GameMode { VS_AI, VS_PLAYER, TRAINING, ARCADE, SURVIVAL, VS_ONLINE }
 enum DummyMode { STAND, GUARD, AUTO_GUARD, JUMP }
@@ -11,6 +12,7 @@ enum AIDifficulty { EASY, MEDIUM, HARD }
 enum StageId { CORAL_REEF, SUNKEN_TEMPLE, ABYSSAL_TRENCH, KRAKEN_THRONE, SUNKEN_GALLEON }
 enum TouchMode { AUTO, ON, OFF }
 enum MatchLength { QUICK, STANDARD, LONG }
+enum GraphicsQuality { AUTO, HIGH, MEDIUM, LOW }
 
 const SAVE_PATH: String = "user://octo_save.cfg"
 
@@ -30,6 +32,10 @@ var sound_volume: float = 0.85
 var music_volume: float = 0.85
 var match_length: int = MatchLength.STANDARD
 var rounds_to_win: int = 2
+var graphics_quality: int = GraphicsQuality.AUTO
+var _detected_hw_tier: int = -1
+var _runtime_auto_tier: int = -1
+var _fps_low_streak: int = 0
 var replay_playback_active: bool = false
 var pending_replay_data: Dictionary = {}
 
@@ -184,6 +190,7 @@ func load_save() -> void:
 		music_volume = clampf(float(cfg.get_value("settings", "music_volume", 0.85)), 0.0, 1.0)
 		ai_difficulty = clampi(int(cfg.get_value("settings", "ai_difficulty", AIDifficulty.MEDIUM)), 0, 2)
 		touch_mode = clampi(int(cfg.get_value("settings", "touch_mode", TouchMode.AUTO)), 0, 2)
+		graphics_quality = clampi(int(cfg.get_value("settings", "graphics_quality", GraphicsQuality.AUTO)), 0, 3)
 		match_length = clampi(int(cfg.get_value("settings", "match_length", MatchLength.STANDARD)), 0, 2)
 		rounds_to_win = clampi(int(cfg.get_value("settings", "rounds_to_win", 2)), 2, 3)
 		arcade_skip_dialogues = bool(cfg.get_value("settings", "arcade_skip_dialogues", false))
@@ -237,6 +244,7 @@ func load_save() -> void:
 		neon_abyss_unlocked = bool(cfg.get_value("achievements", "neon_abyss_unlocked", false))
 		coral_ghost_unlocked = bool(cfg.get_value("achievements", "coral_ghost_unlocked", false))
 	_sync_progression_unlocks()
+	apply_graphics_quality_to_web()
 
 
 func _sync_progression_unlocks() -> void:
@@ -271,6 +279,7 @@ func unlock_achievement(ach_id: String) -> bool:
 	var prev_abyssos: bool = abyssos_unlocked
 	unlocked_achievements.append(ach_id)
 	_sync_progression_unlocks()
+	apply_graphics_quality_to_web()
 	save_progress()
 	var payload: Dictionary = ach_def.duplicate(true)
 	var extra_en: String = ""
@@ -331,6 +340,7 @@ func get_unlocked_palettes() -> Array[int]:
 ## Persists current user settings, unlocks, and Arcade/combo records to SAVE_PATH.
 func save_progress() -> void:
 	_sync_progression_unlocks()
+	apply_graphics_quality_to_web()
 	var cfg := ConfigFile.new()
 	cfg.set_value("settings", "language", language)
 	cfg.set_value("settings", "sound_enabled", sound_enabled)
@@ -339,6 +349,7 @@ func save_progress() -> void:
 	cfg.set_value("settings", "music_volume", music_volume)
 	cfg.set_value("settings", "ai_difficulty", ai_difficulty)
 	cfg.set_value("settings", "touch_mode", touch_mode)
+	cfg.set_value("settings", "graphics_quality", graphics_quality)
 	cfg.set_value("settings", "match_length", match_length)
 	cfg.set_value("settings", "rounds_to_win", rounds_to_win)
 	cfg.set_value("settings", "arcade_skip_dialogues", arcade_skip_dialogues)
@@ -493,6 +504,83 @@ func is_android_web() -> bool:
 	if _is_android_web_cached == -1:
 		_is_android_web_cached = 1 if bool(JavaScriptBridge.eval("!!window.octoIsAndroid")) else 0
 	return _is_android_web_cached == 1
+
+
+func _ensure_hw_tier() -> void:
+	if _detected_hw_tier != -1:
+		return
+	if OS.has_feature("web"):
+		var raw_t: int = int(JavaScriptBridge.eval("typeof window.octoHwTier === 'number' ? window.octoHwTier : 2"))
+		_detected_hw_tier = clampi(raw_t, 0, 2)
+	else:
+		_detected_hw_tier = 2
+	if _runtime_auto_tier == -1:
+		_runtime_auto_tier = _detected_hw_tier
+
+
+## Returns the active hardware graphics tier (0 = Low/Fast, 1 = Medium/Balanced, 2 = High).
+func get_effective_graphics_tier() -> int:
+	_ensure_hw_tier()
+	match graphics_quality:
+		GraphicsQuality.HIGH:
+			return 2
+		GraphicsQuality.MEDIUM:
+			return 1
+		GraphicsQuality.LOW:
+			return 0
+		_:
+			return clampi(_runtime_auto_tier, 0, 2)
+
+
+## Returns true when running at Medium or Low graphics tier (skips heavy shaders/screen copies).
+func is_low_gpu() -> bool:
+	return get_effective_graphics_tier() <= 1
+
+
+## Returns true when running at the lowest Fast graphics tier.
+func is_ultra_low_gpu() -> bool:
+	return get_effective_graphics_tier() == 0
+
+
+## Updates the user's graphics preference (AUTO/HIGH/MEDIUM/LOW), saves it, and notifies active renderers.
+func set_graphics_quality(mode: int) -> void:
+	_ensure_hw_tier()
+	graphics_quality = clampi(mode, 0, 3)
+	_fps_low_streak = 0
+	if graphics_quality == GraphicsQuality.AUTO:
+		_runtime_auto_tier = _detected_hw_tier
+	apply_graphics_quality_to_web()
+	save_progress()
+	graphics_tier_changed.emit(get_effective_graphics_tier())
+
+
+## Pushes the effective graphics tier to the Web shell so canvas DPR updates immediately.
+func apply_graphics_quality_to_web() -> void:
+	if not OS.has_feature("web"):
+		return
+	var win: JavaScriptObject = JavaScriptBridge.get_interface("window")
+	if win != null and win.octoSetQualityTier != null:
+		win.octoSetQualityTier(get_effective_graphics_tier())
+
+
+## Observes live combat FPS in AUTO mode and steps down one graphics tier after 3 sustained slow samples.
+func report_runtime_fps_sample(fps: float) -> void:
+	if graphics_quality != GraphicsQuality.AUTO:
+		return
+	if DisplayServer.get_name() == "headless":
+		return
+	_ensure_hw_tier()
+	if _runtime_auto_tier <= 0:
+		return
+	if fps > 1.0 and fps < 46.0:
+		_fps_low_streak += 1
+		if _fps_low_streak >= 3:
+			_runtime_auto_tier = maxi(0, _runtime_auto_tier - 1)
+			_fps_low_streak = 0
+			apply_graphics_quality_to_web()
+			graphics_tier_changed.emit(_runtime_auto_tier)
+	elif fps >= 50.0:
+		_fps_low_streak = 0
 
 
 ## Returns true when virtual touch controls should be shown and polled for Player 1.

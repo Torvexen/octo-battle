@@ -19,7 +19,7 @@ var super_flash_color: Color = Color("#00e5ff")
 var boss_phase2_active: bool = false
 var _embers: Array[Dictionary] = []
 var _is_web: bool = false
-var _is_android_web: bool = false
+var _gfx_tier: int = 2
 var paused: bool = false
 var wall_cracks_left: int = 0
 var wall_cracks_right: int = 0
@@ -365,7 +365,7 @@ func add_floor_decal(x_pos: float, kind: String, col: Color) -> void:
 ## Initializes stage textures, painted wall/prop sprites, background flora/critters, and the caustics shader overlay.
 func setup(p_stage_id: int) -> void:
 	_is_web = OS.has_feature("web")
-	_is_android_web = GameState.is_android_web()
+	_gfx_tier = GameState.get_effective_graphics_tier()
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 	stage_id = p_stage_id
 	boss_phase2_active = false
@@ -451,7 +451,7 @@ func setup(p_stage_id: int) -> void:
 		"phase": GameState.vrandf_range(0.0, TAU),
 	}
 	_fg_motes.clear()
-	var mote_cnt: int = 6 if _is_android_web else (14 if _is_web else 22)
+	var mote_cnt: int = 6 if _gfx_tier == 0 else (10 if _gfx_tier == 1 else (14 if _is_web else 22))
 	var mote_pal: Array[Color] = [Color("#7dd3fc"), Color("#fde047")]
 	match stage_id:
 		GameState.StageId.SUNKEN_TEMPLE:
@@ -479,7 +479,7 @@ func setup(p_stage_id: int) -> void:
 	critters.clear()
 	kelp_strands.clear()
 	decals.clear()
-	var bubble_cnt: int = 14 if _is_android_web else 38
+	var bubble_cnt: int = 12 if _gfx_tier == 0 else (22 if _gfx_tier == 1 else 38)
 	for i in range(bubble_cnt):
 		bubbles.append({
 			"x": GameState.vrandf_range(-160.0, 1440.0),
@@ -629,6 +629,19 @@ func scatter_wildlife(origin: Vector2, strength: float = 1.0) -> void:
 func pulse_mood_light(col: Color, strength: float = 0.40, dur: float = 0.40) -> void:
 	if diorama != null and diorama.active:
 		diorama.pulse_mood_light(col, strength, dur)
+
+
+## Applies a live graphics tier change (0=Low, 1=Medium, 2=High), trimming particles and updating shaders.
+func apply_graphics_tier(tier: int) -> void:
+	_gfx_tier = clampi(tier, 0, 2)
+	var max_b: int = 12 if _gfx_tier == 0 else (22 if _gfx_tier == 1 else 38)
+	if bubbles.size() > max_b:
+		bubbles.resize(max_b)
+	var max_m: int = 6 if _gfx_tier == 0 else (10 if _gfx_tier == 1 else (14 if _is_web else 22))
+	if _fg_motes.size() > max_m:
+		_fg_motes.resize(max_m)
+	if diorama != null and diorama.active:
+		diorama.apply_graphics_tier(_gfx_tier)
 
 
 ## Draws soft 2.5D foreground silhouettes, cinematic underwater vignette, surface sheen, and dual-layer bokeh motes.

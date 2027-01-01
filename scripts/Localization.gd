@@ -402,6 +402,11 @@ const STRINGS: Dictionary = {
 		"combo_tier_abyssal": "תהומי!!",
 		"match_grade_lbl": "דירוג",
 		"vs_skip_hint": "לחץ או הקש לדילוג",
+		"gfx_label": "גרפיקה:",
+		"gfx_auto": "אוטומטי",
+		"gfx_high": "גבוהה",
+		"gfx_med": "מאוזנת",
+		"gfx_low": "מהירה",
 		"close": "הבנתי"
 	},
 	"en": {
@@ -803,6 +808,11 @@ const STRINGS: Dictionary = {
 		"combo_tier_abyssal": "ABYSSAL!!",
 		"match_grade_lbl": "GRADE",
 		"vs_skip_hint": "Tap or press Enter to skip",
+		"gfx_label": "Graphics:",
+		"gfx_auto": "Auto",
+		"gfx_high": "High",
+		"gfx_med": "Balanced",
+		"gfx_low": "Fast",
 		"close": "Got it"
 	}
 }
