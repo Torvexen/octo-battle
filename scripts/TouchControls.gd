@@ -30,6 +30,9 @@ var _btn_fingers: Dictionary = {} # finger_index -> action_suffix
 var _anim_t: float = 0.0
 var _buttons: Array[Dictionary] = []
 var _last_draw_sig: String = ""
+var _btn_fsz_cache: Dictionary = {}
+var _btn_fsz_lang: String = ""
+var _pulse_accum: float = 0.0
 
 
 func _ready() -> void:
@@ -87,6 +90,7 @@ func _update_layout() -> void:
 		{"act": "block", "side": "right", "pos": Vector2(rx - 282.0 * sc, by - 74.0 * sc), "r": 46.0 * sc, "col": Color("#14b8a6"), "lbl": "t_block", "contextual": false},
 		{"act": "ink_act", "side": "right", "pos": Vector2(rx - 282.0 * sc, by - 180.0 * sc), "r": 48.0 * sc, "col": Color("#fbbf24"), "lbl": "t_ink_super", "contextual": true},
 	]
+	_btn_fsz_cache.clear()
 	queue_redraw()
 
 
@@ -149,16 +153,26 @@ func _process(dt: float) -> void:
 	_right_fade = lerpf(_right_fade, target_right, fade_step)
 	var fade_moved: bool = absf(_left_fade - prev_lf) > 0.01 or absf(_right_fade - prev_rf) > 0.01
 
-	var need_pulse: bool = (_stick_finger != -1 or not _btn_fingers.is_empty() or fade_moved)
+	var urgent_redraw: bool = (_stick_finger != -1 or not _btn_fingers.is_empty() or fade_moved)
+	var idle_pulse: bool = false
 	var sig: String = ""
 	var lf: Fighter = local_fighter if local_fighter != null else p1
 	if lf != null:
 		if lf.special_cooldown > 0.0 or lf.ex_prime_timer > 0.0 or lf.ink >= Fighter.INK_MAX:
-			need_pulse = true
+			idle_pulse = true
 		sig = "%d|%d|%d|%d|%d" % [lf.state, int(lf.ink >= 25.0) + int(lf.ink >= 50.0) + int(lf.ink >= Fighter.INK_MAX), int(lf.cancel_window), int(lf.burst_ready), lf.arm_stance]
-	if need_pulse or sig != _last_draw_sig:
+	if urgent_redraw or sig != _last_draw_sig:
 		_last_draw_sig = sig
+		_pulse_accum = 0.0
 		queue_redraw()
+	elif idle_pulse:
+		if _is_web:
+			_pulse_accum += dt
+			if _pulse_accum >= 0.033:
+				_pulse_accum = 0.0
+				queue_redraw()
+		else:
+			queue_redraw()
 
 
 ## Computes the contextual SUPER / BURST button appearance (visible ONLY when ready!).
@@ -349,6 +363,9 @@ func _draw() -> void:
 	draw_arc(_stick_knob, _stick_knob_r, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, lerpf(0.50, 0.94, st_fade)), 2.8, aa)
 
 	# 2. Ergonomic Action Buttons + Glassy Auto-Fade + Vector Icons + Outlined Labels
+	if _btn_fsz_lang != GameState.language:
+		_btn_fsz_lang = GameState.language
+		_btn_fsz_cache.clear()
 	for b in _buttons:
 		var act: String = str(b["act"])
 		if not _is_button_visible(act):
@@ -411,10 +428,16 @@ func _draw() -> void:
 			_draw_btn_icon(act, icon_center, icon_r, icon_col, aa)
 
 		var lbl_txt: String = GameState.t(lbl_key)
-		var fsz: int = 16 if br >= 48.0 else 13
-		var max_lbl_w: float = r_draw * 1.66
-		while fsz > 10 and f_bold.get_string_size(lbl_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x > max_lbl_w:
-			fsz -= 1
+		var fsz_key: String = "%s|%d" % [lbl_key, int(roundf(r_draw))]
+		var fsz: int
+		if _btn_fsz_cache.has(fsz_key):
+			fsz = int(_btn_fsz_cache[fsz_key])
+		else:
+			fsz = 16 if br >= 48.0 else 13
+			var max_lbl_w: float = r_draw * 1.66
+			while fsz > 10 and f_bold.get_string_size(lbl_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x > max_lbl_w:
+				fsz -= 1
+			_btn_fsz_cache[fsz_key] = fsz
 		var lbl_pos: Vector2 = bp + Vector2(-r_draw * 0.90, r_draw * 0.54)
 		GameState.draw_ui_text(self, f_bold, lbl_pos + Vector2(1.5, 1.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 1.80, fsz, Color(0.0, 0.0, 0.0, 0.90 * content_a))
 		GameState.draw_ui_text(self, f_bold, lbl_pos, lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, r_draw * 1.80, fsz, Color(1.0, 1.0, 1.0, content_a))

@@ -53,6 +53,9 @@ var _p2_prev_combo: int = 0
 var _p1_combo_pop: float = 0.0
 var _p2_combo_pop: float = 0.0
 var hud_time: float = 0.0
+var _name_w_cache: Dictionary = {}
+var _hud_web_accum: float = 0.0
+var _hud_last_sig: String = ""
 
 # Center banner animation
 var banner_text: String = ""
@@ -672,7 +675,51 @@ func _process(dt: float) -> void:
 			p2_hp_trail = lerpf(p2_hp_trail, r2, clampf(dt * 4.5, 0.0, 1.0)) if p2_hp_trail > r2 else r2
 			if ink_bar_p2.material is ShaderMaterial:
 				(ink_bar_p2.material as ShaderMaterial).set_shader_parameter("fill_ratio", clampf(p2.ink / Fighter.INK_MAX, 0.0, 1.0))
-		hud_canvas.queue_redraw()
+		if not OS.has_feature("web"):
+			hud_canvas.queue_redraw()
+		else:
+			var anim_active: bool = (
+				banner_timer > 0.0
+				or cutin_timer > 0.0
+				or _p1_port_hit > 0.0
+				or _p2_port_hit > 0.0
+				or _p1_combo_pop > 0.0
+				or _p2_combo_pop > 0.0
+				or _ach_toast_timer > 0.0
+				or not p1_combat_badges.is_empty()
+				or not p2_combat_badges.is_empty()
+				or show_vs_splash
+				or super_cine_active
+				or training_frame_adv_timer > 0.0
+			)
+			var trail_moving: bool = false
+			if p1 != null and absf(p1_hp_trail - clampf(p1.hp / p1.max_hp, 0.0, 1.0)) > 0.002:
+				trail_moving = true
+			if p2 != null and absf(p2_hp_trail - clampf(p2.hp / p2.max_hp, 0.0, 1.0)) > 0.002:
+				trail_moving = true
+			var h_sig: String = ""
+			if p1 != null and p2 != null and p1.arm_system != null and p2.arm_system != null:
+				h_sig = "%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s" % [
+					int(roundf(p1.hp)), int(roundf(p2.hp)), int(ceilf(round_timer)),
+					p1_wins, p2_wins, p1.combo_hits, p2.combo_hits,
+					p1.arm_stance, p2.arm_stance,
+					int(p1.rage_active), int(p2.rage_active),
+					p1.arm_system.count_move, p1.arm_system.count_atk, p1.arm_system.count_grd,
+					p2.arm_system.count_move, p2.arm_system.count_atk, p2.arm_system.count_grd,
+					int(p1.guard_hp), int(p2.guard_hp),
+					int(p1.ink), int(p2.ink),
+					int(roundf(p1.trait_value * 10.0)), int(roundf(p2.trait_value * 10.0)),
+					int(online_syncing), GameState.language,
+				]
+			if anim_active or trail_moving or h_sig != _hud_last_sig:
+				_hud_last_sig = h_sig
+				_hud_web_accum = 0.0
+				hud_canvas.queue_redraw()
+			else:
+				_hud_web_accum += dt
+				if _hud_web_accum >= 0.05:
+					_hud_web_accum = 0.0
+					hud_canvas.queue_redraw()
 
 
 func _refresh_pause_audio_btns() -> void:
@@ -1647,8 +1694,22 @@ class _HudDrawCanvas extends Control:
 		elif hud.p2.is_ai and not hud.p2.is_boss:
 			p2_suffix = " (" + GameState.t("cpu_short") + ")"
 		var p2_name: String = str(hud.p2.data[k_name]) + p2_suffix
-		var p1_nw: float = minf(340.0, ceilf(f_bold.get_string_size(p1_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x) + 18.0)
-		var p2_nw: float = minf(340.0, ceilf(f_bold.get_string_size(p2_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x) + 18.0)
+		var p1_nw: float
+		if hud._name_w_cache.has(p1_name):
+			p1_nw = float(hud._name_w_cache[p1_name])
+		else:
+			if hud._name_w_cache.size() > 16:
+				hud._name_w_cache.clear()
+			p1_nw = minf(340.0, ceilf(f_bold.get_string_size(p1_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x) + 18.0)
+			hud._name_w_cache[p1_name] = p1_nw
+		var p2_nw: float
+		if hud._name_w_cache.has(p2_name):
+			p2_nw = float(hud._name_w_cache[p2_name])
+		else:
+			if hud._name_w_cache.size() > 16:
+				hud._name_w_cache.clear()
+			p2_nw = minf(340.0, ceilf(f_bold.get_string_size(p2_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x) + 18.0)
+			hud._name_w_cache[p2_name] = p2_nw
 		draw_rect(Rect2(98.0, 5.0, p1_nw, 23.0), Color(0.012, 0.040, 0.095, 0.72))
 		draw_rect(Rect2(1182.0 - p2_nw, 5.0, p2_nw, 23.0), Color(0.012, 0.040, 0.095, 0.72))
 		GameState.draw_ui_text(self, f_bold, Vector2(107.5, 24.5), p1_name, HORIZONTAL_ALIGNMENT_LEFT, 360.0, 19, Color(0.0, 0.0, 0.0, 0.90))

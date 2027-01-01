@@ -176,7 +176,8 @@ func update_arms(
 	wall_cling_side: int = 0,
 	collar_half_w: float = 18.0,
 	neck_height: float = 35.0,
-	arm_stance: int = 0
+	arm_stance: int = 0,
+	skip_visual_curves: bool = false
 ) -> void:
 	anim_time += dt
 	step_dust_events.clear()
@@ -317,6 +318,9 @@ func update_arms(
 			Role.GRAPPLE: count_grp += 1
 			Role.ENTANGLED: count_entangled += 1
 			Role.WALL_CLING: count_wall += 1
+
+	if skip_visual_curves:
+		return
 
 	# 2. Compute neck-matched root points & target curves for all 8 arms
 	var mantle_center := Vector2(0.0, -(neck_height + 23.0) * body_scale) + body_offset

@@ -423,7 +423,11 @@ static func perform_rollback_if_needed(a: BattleArena) -> bool:
 	var phase_before: int = a.phase
 	var target_tick: int = NetManager.match_tick
 	var frames_rolled: int = maxi(1, target_tick - rb_tick)
+	var prev_p1_skip: bool = a.p1.skip_visual_step
+	var prev_p2_skip: bool = a.p2.skip_visual_step
 	a._is_resimulating = true
+	a.p1.skip_visual_step = true
+	a.p2.skip_visual_step = true
 	SfxPlayer.resim_muted = true
 	if a.vfx != null:
 		a.vfx.resim_muted = true
@@ -437,6 +441,8 @@ static func perform_rollback_if_needed(a: BattleArena) -> bool:
 		var pair: Dictionary = NetManager.get_inputs_for_tick(t)
 		_execute_combat_tick(a, pair)
 	a._is_resimulating = false
+	a.p1.skip_visual_step = prev_p1_skip
+	a.p2.skip_visual_step = prev_p2_skip
 	SfxPlayer.resim_muted = false
 	if a.vfx != null:
 		a.vfx.resim_muted = false

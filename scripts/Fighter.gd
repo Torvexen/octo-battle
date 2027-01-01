@@ -226,6 +226,13 @@ var _overlay_canvas: Node2D = null
 var _renderer: FighterRenderer = null
 var fighter_palette: int = 0
 var _has_painted_mantle: bool = false
+var skip_visual_step: bool = false
+var _sh_cache_key: String = ""
+var _sh_last_flash: float = -1.0
+var _sh_last_armor: float = -1.0
+var _sh_last_rage: float = -1.0
+var _sh_last_alpha: float = -1.0
+var _sh_last_fcol: Color = Color(-1.0, -1.0, -1.0, -1.0)
 var blink_timer: float = 3.2
 var blink_duration: float = 0.0
 var _cached_bob_y: float = 0.0
@@ -1119,7 +1126,8 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	if landed_this_tick:
 		_vis_wobble = maxf(_vis_wobble, 0.65)
 		spawn_vfx.emit("foot_dust", position, data["colors"]["accent"], "")
-	_update_cached_posture(dt)
+	if not skip_visual_step:
+		_update_cached_posture(dt)
 
 	arm_system.update_arms(
 		dt,
@@ -1150,8 +1158,11 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		wall_cling_side,
 		FighterRenderer.get_collar_half_width(data),
 		FighterRenderer.get_neck_height(data),
-		arm_stance
+		arm_stance,
+		skip_visual_step
 	)
+	if skip_visual_step:
+		return
 	for step_pos in arm_system.step_dust_events:
 		spawn_vfx.emit("foot_dust", step_pos, data["colors"]["accent"], "")
 	_update_body_shader_uniforms()

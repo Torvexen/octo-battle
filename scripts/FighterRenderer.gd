@@ -190,6 +190,12 @@ func configure_mantle_sprite(f: Fighter) -> void:
 			sh_mat.set_shader_parameter("sat_mult", 1.0)
 			sh_mat.set_shader_parameter("val_mult", 1.0)
 			sh_mat.set_shader_parameter("alt_tint_mix", 0.0)
+	f._sh_cache_key = ""
+	f._sh_last_flash = -1.0
+	f._sh_last_armor = -1.0
+	f._sh_last_rage = -1.0
+	f._sh_last_alpha = -1.0
+	f._sh_last_fcol = Color(-1.0, -1.0, -1.0, -1.0)
 	update_body_shader_uniforms(f)
 	queue_all_redraws(f)
 
@@ -437,9 +443,17 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 		elif f.state == Fighter.State.ATTACK_STARTUP or f.state == Fighter.State.JET_DASH:
 			crest_flare = 0.18
 
+	var codename: String = str(f.data.get("codename", ""))
+	var static_key: String = "%s|%d|%d|%d|%d|%d" % [codename, st_id, int(f.state == Fighter.State.KO), int(f.preview_mode), int(f._use_web_fast_render), GameState.get_effective_graphics_tier()]
+	var static_dirty: bool = (static_key != f._sh_cache_key)
+	var fcol_dirty: bool = (f.flash_color != f._sh_last_fcol)
+	var flash_dirty: bool = (absf(flash_amt - f._sh_last_flash) > 0.002)
+	var armor_dirty: bool = (absf(armor_amt - f._sh_last_armor) > 0.002)
+	var rage_dirty: bool = (absf(rage_amt - f._sh_last_rage) > 0.002)
+	var alpha_dirty: bool = (absf(eff_alpha - f._sh_last_alpha) > 0.002)
+
 	if f._mantle_sprite != null and f._has_painted_mantle:
 		f._mantle_sprite.visible = true
-		var codename: String = str(f.data.get("codename", ""))
 		var lay: Dictionary = MANTLE_LAYOUT.get(codename, {"scale": 0.45, "collar_cx": 40.0, "collar_off_y": -100.0, "collar_hw": 40.0, "neck_h": 35.0, "breath_amp": 0.014, "sway_zone": Vector4(0.36, 0.0, 0.016, 0.0)})
 		var l_scale: float = float(lay["scale"])
 		var collar_cx: float = float(lay.get("collar_cx", 40.0))
@@ -464,45 +478,71 @@ func update_body_shader_uniforms(f: Fighter) -> void:
 			f._mantle_mat.set_shader_parameter("sway_time", f.anim_time + float(f.player_idx) * 0.9)
 			f._mantle_mat.set_shader_parameter("sway_vel", sway_v)
 			f._mantle_mat.set_shader_parameter("crest_flare", crest_flare)
-			f._mantle_mat.set_shader_parameter("sway_zone", lay.get("sway_zone", Vector4(0.36, 0.0, 0.016, 0.0)))
-			f._mantle_mat.set_shader_parameter("rim_color", rim_c)
-			f._mantle_mat.set_shader_parameter("rim_strength", stage_rim_str)
-			f._mantle_mat.set_shader_parameter("outline_strength", comic_outline_str)
-			f._mantle_mat.set_shader_parameter("outline_color", comic_ink_col)
-			f._mantle_mat.set_shader_parameter("caustic_strength", caust_str)
-			f._mantle_mat.set_shader_parameter("stage_light_color", stage_light)
+			if static_dirty:
+				f._mantle_mat.set_shader_parameter("sway_zone", lay.get("sway_zone", Vector4(0.36, 0.0, 0.016, 0.0)))
+				f._mantle_mat.set_shader_parameter("rim_color", rim_c)
+				f._mantle_mat.set_shader_parameter("rim_strength", stage_rim_str)
+				f._mantle_mat.set_shader_parameter("outline_strength", comic_outline_str)
+				f._mantle_mat.set_shader_parameter("outline_color", comic_ink_col)
+				f._mantle_mat.set_shader_parameter("caustic_strength", caust_str)
+				f._mantle_mat.set_shader_parameter("stage_light_color", stage_light)
+				if not f._use_web_fast_render:
+					f._mantle_mat.set_shader_parameter("flash_amount", 0.0)
+					f._mantle_mat.set_shader_parameter("armor_amount", 0.0)
+					f._mantle_mat.set_shader_parameter("rage_amount", 0.0)
+					f._mantle_mat.set_shader_parameter("body_alpha", 1.0)
 			if f._use_web_fast_render:
-				f._mantle_mat.set_shader_parameter("flash_color", f.flash_color)
-				f._mantle_mat.set_shader_parameter("flash_amount", flash_amt)
-				f._mantle_mat.set_shader_parameter("armor_amount", armor_amt)
-				f._mantle_mat.set_shader_parameter("rage_amount", rage_amt)
-				f._mantle_mat.set_shader_parameter("body_alpha", eff_alpha)
-			else:
-				f._mantle_mat.set_shader_parameter("flash_amount", 0.0)
-				f._mantle_mat.set_shader_parameter("armor_amount", 0.0)
-				f._mantle_mat.set_shader_parameter("rage_amount", 0.0)
-				f._mantle_mat.set_shader_parameter("body_alpha", 1.0)
+				if fcol_dirty:
+					f._mantle_mat.set_shader_parameter("flash_color", f.flash_color)
+				if flash_dirty:
+					f._mantle_mat.set_shader_parameter("flash_amount", flash_amt)
+				if armor_dirty:
+					f._mantle_mat.set_shader_parameter("armor_amount", armor_amt)
+				if rage_dirty:
+					f._mantle_mat.set_shader_parameter("rage_amount", rage_amt)
+				if alpha_dirty:
+					f._mantle_mat.set_shader_parameter("body_alpha", eff_alpha)
 	elif f._mantle_sprite != null:
 		f._mantle_sprite.visible = false
 
 	if f._tentacle_mat != null and f._has_painted_tentacles:
-		f._tentacle_mat.set_shader_parameter("rim_color", rim_c)
-		f._tentacle_mat.set_shader_parameter("rim_strength", stage_rim_str)
-		f._tentacle_mat.set_shader_parameter("outline_strength", comic_outline_str)
-		f._tentacle_mat.set_shader_parameter("outline_color", comic_ink_col)
-		f._tentacle_mat.set_shader_parameter("caustic_strength", caust_str)
-		f._tentacle_mat.set_shader_parameter("stage_light_color", stage_light)
+		if static_dirty:
+			f._tentacle_mat.set_shader_parameter("rim_color", rim_c)
+			f._tentacle_mat.set_shader_parameter("rim_strength", stage_rim_str)
+			f._tentacle_mat.set_shader_parameter("outline_strength", comic_outline_str)
+			f._tentacle_mat.set_shader_parameter("outline_color", comic_ink_col)
+			f._tentacle_mat.set_shader_parameter("caustic_strength", caust_str)
+			f._tentacle_mat.set_shader_parameter("stage_light_color", stage_light)
+			if not f._use_web_fast_render:
+				f._tentacle_mat.set_shader_parameter("flash_amount", 0.0)
+				f._tentacle_mat.set_shader_parameter("armor_amount", 0.0)
+				f._tentacle_mat.set_shader_parameter("rage_amount", 0.0)
+				f._tentacle_mat.set_shader_parameter("body_alpha", 1.0)
 		if f._use_web_fast_render:
-			f._tentacle_mat.set_shader_parameter("flash_color", f.flash_color)
-			f._tentacle_mat.set_shader_parameter("flash_amount", flash_amt)
-			f._tentacle_mat.set_shader_parameter("armor_amount", armor_amt)
-			f._tentacle_mat.set_shader_parameter("rage_amount", rage_amt)
-			f._tentacle_mat.set_shader_parameter("body_alpha", eff_alpha)
-		else:
-			f._tentacle_mat.set_shader_parameter("flash_amount", 0.0)
-			f._tentacle_mat.set_shader_parameter("armor_amount", 0.0)
-			f._tentacle_mat.set_shader_parameter("rage_amount", 0.0)
-			f._tentacle_mat.set_shader_parameter("body_alpha", 1.0)
+			if fcol_dirty:
+				f._tentacle_mat.set_shader_parameter("flash_color", f.flash_color)
+			if flash_dirty:
+				f._tentacle_mat.set_shader_parameter("flash_amount", flash_amt)
+			if armor_dirty:
+				f._tentacle_mat.set_shader_parameter("armor_amount", armor_amt)
+			if rage_dirty:
+				f._tentacle_mat.set_shader_parameter("rage_amount", rage_amt)
+			if alpha_dirty:
+				f._tentacle_mat.set_shader_parameter("body_alpha", eff_alpha)
+
+	if static_dirty:
+		f._sh_cache_key = static_key
+	if f._use_web_fast_render:
+		if fcol_dirty:
+			f._sh_last_fcol = f.flash_color
+		if flash_dirty:
+			f._sh_last_flash = flash_amt
+		if armor_dirty:
+			f._sh_last_armor = armor_amt
+		if rage_dirty:
+			f._sh_last_rage = rage_amt
+		if alpha_dirty:
+			f._sh_last_alpha = eff_alpha
 
 	if f._use_web_fast_render:
 		if f._body_group != null:

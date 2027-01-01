@@ -970,8 +970,14 @@ func _process(raw_dt: float) -> void:
 
 			_sim_accum += dt
 			var substeps: int = 0
+			var skipped_any_vis: bool = false
 			while _sim_accum >= FIXED_DT and substeps < 3 and phase == Phase.FIGHTING:
 				if is_online:
+					var is_last_on: bool = (_sim_accum - FIXED_DT < FIXED_DT) or (substeps + 1 >= 3)
+					var defer_on: bool = (not is_last_on) or _is_resimulating
+					p1.skip_visual_step = defer_on
+					p2.skip_visual_step = defer_on
+					skipped_any_vis = defer_on
 					if not OnlineBattleSync.step_fighting_tick(self):
 						_sim_accum = minf(_sim_accum, FIXED_DT)
 						break
@@ -980,6 +986,11 @@ func _process(raw_dt: float) -> void:
 					continue
 				_sim_accum -= FIXED_DT
 				substeps += 1
+				var is_last_sub: bool = (_sim_accum < FIXED_DT) or (substeps >= 3)
+				var defer_vis: bool = (not is_last_sub) or _is_resimulating
+				p1.skip_visual_step = defer_vis
+				p2.skip_visual_step = defer_vis
+				skipped_any_vis = defer_vis
 				var f_inp1: Dictionary
 				var f_inp2: Dictionary
 				if is_replay_mode:
@@ -1003,6 +1014,13 @@ func _process(raw_dt: float) -> void:
 						_rec_p1.append(ReplaySystem.pack_input(f_inp1))
 						_rec_p2.append(ReplaySystem.pack_input(f_inp2))
 				_step_fighting_tick(FIXED_DT, f_inp1, f_inp2)
+			p1.skip_visual_step = false
+			p2.skip_visual_step = false
+			if skipped_any_vis:
+				p1._update_body_shader_uniforms()
+				p1._queue_all_redraws()
+				p2._update_body_shader_uniforms()
+				p2._queue_all_redraws()
 
 		Phase.STAGE_TRANSITION:
 			if is_online:

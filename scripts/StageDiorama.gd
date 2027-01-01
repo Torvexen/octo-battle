@@ -32,6 +32,9 @@ var _mood_str: float = 0.0
 var _mood_timer: float = 0.0
 var _mood_dur: float = 0.40
 var _gfx_tier: int = 2
+var _back_last_cam_x: float = -9999.0
+var _back_last_p2: float = -1.0
+var _back_last_vp_x: float = -1.0
 
 var tex_bg: Texture2D = null
 var tex_fg: Texture2D = null
@@ -212,6 +215,9 @@ func setup(p_host: Node2D, p_stage_id: int) -> bool:
 	climax_heat = 0.0
 	boss_phase2 = false
 	_phase2_blend = 0.0
+	_back_last_cam_x = -9999.0
+	_back_last_p2 = -1.0
+	_back_last_vp_x = -1.0
 
 	# Layer 0: Intact high-res painted upper backdrop (z = -30, parallax 0.42x)
 	_layer_back = _DioramaCanvas.new()
@@ -738,7 +744,19 @@ func _sync_uniforms() -> void:
 
 func _queue_layers() -> void:
 	if _layer_back != null:
-		_layer_back.queue_redraw()
+		var vp_x: float = 1280.0
+		if host != null and host.get_viewport() != null:
+			vp_x = host.get_viewport().get_visible_rect().size.x
+		if (
+			(not _galleon_eyes.is_empty())
+			or absf(cam_x - _back_last_cam_x) > 0.25
+			or absf(_phase2_blend - _back_last_p2) > 0.005
+			or absf(vp_x - _back_last_vp_x) > 0.5
+		):
+			_back_last_cam_x = cam_x
+			_back_last_p2 = _phase2_blend
+			_back_last_vp_x = vp_x
+			_layer_back.queue_redraw()
 	if _layer_mid != null:
 		_layer_mid.queue_redraw()
 
