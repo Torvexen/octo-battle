@@ -1233,7 +1233,19 @@ func _present_match_over() -> void:
 		GameState.t("stat_parries"), p2.stat_parries,
 	]
 	var can_watch_rep: bool = (not is_arcade) and (not is_online) and (_rec_p1.size() > 10)
-	hud.show_match_over(champ, st_txt, show_next, extra, next_lbl, rematch_lbl, allow_rematch, allow_chars, allow_menu, confirm_exit, can_watch_rep)
+	var win_f: Fighter = p1 if p1_won else p2
+	var win_tex: Texture2D = hud.p1_portrait if p1_won else hud.p2_portrait
+	var win_acc: Color = win_f.data["colors"]["accent"] if (win_f != null and not win_f.data.is_empty()) else Color("#ffd166")
+	var hp_pct_w: float = (p1.hp / maxf(p1.max_hp, 1.0)) if p1_won else 0.0
+	var b_grade: String = "C"
+	if p1_won:
+		if hp_pct_w >= 0.65 or p1.stat_parries >= 2 or p1.stat_max_combo >= 6:
+			b_grade = "S"
+		elif hp_pct_w >= 0.35 or p1.stat_max_combo >= 4:
+			b_grade = "A"
+		else:
+			b_grade = "B"
+	hud.show_match_over(champ, st_txt, show_next, extra, next_lbl, rematch_lbl, allow_rematch, allow_chars, allow_menu, confirm_exit, can_watch_rep, false, win_tex, win_acc, b_grade)
 
 
 func _has_incoming_projectile(target: Fighter) -> bool:

@@ -19,6 +19,8 @@ var _top_bar: HBoxContainer
 var _menu_card: PanelContainer
 var _onboard_card: PanelContainer = null
 var _btn_arcade: Button
+var _btn_online: Button
+var _btn_survival: Button
 var _btn_ai: Button
 var _btn_2p: Button
 var _btn_train: Button
@@ -27,6 +29,15 @@ var _btn_mute: Button
 var _btn_records: Button
 var _btn_guide: Button
 var _btn_settings: Button
+var _mode_tip_lbl: Label = null
+var _hovered_mode: String = "arcade"
+var _rival_pairs: Array = [[0, 5], [6, 7], [1, 2], [3, 4]]
+var _rival_idx: int = 0
+var _rival_timer: float = 0.0
+var _pose_timer: float = 1.6
+var _pose_flip: bool = false
+var _left_id: int = 0
+var _right_id: int = 5
 
 var _showcase_layer: Node2D = null
 var _left_fighter: Fighter = null
@@ -100,6 +111,8 @@ func _exit_tree() -> void:
 		vp.size_changed.disconnect(_sync_viewport_layout)
 	if GameState.safe_area_changed.is_connected(_sync_viewport_layout):
 		GameState.safe_area_changed.disconnect(_sync_viewport_layout)
+	bg_tex = null
+	_portraits.clear()
 
 
 ## Scales and centers MainMenu inside safe insets and aligns modal backdrop overlays across wide/4:3 screens.
@@ -138,24 +151,29 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		c.queue_free()
 
 	var is_he: bool = GameState.is_rtl()
+	var is_touch_menu: bool = _last_touch_layout
 
-	# 0. Live Animated Title Fighters flanking the Play Card
+	# 0. Live Animated Title Fighters (Hero Stage Half on Desktop, flanking on Mobile)
 	_showcase_layer = Node2D.new()
 	add_child(_showcase_layer)
-	var left_id: int = clampi(GameState.p1_fighter_id, 0, maxi(_roster.size() - 1, 0))
-	var right_id: int = ArcadeData.get_destined_rival(left_id)
-	var p_scale: float = 0.84 if _last_touch_layout else 0.96
+	_left_id = clampi(int(_rival_pairs[_rival_idx][0]), 0, maxi(_roster.size() - 1, 0))
+	_right_id = clampi(int(_rival_pairs[_rival_idx][1]), 0, maxi(_roster.size() - 1, 0))
+	var p_scale: float = 0.84 if is_touch_menu else 1.12
+	var hero_cx: float = 640.0 if is_touch_menu else (400.0 if is_he else 880.0)
+	var lx_pos: float = 168.0 if is_touch_menu else (hero_cx - 175.0)
+	var rx_pos: float = 1112.0 if is_touch_menu else (hero_cx + 175.0)
+	var fy_pos: float = 578.0 if is_touch_menu else 556.0
 	_left_fighter = Fighter.new()
-	_left_fighter.position = Vector2(168.0 if _last_touch_layout else 208.0, 578.0)
+	_left_fighter.position = Vector2(lx_pos, fy_pos)
 	_left_fighter.scale = Vector2(p_scale, p_scale)
 	_showcase_layer.add_child(_left_fighter)
-	_left_fighter.setup_preview(left_id, 1, 2 if GameState.golden_unlocked else 0, false)
+	_left_fighter.setup_preview(_left_id, 1, 2 if (GameState.golden_unlocked and _left_id == GameState.p1_fighter_id) else 0, false)
 
 	_right_fighter = Fighter.new()
-	_right_fighter.position = Vector2(1112.0 if _last_touch_layout else 1072.0, 578.0)
+	_right_fighter.position = Vector2(rx_pos, fy_pos)
 	_right_fighter.scale = Vector2(p_scale, p_scale)
 	_showcase_layer.add_child(_right_fighter)
-	_right_fighter.setup_preview(right_id, -1, 0, false)
+	_right_fighter.setup_preview(_right_id, -1, 0, false)
 
 	# 1. Clean Top Utility Bar (Globe Language Switcher + Quick Mute + Records + Guide + Settings)
 	var tb_touch: bool = _last_touch_layout
@@ -221,31 +239,31 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 	_top_bar.add_child(_btn_mute)
 	_focus_map["mute"] = _btn_mute
 
-	# 2. Airy Center Play Card (Title + crisp mode buttons, zero explanatory clutter)
+	# 2. Asymmetric Fighting-Game Mode Column on Desktop (Centered 2x2 Grid on Mobile Touch)
 	var show_2p: bool = not _last_touch_layout
-	var is_touch_menu: bool = _last_touch_layout
-	var card_w: float = 680.0 if is_touch_menu else 460.0
-	var card_y: float = 204.0 if is_touch_menu else 198.0
+	var card_w: float = 680.0 if is_touch_menu else 420.0
+	var card_x: float = ((1280.0 - card_w) * 0.5) if is_touch_menu else (812.0 if is_he else 48.0)
+	var card_y: float = 204.0 if is_touch_menu else 118.0
 	_menu_card = PanelContainer.new()
-	_menu_card.position = Vector2((1280.0 - card_w) * 0.5, card_y)
+	_menu_card.position = Vector2(card_x, card_y)
 	_menu_card.custom_minimum_size = Vector2(card_w, 0.0)
 	_menu_card.add_theme_stylebox_override(
 		"panel",
-		GameState.make_ocean_panel_style(Color("#38bdf8"), 24, 20, Color(0.020, 0.070, 0.155, 0.84))
+		GameState.make_ocean_panel_style(Color("#38bdf8"), 24, 18 if not is_touch_menu else 20, Color(0.018, 0.064, 0.145, 0.88))
 	)
 	if _intro_t < 1.0:
 		var ease_i: float = 1.0 - pow(1.0 - _intro_t, 3.0)
 		_menu_card.modulate.a = ease_i
-		_menu_card.position.y = card_y + (1.0 - ease_i) * 14.0
+		_menu_card.position.y = card_y + (1.0 - ease_i) * 16.0
 	add_child(_menu_card)
 
 	var center := VBoxContainer.new()
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 12 if is_touch_menu else 8)
+	center.add_theme_constant_override("separation", 12 if is_touch_menu else 9)
 	_menu_card.add_child(center)
 
-	var prim_h: float = 84.0 if is_touch_menu else 50.0
-	var sec_h: float = 82.0 if is_touch_menu else 44.0
+	var prim_h: float = 84.0 if is_touch_menu else 54.0
+	var sec_h: float = 82.0 if is_touch_menu else 46.0
 	var trn_h: float = 82.0 if is_touch_menu else 48.0
 	var sec_fsz: int = 21 if is_touch_menu else 18
 
@@ -255,23 +273,26 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		GameState.game_mode = GameState.GameMode.ARCADE
 		start_character_select.emit()
 	)
+	_bind_mode_tip(_btn_arcade, "arcade")
 	center.add_child(_btn_arcade)
 	_focus_map["arcade"] = _btn_arcade
 
-	var _btn_online := _make_icon_btn(GameState.t("play_online"), "globe", Color("#0891b2"), 0.0, sec_h, sec_fsz, false, -1, is_he)
+	_btn_online = _make_icon_btn(GameState.t("play_online"), "globe", Color("#0891b2"), 0.0, sec_h, sec_fsz, false, -1, is_he)
 	_btn_online.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.VS_ONLINE
 		start_online_lobby.emit()
 	)
+	_bind_mode_tip(_btn_online, "online")
 	_focus_map["online"] = _btn_online
 
-	var _btn_survival := _make_icon_btn(GameState.t("play_survival"), "power", Color("#0f766e"), 0.0, sec_h, sec_fsz, false, -1, is_he)
+	_btn_survival = _make_icon_btn(GameState.t("play_survival"), "power", Color("#0f766e"), 0.0, sec_h, sec_fsz, false, -1, is_he)
 	_btn_survival.pressed.connect(func():
 		SfxPlayer.play("ui_confirm", 0.04, -5.0)
 		GameState.game_mode = GameState.GameMode.SURVIVAL
 		start_character_select.emit()
 	)
+	_bind_mode_tip(_btn_survival, "survival")
 	_focus_map["survival"] = _btn_survival
 
 	_btn_ai = _make_icon_btn(GameState.t("play_ai"), "sword", Color("#0ea5e9"), 0.0, sec_h, sec_fsz, false, -1, is_he)
@@ -280,6 +301,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		GameState.game_mode = GameState.GameMode.VS_AI
 		start_character_select.emit()
 	)
+	_bind_mode_tip(_btn_ai, "ai")
 	_focus_map["ai"] = _btn_ai
 
 	_btn_2p = _make_icon_btn(GameState.t("play_2p"), "players", Color("#f43f5e"), 0.0, sec_h, sec_fsz, false, -1, is_he)
@@ -289,6 +311,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		GameState.game_mode = GameState.GameMode.VS_PLAYER
 		start_character_select.emit()
 	)
+	_bind_mode_tip(_btn_2p, "2p")
 	_focus_map["2p"] = _btn_2p
 
 	_btn_train = _make_icon_btn(GameState.t("play_training"), "target", Color("#8b5cf6"), 0.0, trn_h, 21 if is_touch_menu else 19, false, -1, is_he)
@@ -297,6 +320,7 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		GameState.game_mode = GameState.GameMode.TRAINING
 		start_character_select.emit()
 	)
+	_bind_mode_tip(_btn_train, "training")
 	_focus_map["training"] = _btn_train
 
 	if is_touch_menu:
@@ -325,6 +349,18 @@ func _rebuild_ui(focus_key: String = "arcade", reopen_modal: String = "") -> voi
 		center.add_child(_btn_ai)
 		center.add_child(_btn_2p)
 		center.add_child(_btn_train)
+		var tip_card := PanelContainer.new()
+		tip_card.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color(0.22, 0.74, 0.97, 0.35), 10, 10, Color(0.008, 0.032, 0.075, 0.86)))
+		center.add_child(tip_card)
+		_mode_tip_lbl = Label.new()
+		_mode_tip_lbl.custom_minimum_size = Vector2(360.0, 42.0)
+		_mode_tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_mode_tip_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		GameState.apply_font(_mode_tip_lbl, 13, false)
+		GameState.apply_body_align(_mode_tip_lbl)
+		_mode_tip_lbl.add_theme_color_override("font_color", Color("#bae6fd"))
+		tip_card.add_child(_mode_tip_lbl)
+		_update_mode_tip(_hovered_mode)
 
 	# First-time non-blocking onboarding strip docked cleanly at bottom of screen
 	_onboard_card = PanelContainer.new()
@@ -434,7 +470,7 @@ func _open_modal(which: String) -> void:
 ## Disables background menu focus traversal while a modal overlay is open so keyboard/gamepad focus stays trapped.
 func _set_bg_focus_enabled(enabled: bool) -> void:
 	var fm: Control.FocusMode = Control.FOCUS_ALL if enabled else Control.FOCUS_NONE
-	for b in [_btn_lang, _btn_mute, _btn_records, _btn_guide, _btn_settings, _btn_arcade, _btn_ai, _btn_2p, _btn_train]:
+	for b in [_btn_lang, _btn_mute, _btn_records, _btn_guide, _btn_settings, _btn_arcade, _btn_online, _btn_survival, _btn_ai, _btn_2p, _btn_train]:
 		if b != null:
 			b.focus_mode = fm
 
@@ -1043,6 +1079,42 @@ func _update_pad_label() -> void:
 		_pad_label.text = GameState.t("pad_connected") + " " + ", ".join(names)
 
 
+func _bind_mode_tip(btn: Button, mode_key: String) -> void:
+	if btn == null:
+		return
+	btn.mouse_entered.connect(func(): _update_mode_tip(mode_key))
+	btn.focus_entered.connect(func(): _update_mode_tip(mode_key))
+
+
+func _update_mode_tip(mode_key: String) -> void:
+	_hovered_mode = mode_key
+	if _mode_tip_lbl == null:
+		return
+	var txt: String = GameState.t("mode_tip_" + mode_key)
+	var is_he: bool = GameState.is_rtl()
+	if mode_key == "arcade" and GameState.arcade_high_score > 0:
+		txt += "\n" + (("שיא: %d" if is_he else "Best: %d") % GameState.arcade_high_score)
+	elif mode_key == "survival" and GameState.survival_best_wave > 0:
+		txt += "\n" + (("שיא גלים: %d" if is_he else "Best Wave: %d") % GameState.survival_best_wave)
+	elif mode_key == "online":
+		var rtt: int = NetManager.get_effective_rtt_ms()
+		if rtt > 0:
+			txt += "\n" + (("פינג: %d ms" if is_he else "Ping: %d ms") % rtt)
+	_mode_tip_lbl.text = txt
+
+
+func _advance_rival_pair() -> void:
+	if _roster.is_empty() or _left_fighter == null or _right_fighter == null:
+		return
+	_rival_idx = (_rival_idx + 1) % _rival_pairs.size()
+	_left_id = clampi(int(_rival_pairs[_rival_idx][0]), 0, maxi(_roster.size() - 1, 0))
+	_right_id = clampi(int(_rival_pairs[_rival_idx][1]), 0, maxi(_roster.size() - 1, 0))
+	_left_fighter.setup_preview(_left_id, 1, 2 if (GameState.golden_unlocked and _left_id == GameState.p1_fighter_id) else 0, false)
+	_right_fighter.setup_preview(_right_id, -1, 0, false)
+	_left_fighter.trigger_preview_pose("taunt", 0.55)
+	_right_fighter.trigger_preview_pose("strike", 0.55)
+
+
 func _process(dt: float) -> void:
 	var vp_now: Vector2 = get_viewport_rect().size
 	if vp_now.x >= 100.0 and vp_now != _last_vp:
@@ -1056,22 +1128,34 @@ func _process(dt: float) -> void:
 			_close_modal()
 	anim_t += dt
 	if _intro_t < 1.0:
-		_intro_t = minf(1.0, _intro_t + dt / 0.34)
+		_intro_t = minf(1.0, _intro_t + dt / 0.42)
 		var ease_i: float = 1.0 - pow(1.0 - _intro_t, 3.0)
-		var base_y: float = 198.0 if not touch_now else 204.0
+		var base_y: float = 118.0 if not touch_now else 204.0
 		if _menu_card != null:
 			_menu_card.modulate.a = ease_i
-			_menu_card.position.y = base_y + (1.0 - ease_i) * 14.0
+			_menu_card.position.y = base_y + (1.0 - ease_i) * 16.0
 	if _active_modal == "":
+		_rival_timer += dt
+		_pose_timer -= dt
+		if _rival_timer >= 9.5:
+			_rival_timer = 0.0
+			_advance_rival_pair()
+		if _pose_timer <= 0.0:
+			_pose_timer = 3.2
+			_pose_flip = not _pose_flip
+			if _left_fighter != null:
+				_left_fighter.trigger_preview_pose("strike" if _pose_flip else "taunt", 0.55)
+			if _right_fighter != null:
+				_right_fighter.trigger_preview_pose("taunt" if _pose_flip else "strike", 0.55)
 		if _left_fighter != null:
 			_left_fighter.step_preview(dt)
 		if _right_fighter != null:
 			_right_fighter.step_preview(dt)
-	for mb in [_btn_arcade, _btn_ai, _btn_2p, _btn_train]:
+	for mb in [_btn_arcade, _btn_online, _btn_survival, _btn_ai, _btn_2p, _btn_train]:
 		if mb != null and mb.visible:
 			mb.pivot_offset = mb.size * 0.5
 			var active_b: bool = mb.is_hovered() or mb.has_focus()
-			var target_sc: Vector2 = Vector2(1.032, 1.032) if (active_b and _active_modal == "") else Vector2.ONE
+			var target_sc: Vector2 = Vector2(1.035, 1.035) if (active_b and _active_modal == "") else Vector2.ONE
 			mb.scale = mb.scale.lerp(target_sc, clampf(dt * 14.0, 0.0, 1.0))
 	for b in bubbles:
 		b["y"] = float(b["y"]) - float(b["spd"]) * dt
@@ -1104,18 +1188,44 @@ func _draw() -> void:
 	GameState.draw_ocean_atmosphere(self, vp, anim_t)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# Underwater spotlight puddles under the two live showcase fighters
+	# Underwater spotlight puddles & rival duel stage
 	var is_touch_view: bool = GameState.is_touch_active()
-	var lx: float = 168.0 if is_touch_view else 208.0
-	var rx: float = 1112.0 if is_touch_view else 1072.0
+	var is_he_view: bool = GameState.is_rtl()
+	var hero_cx: float = 640.0 if is_touch_view else (400.0 if is_he_view else 880.0)
+	var lx: float = 168.0 if is_touch_view else (hero_cx - 175.0)
+	var rx: float = 1112.0 if is_touch_view else (hero_cx + 175.0)
+	var spot_y: float = 505.0 if is_touch_view else 468.0
+	var shadow_y: float = 584.0 if is_touch_view else 562.0
 	var spot_pulse: float = 0.85 + 0.15 * sin(anim_t * 2.1)
-	for sx in [lx, rx]:
-		var spot_c := Vector2(sx, 505.0)
-		draw_circle(spot_c, 138.0, Color(0.16, 0.68, 0.96, 0.075 * spot_pulse))
-		draw_circle(spot_c, 82.0, Color(0.35, 0.88, 1.0, 0.09 * spot_pulse))
-		draw_set_transform(Vector2(sx, 584.0), 0.0, Vector2(1.0, 0.28))
-		draw_circle(Vector2.ZERO, 92.0, Color(0.01, 0.03, 0.08, 0.56))
+	if not is_touch_view:
+		# Shared glowing duel pedestal & diagonal comic clash slash between the live rivals
+		draw_set_transform(Vector2(hero_cx, shadow_y + 2.0), 0.0, Vector2(1.0, 0.22))
+		draw_circle(Vector2.ZERO, 290.0, Color(0.01, 0.04, 0.10, 0.62))
+		draw_arc(Vector2.ZERO, 286.0, 0.0, TAU, 36, Color(0.22, 0.74, 0.97, 0.34 * spot_pulse), 3.0, true)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_line(Vector2(hero_cx + 28.0, 260.0), Vector2(hero_cx - 28.0, 560.0), Color(1.0, 0.84, 0.30, 0.22 * spot_pulse), 5.0, true)
+	for sx in [lx, rx]:
+		var spot_c := Vector2(sx, spot_y)
+		draw_circle(spot_c, 138.0, Color(0.16, 0.68, 0.96, 0.08 * spot_pulse))
+		draw_circle(spot_c, 82.0, Color(0.35, 0.88, 1.0, 0.10 * spot_pulse))
+		draw_set_transform(Vector2(sx, shadow_y), 0.0, Vector2(1.0, 0.28))
+		draw_circle(Vector2.ZERO, 96.0, Color(0.01, 0.03, 0.08, 0.56))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Crisp fighter nameplates beneath the two dueling rivals on Desktop
+	var f_bold: Font = GameState.ui_font_bold
+	if not is_touch_view and _left_id < _roster.size() and _right_id < _roster.size():
+		var k_nm: String = "name_he" if is_he_view else "name_en"
+		var l_nm: String = str(_roster[_left_id].get(k_nm, ""))
+		var r_nm: String = str(_roster[_right_id].get(k_nm, ""))
+		var l_acc: Color = _roster[_left_id]["colors"]["accent"]
+		var r_acc: Color = _roster[_right_id]["colors"]["accent"]
+		var lp := Rect2(lx - 108.0, 576.0, 216.0, 28.0)
+		var rp := Rect2(rx - 108.0, 576.0, 216.0, 28.0)
+		GameState.draw_ocean_card(self, lp, Color(0.012, 0.042, 0.105, 0.86), l_acc, 9, 2, 4)
+		GameState.draw_ui_text(self, f_bold, Vector2(lp.position.x + 6.0, lp.position.y + 19.5), l_nm, HORIZONTAL_ALIGNMENT_CENTER, lp.size.x - 12.0, 14, Color.WHITE)
+		GameState.draw_ocean_card(self, rp, Color(0.012, 0.042, 0.105, 0.86), r_acc, 9, 2, 4)
+		GameState.draw_ui_text(self, f_bold, Vector2(rp.position.x + 6.0, rp.position.y + 19.5), r_nm, HORIZONTAL_ALIGNMENT_CENTER, rp.size.x - 12.0, 14, Color.WHITE)
 
 	# Soft translucent rising bubbles
 	for b in bubbles:
@@ -1126,34 +1236,41 @@ func _draw() -> void:
 		draw_arc(Vector2(bx, by), br, 0.0, TAU, 12, Color(0.85, 0.98, 1.0, 0.28), 1.3, true)
 		draw_circle(Vector2(bx - br * 0.3, by - br * 0.3), br * 0.22, Color(1.0, 1.0, 1.0, 0.45))
 
-	# Clean Underwater Crest & Title Emblem
-	var f_bold: Font = GameState.ui_font_bold
+	# Clean Underwater Crest & Title Emblem (centered on Hero Stage Half on Desktop)
 	var bob: float = sin(anim_t * 1.5) * 3.0
-	draw_circle(Vector2(640.0, 108.0 + bob), 145.0, Color(0.18, 0.72, 0.96, 0.07))
-	draw_circle(Vector2(640.0, 108.0 + bob), 92.0, Color(1.0, 0.82, 0.35, 0.07))
+	var title_fsz: int = 64 if is_touch_view else 76
+	var title_x0: float = 0.0 if is_touch_view else (hero_cx - 380.0)
+	var title_w: float = 1280.0 if is_touch_view else 760.0
+	var title_y: float = (146.0 if is_touch_view else 174.0) + bob
+	var emblem_c := Vector2(title_x0 + title_w * 0.5, title_y - 26.0)
+	draw_circle(emblem_c, 155.0, Color(0.18, 0.72, 0.96, 0.08))
+	draw_circle(emblem_c, 98.0, Color(1.0, 0.82, 0.35, 0.08))
 
-	var title_fsz: int = 64 if is_touch_view else 78
-	var title_y: float = (146.0 if is_touch_view else 134.0) + bob
 	for off in [Vector2(-3, 0), Vector2(3, 0), Vector2(0, -3), Vector2(0, 4), Vector2(4, 5)]:
-		GameState.draw_ui_text(self, f_bold, Vector2(0.0, title_y) + off, GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, title_fsz, Color(0.02, 0.06, 0.14, 0.90), TextServer.DIRECTION_LTR)
-	GameState.draw_ui_text(self, f_bold, Vector2(0.0, title_y), GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, title_fsz, Color("#ffd166"), TextServer.DIRECTION_LTR)
-	GameState.draw_ui_text(self, f_bold, Vector2(0.0, title_y - 1.5), GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, title_fsz, Color(1.0, 0.95, 0.65, 0.38), TextServer.DIRECTION_LTR)
+		GameState.draw_ui_text(self, f_bold, Vector2(title_x0, title_y) + off, GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, title_w, title_fsz, Color(0.02, 0.06, 0.14, 0.90), TextServer.DIRECTION_LTR)
+	GameState.draw_ui_text(self, f_bold, Vector2(title_x0, title_y), GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, title_w, title_fsz, Color("#ffd166"), TextServer.DIRECTION_LTR)
+	GameState.draw_ui_text(self, f_bold, Vector2(title_x0, title_y - 1.5), GameState.t("title"), HORIZONTAL_ALIGNMENT_CENTER, title_w, title_fsz, Color(1.0, 0.95, 0.65, 0.38), TextServer.DIRECTION_LTR)
+	if not is_touch_view:
+		var sub_r := Rect2(emblem_c.x - 165.0, title_y + 18.0, 330.0, 26.0)
+		GameState.draw_ocean_card(self, sub_r, Color(0.012, 0.048, 0.115, 0.82), Color(0.22, 0.74, 0.97, 0.65), 10, 1, 4)
+		GameState.draw_ui_text(self, f_bold, Vector2(sub_r.position.x + 6.0, sub_r.position.y + 18.0), GameState.t("subtitle"), HORIZONTAL_ALIGNMENT_CENTER, sub_r.size.x - 12.0, 14, Color("#bae6fd"))
 
-	var fil_y: float = (178.0 if is_touch_view else 172.0) + bob * 0.4
-	draw_line(Vector2(300.0, fil_y), Vector2(448.0, fil_y), Color(0.45, 0.85, 1.0, 0.42), 1.6)
-	draw_line(Vector2(832.0, fil_y), Vector2(980.0, fil_y), Color(0.45, 0.85, 1.0, 0.42), 1.6)
-	for dx in [454.0, 826.0]:
-		var pearl := PackedVector2Array([
-			Vector2(dx, fil_y - 5.0),
-			Vector2(dx + 5.0, fil_y),
-			Vector2(dx, fil_y + 5.0),
-			Vector2(dx - 5.0, fil_y),
-		])
-		draw_colored_polygon(pearl, Color("#ffd166"))
+	if is_touch_view:
+		var fil_y: float = 178.0 + bob * 0.4
+		draw_line(Vector2(300.0, fil_y), Vector2(448.0, fil_y), Color(0.45, 0.85, 1.0, 0.42), 1.6)
+		draw_line(Vector2(832.0, fil_y), Vector2(980.0, fil_y), Color(0.45, 0.85, 1.0, 0.42), 1.6)
+		for dx in [454.0, 826.0]:
+			var pearl := PackedVector2Array([
+				Vector2(dx, fil_y - 5.0),
+				Vector2(dx + 5.0, fil_y),
+				Vector2(dx, fil_y + 5.0),
+				Vector2(dx - 5.0, fil_y),
+			])
+			draw_colored_polygon(pearl, Color("#ffd166"))
 
-	var sub_y: float = (188.0 if is_touch_view else 180.0) + bob * 0.4
-	GameState.draw_ui_text(self, f_bold, Vector2(1.5, sub_y + 2.0), GameState.t("subtitle"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 22 if is_touch_view else 26, Color(0.0, 0.0, 0.0, 0.82))
-	GameState.draw_ui_text(self, f_bold, Vector2(0.0, sub_y), GameState.t("subtitle"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 22 if is_touch_view else 26, Color("#bae6fd"))
+		var sub_y: float = 188.0 + bob * 0.4
+		GameState.draw_ui_text(self, f_bold, Vector2(1.5, sub_y + 2.0), GameState.t("subtitle"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 22, Color(0.0, 0.0, 0.0, 0.82))
+		GameState.draw_ui_text(self, f_bold, Vector2(0.0, sub_y), GameState.t("subtitle"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 22, Color("#bae6fd"))
 
 
 class _BtnIconOverlay extends Control:

@@ -41,9 +41,17 @@ var current_trial: Dictionary = {}
 var trial_idx: int = 0
 var trials_cleared: Array[bool] = [false, false, false]
 
-# Smooth delayed damage bars
+# Smooth delayed damage bars & reactive portrait/combo feedback
 var p1_hp_trail: float = 1.0
 var p2_hp_trail: float = 1.0
+var _p1_prev_hp: float = -1.0
+var _p2_prev_hp: float = -1.0
+var _p1_port_hit: float = 0.0
+var _p2_port_hit: float = 0.0
+var _p1_prev_combo: int = 0
+var _p2_prev_combo: int = 0
+var _p1_combo_pop: float = 0.0
+var _p2_combo_pop: float = 0.0
 var hud_time: float = 0.0
 
 # Center banner animation
@@ -85,6 +93,11 @@ var match_winner_label: Label
 var match_extra_label: Label
 var match_stats_label: Label
 var match_stats_card: PanelContainer
+var _match_spotlight_row: HBoxContainer = null
+var _match_winner_port_rect: TextureRect = null
+var _match_winner_port_panel: PanelContainer = null
+var _match_grade_panel: PanelContainer = null
+var _match_grade_lbl: Label = null
 var _p1_moves_card: PanelContainer
 var _p2_moves_card: PanelContainer
 var _p1_moves_box: VBoxContainer
@@ -507,11 +520,27 @@ func show_match_over(
 	allow_main_menu: bool = true,
 	confirm_exit_arcade: bool = false,
 	allow_replay: bool = false,
-	raw_title: bool = false
+	raw_title: bool = false,
+	winner_tex: Texture2D = null,
+	winner_accent: Color = Color("#ffd166"),
+	battle_grade: String = ""
 ) -> void:
 	GameState.apply_font(match_winner_label, 34, true)
 	GameState.apply_font(match_extra_label, 21, true)
 	GameState.apply_font(match_stats_label, 16, false)
+	if _match_spotlight_row != null:
+		var has_spot: bool = (winner_tex != null or battle_grade != "")
+		_match_spotlight_row.visible = has_spot
+		if _match_winner_port_panel != null and _match_winner_port_rect != null:
+			_match_winner_port_panel.visible = (winner_tex != null)
+			_match_winner_port_rect.texture = winner_tex
+			_match_winner_port_panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(winner_accent, 14, 4, Color(0.015, 0.045, 0.10, 0.96)))
+		if _match_grade_panel != null and _match_grade_lbl != null:
+			_match_grade_panel.visible = (battle_grade != "")
+			var g_col: Color = Color("#ffd166") if battle_grade == "S" else (Color("#38bdf8") if battle_grade == "A" else (Color("#4ade80") if battle_grade == "B" else Color("#fb7185")))
+			_match_grade_panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(g_col, 14, 8, Color(g_col.r * 0.14, g_col.g * 0.14, g_col.b * 0.18, 0.94)))
+			_match_grade_lbl.text = "%s\n%s" % [battle_grade, GameState.t("match_grade_lbl")]
+			_match_grade_lbl.add_theme_color_override("font_color", g_col)
 	match_winner_label.text = winner_name if raw_title else (GameState.t("match_winner") + "  " + winner_name)
 	match_extra_label.visible = (extra_banner != "")
 	match_extra_label.text = extra_banner
@@ -533,6 +562,13 @@ func show_match_over(
 	if confirm_overlay != null:
 		confirm_overlay.visible = false
 	match_over_overlay.visible = true
+	if _match_over_panel != null:
+		_match_over_panel.modulate.a = 0.0
+		_match_over_panel.pivot_offset = _match_over_panel.size * 0.5
+		_match_over_panel.scale = Vector2(0.92, 0.92)
+		var tw_m := create_tween().set_parallel(true)
+		tw_m.tween_property(_match_over_panel, "modulate:a", 1.0, 0.22)
+		tw_m.tween_property(_match_over_panel, "scale", Vector2.ONE, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if touch_controls != null:
 		touch_controls.set_battle_active(false)
 	_suppress_focus_sfx = true
@@ -606,12 +642,32 @@ func _process(dt: float) -> void:
 			_ach_toast_timer = maxf(0.0, _ach_toast_timer - dt)
 			if _ach_toast_timer <= 0.0:
 				_pop_next_ach_toast()
+		if _p1_port_hit > 0.0:
+			_p1_port_hit = maxf(0.0, _p1_port_hit - dt)
+		if _p2_port_hit > 0.0:
+			_p2_port_hit = maxf(0.0, _p2_port_hit - dt)
+		if _p1_combo_pop > 0.0:
+			_p1_combo_pop = maxf(0.0, _p1_combo_pop - dt * 5.5)
+		if _p2_combo_pop > 0.0:
+			_p2_combo_pop = maxf(0.0, _p2_combo_pop - dt * 5.5)
 		if p1 != null:
+			if _p1_prev_hp >= 0.0 and p1.hp < _p1_prev_hp - 0.5:
+				_p1_port_hit = 0.24
+			_p1_prev_hp = p1.hp
+			if p1.combo_hits > _p1_prev_combo and p1.combo_hits >= 2:
+				_p1_combo_pop = 1.0
+			_p1_prev_combo = p1.combo_hits
 			var r1: float = clampf(p1.hp / p1.max_hp, 0.0, 1.0)
 			p1_hp_trail = lerpf(p1_hp_trail, r1, clampf(dt * 4.5, 0.0, 1.0)) if p1_hp_trail > r1 else r1
 			if ink_bar_p1.material is ShaderMaterial:
 				(ink_bar_p1.material as ShaderMaterial).set_shader_parameter("fill_ratio", clampf(p1.ink / Fighter.INK_MAX, 0.0, 1.0))
 		if p2 != null:
+			if _p2_prev_hp >= 0.0 and p2.hp < _p2_prev_hp - 0.5:
+				_p2_port_hit = 0.24
+			_p2_prev_hp = p2.hp
+			if p2.combo_hits > _p2_prev_combo and p2.combo_hits >= 2:
+				_p2_combo_pop = 1.0
+			_p2_prev_combo = p2.combo_hits
 			var r2: float = clampf(p2.hp / p2.max_hp, 0.0, 1.0)
 			p2_hp_trail = lerpf(p2_hp_trail, r2, clampf(dt * 4.5, 0.0, 1.0)) if p2_hp_trail > r2 else r2
 			if ink_bar_p2.material is ShaderMaterial:
@@ -1162,8 +1218,39 @@ func _build_match_over_overlay() -> void:
 
 	var vbox := VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 14)
+	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
+
+	# Champion Spotlight Row (Winner Portrait + Battle Grade S/A/B/C)
+	_match_spotlight_row = HBoxContainer.new()
+	_match_spotlight_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_match_spotlight_row.add_theme_constant_override("separation", 22)
+	_match_spotlight_row.visible = false
+	GameState.apply_row_dir(_match_spotlight_row)
+	vbox.add_child(_match_spotlight_row)
+
+	_match_winner_port_panel = PanelContainer.new()
+	_match_winner_port_panel.custom_minimum_size = Vector2(96.0, 96.0)
+	_match_winner_port_panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#ffd166"), 14, 4, Color(0.015, 0.045, 0.10, 0.96)))
+	_match_spotlight_row.add_child(_match_winner_port_panel)
+
+	_match_winner_port_rect = TextureRect.new()
+	_match_winner_port_rect.custom_minimum_size = Vector2(88.0, 88.0)
+	_match_winner_port_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_match_winner_port_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_match_winner_port_panel.add_child(_match_winner_port_rect)
+
+	_match_grade_panel = PanelContainer.new()
+	_match_grade_panel.custom_minimum_size = Vector2(96.0, 96.0)
+	_match_grade_panel.add_theme_stylebox_override("panel", GameState.make_ocean_panel_style(Color("#ffd166"), 14, 8, Color(0.14, 0.12, 0.03, 0.94)))
+	_match_spotlight_row.add_child(_match_grade_panel)
+
+	_match_grade_lbl = Label.new()
+	_match_grade_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_match_grade_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	GameState.apply_font(_match_grade_lbl, 24, true)
+	_match_grade_lbl.add_theme_color_override("font_color", Color("#ffd166"))
+	_match_grade_panel.add_child(_match_grade_lbl)
 
 	match_winner_label = Label.new()
 	match_winner_label.custom_minimum_size = Vector2(660.0, 0.0)
@@ -1514,9 +1601,9 @@ class _HudDrawCanvas extends Control:
 		var p2_rim: Color = Color("#fb7185") if hud.p2.rage_active else Color("#f43f5e")
 		_draw_skew_outline(p2_x, bar_y, bar_w, bar_h, -skew, p2_rim, 3.6 if hud.p2.rage_active else 2.8)
 
-		# Painted High-Res Anime Portraits on Top Left & Right!
-		_draw_portrait_frame(Rect2(16.0, 14.0, 74.0, 74.0), hud.p1_portrait, hud.p1.data["colors"], Color("#38bdf8"))
-		_draw_portrait_frame(Rect2(1190.0, 14.0, 74.0, 74.0), hud.p2_portrait, hud.p2.data["colors"], Color("#f43f5e"))
+		# Painted High-Res Anime Portraits on Top Left & Right (reactive shake, glow, KO slash)!
+		_draw_portrait_frame(Rect2(16.0, 14.0, 74.0, 74.0), hud.p1_portrait, hud.p1.data["colors"], Color("#38bdf8"), hud.p1, hud._p1_port_hit, hud_t)
+		_draw_portrait_frame(Rect2(1190.0, 14.0, 74.0, 74.0), hud.p2_portrait, hud.p2.data["colors"], Color("#f43f5e"), hud.p2, hud._p2_port_hit, hud_t)
 
 		# Hexagonal Center Round Timer Emblem
 		var t_poly := PackedVector2Array([
@@ -1699,10 +1786,10 @@ class _HudDrawCanvas extends Control:
 		if p1_has_combo:
 			var c1_x: float = (122.0 if (touch_on_hud and is_train_hud) else 44.0)
 			var c1_y: float = 204.0 if touch_on_hud else 168.0
-			_draw_combo_badge(Vector2(c1_x, c1_y), hud.p1.combo_hits, hud.p1.combo_damage, Color("#38bdf8"), f_bold, true)
+			_draw_combo_badge(Vector2(c1_x, c1_y), hud.p1.combo_hits, hud.p1.combo_damage, Color("#38bdf8"), f_bold, true, hud._p1_combo_pop)
 		if p2_has_combo:
 			var c2_y: float = 204.0 if touch_on_hud else 168.0
-			_draw_combo_badge(Vector2(1016.0, c2_y), hud.p2.combo_hits, hud.p2.combo_damage, Color("#f43f5e"), f_bold, false)
+			_draw_combo_badge(Vector2(1016.0, c2_y), hud.p2.combo_hits, hud.p2.combo_damage, Color("#f43f5e"), f_bold, false, hud._p2_combo_pop)
 
 		# --- TRAINING MODE LIVE INFO & MOVE GUIDE (auto-hidden during cinematic Supers & Tutorial) ---
 		if GameState.game_mode == GameState.GameMode.TRAINING and not GameState.tutorial_mode and not hud.super_cine_active and hud.cutin_timer <= 0.0:
@@ -1993,14 +2080,33 @@ class _HudDrawCanvas extends Control:
 		draw_polyline(pts, col, thickness, true)
 
 
-	func _draw_portrait_frame(r: Rect2, tex: Texture2D, colors: Dictionary, rim: Color) -> void:
-		draw_rect(r.grow(3.5), Color(0.03, 0.07, 0.15, 0.96))
+	func _draw_portrait_frame(r: Rect2, tex: Texture2D, colors: Dictionary, rim: Color, fighter: Fighter = null, hit_t: float = 0.0, hud_t: float = 0.0) -> void:
+		var shake := Vector2.ZERO
+		var is_hit: bool = (hit_t > 0.0) or (fighter != null and fighter.state == Fighter.State.HITSTUN)
+		var is_ko: bool = (fighter != null and fighter.state == Fighter.State.KO)
+		var is_powered: bool = (fighter != null and not is_ko and (fighter.ink >= Fighter.INK_MAX or fighter.rage_active or (fighter.is_boss and fighter.boss_phase >= 2)))
+		if hit_t > 0.0:
+			var hk: float = clampf(hit_t / 0.24, 0.0, 1.0)
+			shake = Vector2(sin(hud_t * 68.0) * 5.0 * hk, cos(hud_t * 54.0) * 3.0 * hk)
+		var dr := Rect2(r.position + shake, r.size)
+		if is_powered:
+			var gp: float = 0.55 + 0.45 * sin(hud_t * 10.0)
+			var glow_col: Color = Color("#fb7185") if (fighter != null and fighter.rage_active) else Color("#ffd166")
+			draw_rect(dr.grow(6.5), Color(glow_col.r, glow_col.g, glow_col.b, 0.42 * gp))
+		draw_rect(dr.grow(3.5), Color(0.03, 0.07, 0.15, 0.96))
 		if tex != null:
-			draw_texture_rect(tex, r, false)
+			var mod_c: Color = Color(0.45, 0.46, 0.52, 0.92) if is_ko else (Color(1.0, 0.72, 0.72, 1.0) if is_hit else Color.WHITE)
+			draw_texture_rect(tex, dr, false, mod_c)
 		else:
-			draw_rect(r, colors["body"])
-		draw_rect(r, rim, false, 3.2)
-		draw_rect(r.grow(3.5), Color("#ffd166"), false, 1.8)
+			draw_rect(dr, colors["body"])
+		if is_hit and not is_ko:
+			draw_rect(dr, Color(1.0, 0.18, 0.26, 0.24))
+		if is_ko:
+			draw_line(dr.position + Vector2(6.0, 6.0), dr.end - Vector2(6.0, 6.0), Color(0.95, 0.22, 0.30, 0.85), 4.0, true)
+			draw_line(Vector2(dr.end.x - 6.0, dr.position.y + 6.0), Vector2(dr.position.x + 6.0, dr.end.y - 6.0), Color(0.95, 0.22, 0.30, 0.85), 4.0, true)
+		var active_rim: Color = Color("#ef4444") if (is_hit or is_ko) else (Color("#ffd166") if is_powered else rim)
+		draw_rect(dr, active_rim, false, 3.6 if is_powered else 3.2)
+		draw_rect(dr.grow(3.5), Color("#ffd166"), false, 1.8)
 
 
 	func _draw_arm_status_bar(pos: Vector2, arms: ArmSystem, align_left: bool, font: Font, arm_stance: int = 0) -> void:
@@ -2169,9 +2275,39 @@ class _HudDrawCanvas extends Control:
 		GameState.draw_ui_text(self, font, Vector2(bx, pos.y - 10.0), GameState.t("burst_ready"), HORIZONTAL_ALIGNMENT_CENTER, 62.0, 11, Color.WHITE if burst_ok else Color("#64748b"))
 
 
-	func _draw_combo_badge(pos: Vector2, hits: int, dmg: int, col: Color, font: Font, align_left: bool = true) -> void:
+	func _draw_combo_badge(pos: Vector2, hits: int, dmg: int, col: Color, font: Font, align_left: bool = true, pop_k: float = 0.0) -> void:
 		var h_align := HORIZONTAL_ALIGNMENT_LEFT if align_left else HORIZONTAL_ALIGNMENT_RIGHT
-		GameState.draw_ui_text(self, font, pos + Vector2(3.0, 3.0), "%d %s!" % [hits, GameState.t("hits")], h_align, 220.0, 38, Color(0.0, 0.0, 0.0, 0.88))
-		GameState.draw_ui_text(self, font, pos, "%d %s!" % [hits, GameState.t("hits")], h_align, 220.0, 38, col.lightened(0.25))
-		GameState.draw_ui_text(self, font, pos + Vector2(2.0, 29.0), "%d %s" % [dmg, GameState.t("dmg")], h_align, 220.0, 19, Color(0.0, 0.0, 0.0, 0.8))
-		GameState.draw_ui_text(self, font, pos + Vector2(0.0, 27.0), "%d %s" % [dmg, GameState.t("dmg")], h_align, 220.0, 19, Color("#ffd166"))
+		var tier_txt: String = ""
+		var tier_col: Color = col.lightened(0.25)
+		if hits >= 12:
+			tier_txt = GameState.t("combo_tier_abyssal")
+			tier_col = Color("#f43f5e")
+		elif hits >= 8:
+			tier_txt = GameState.t("combo_tier_brutal")
+			tier_col = Color("#fb923c")
+		elif hits >= 5:
+			tier_txt = GameState.t("combo_tier_great")
+			tier_col = Color("#ffd166")
+		elif hits >= 3:
+			tier_txt = GameState.t("combo_tier_good")
+			tier_col = Color("#4ade80")
+		var sk: float = 12.0 if align_left else -12.0
+		var box_x: float = pos.x - 10.0 if align_left else pos.x - 8.0
+		var bg_poly := PackedVector2Array([
+			Vector2(box_x, pos.y - 34.0),
+			Vector2(box_x + 236.0, pos.y - 38.0),
+			Vector2(box_x + 236.0 - sk, pos.y + 38.0),
+			Vector2(box_x - sk, pos.y + 40.0),
+		])
+		draw_colored_polygon(bg_poly, Color(0.012, 0.042, 0.105, 0.80))
+		var bg_out := PackedVector2Array(bg_poly)
+		bg_out.append(bg_poly[0])
+		draw_polyline(bg_out, Color(tier_col.r, tier_col.g, tier_col.b, 0.85), 2.5, true)
+		var fsz_hit: int = int(roundf(38.0 * (1.0 + clampf(pop_k, 0.0, 1.0) * 0.24)))
+		GameState.draw_ui_text(self, font, pos + Vector2(3.0, 3.0), "%d %s!" % [hits, GameState.t("hits")], h_align, 218.0, fsz_hit, Color(0.0, 0.0, 0.0, 0.88))
+		GameState.draw_ui_text(self, font, pos, "%d %s!" % [hits, GameState.t("hits")], h_align, 218.0, fsz_hit, tier_col)
+		var sub_txt: String = "%d %s" % [dmg, GameState.t("dmg")]
+		if tier_txt != "":
+			sub_txt += "  -  " + tier_txt
+		GameState.draw_ui_text(self, font, pos + Vector2(2.0, 29.0), sub_txt, h_align, 218.0, 17, Color(0.0, 0.0, 0.0, 0.8))
+		GameState.draw_ui_text(self, font, pos + Vector2(0.0, 27.0), sub_txt, h_align, 218.0, 17, Color("#ffd166"))

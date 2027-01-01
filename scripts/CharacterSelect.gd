@@ -73,6 +73,9 @@ var _online_launch_sent: bool = false
 var _lock_hint_text: String = ""
 var _lock_hint_timer: float = 0.0
 var _diff_btns: Array[Button] = []
+var _stage_bg_cache: Dictionary = {}
+var _p1_lock_flash: float = 0.0
+var _p2_lock_flash: float = 0.0
 
 
 func _ready() -> void:
@@ -88,12 +91,13 @@ func _ready() -> void:
 	portraits.clear()
 	for fdata in roster:
 		portraits.append(GameState.load_texture(str(fdata.get("portrait", ""))))
-	stage_bgs = [
-		GameState.load_texture("res://assets/bg_coral_reef.jpg"),
-		GameState.load_texture("res://assets/bg_sunken_temple.jpg"),
-		GameState.load_texture("res://assets/bg_abyssal_trench.jpg"),
-		GameState.load_texture("res://assets/bg_kraken_throne.jpg"),
-	]
+	if not OS.has_feature("web"):
+		stage_bgs = [
+			GameState.load_texture("res://assets/bg_coral_reef.jpg"),
+			GameState.load_texture("res://assets/bg_sunken_temple.jpg"),
+			GameState.load_texture("res://assets/bg_abyssal_trench.jpg"),
+			GameState.load_texture("res://assets/bg_kraken_throne.jpg"),
+		]
 	p1_id = GameState.p1_fighter_id
 	p2_id = GameState.p2_fighter_id
 	p1_pal = GameState.p1_palette
@@ -143,6 +147,29 @@ func _exit_tree() -> void:
 		NetManager.match_start_received.disconnect(_on_online_match_start)
 	if NetManager.peer_left.is_connected(_on_online_peer_left):
 		NetManager.peer_left.disconnect(_on_online_peer_left)
+	portraits.clear()
+	stage_bgs.clear()
+	_stage_bg_cache.clear()
+
+
+## Lazily loads and caches a single stage background texture on Web to keep iOS Safari RAM lean.
+func _get_stage_bg(sid: int) -> Texture2D:
+	var idx: int = clampi(sid, 0, 3)
+	if not stage_bgs.is_empty():
+		return stage_bgs[clampi(idx, 0, stage_bgs.size() - 1)]
+	if _stage_bg_cache.has(idx):
+		return _stage_bg_cache[idx]
+	var paths: Array[String] = [
+		"res://assets/bg_coral_reef.jpg",
+		"res://assets/bg_sunken_temple.jpg",
+		"res://assets/bg_abyssal_trench.jpg",
+		"res://assets/bg_kraken_throne.jpg",
+	]
+	var tex: Texture2D = GameState.load_texture(paths[idx])
+	if OS.has_feature("web") and _stage_bg_cache.size() >= 2:
+		_stage_bg_cache.clear()
+	_stage_bg_cache[idx] = tex
+	return tex
 
 
 func _send_online_selection() -> void:
@@ -487,6 +514,8 @@ func _sync_live_previews(pose_on_change: bool = false) -> void:
 			_p1_preview.setup_preview(p1_id, 1, p1_pal, false)
 			if pose_on_change:
 				_p1_preview.trigger_preview_pose("strike", 0.48)
+				_p1_lock_flash = 0.38
+				SfxPlayer.play_vocal(str(roster[clampi(p1_id, 0, roster.size() - 1)].get("codename", "titan")), "attack", 240.0)
 		elif _last_p1_pal != p1_pal:
 			_last_p1_pal = p1_pal
 			_p1_preview.set_preview_palette(p1_id, p1_pal, false)
@@ -500,6 +529,8 @@ func _sync_live_previews(pose_on_change: bool = false) -> void:
 				_p2_preview.setup_preview(p2_id, -1, p2_pal, false)
 				if pose_on_change:
 					_p2_preview.trigger_preview_pose("strike", 0.48)
+					_p2_lock_flash = 0.38
+					SfxPlayer.play_vocal(str(roster[clampi(p2_id, 0, roster.size() - 1)].get("codename", "spark")), "attack", 1040.0)
 			elif _last_p2_pal != p2_pal:
 				_last_p2_pal = p2_pal
 				_p2_preview.set_preview_palette(p2_id, p2_pal, false)
@@ -678,6 +709,10 @@ func _process(dt: float) -> void:
 	anim_t += dt
 	if _lock_hint_timer > 0.0:
 		_lock_hint_timer = maxf(0.0, _lock_hint_timer - dt)
+	if _p1_lock_flash > 0.0:
+		_p1_lock_flash = maxf(0.0, _p1_lock_flash - dt)
+	if _p2_lock_flash > 0.0:
+		_p2_lock_flash = maxf(0.0, _p2_lock_flash - dt)
 	if _stage_fade_t < 1.0:
 		_stage_fade_t = minf(1.0, _stage_fade_t + dt * 3.6)
 	if input_cooldown > 0.0:
@@ -943,8 +978,8 @@ func _draw() -> void:
 
 	# Fullscreen stage backdrop & drifting ocean atmosphere spanning edge-to-edge
 	var z: float = 1.015 + sin(anim_t * 0.4) * 0.008
-	var cur_stage_tex: Texture2D = stage_bgs[clampi(stage_id, 0, stage_bgs.size() - 1)] if not stage_bgs.is_empty() else null
-	var prev_stage_tex: Texture2D = stage_bgs[clampi(_prev_stage_id, 0, stage_bgs.size() - 1)] if not stage_bgs.is_empty() else null
+	var cur_stage_tex: Texture2D = _get_stage_bg(stage_id)
+	var prev_stage_tex: Texture2D = _get_stage_bg(_prev_stage_id) if _stage_fade_t < 1.0 else null
 	var ray_col := Color(0.28, 0.88, 1.0, 0.045)
 	if stage_id == 1:
 		ray_col = Color(0.72, 0.86, 0.52, 0.04)
@@ -1177,14 +1212,28 @@ func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, 
 	var cols: Dictionary = FighterRoster.get_palette_colors(fighter_id, pal_idx)
 	var acc_c: Color = cols["accent"]
 	var body_c: Color = cols["body"]
+	var lock_fl: float = (_p1_lock_flash if is_p1 else _p2_lock_flash) / 0.38
 	var rim_col: Color = Color("#38bdf8") if is_p1 else Color("#f43f5e")
 	if is_hovered:
 		rim_col = rim_col.lightened(0.28)
-	GameState.draw_ocean_card(self, r, Color(0.025, 0.085, 0.18, 0.90), rim_col, 18, 3 if is_hovered else 2, 14)
+	if lock_fl > 0.01:
+		rim_col = rim_col.lerp(Color("#fef08a"), lock_fl * 0.85)
+	GameState.draw_ocean_card(self, r, Color(0.025, 0.085, 0.18, 0.90), rim_col, 18, 4 if lock_fl > 0.05 else (3 if is_hovered else 2), 16 if lock_fl > 0.05 else 14)
 
-	# Underwater Live Fighter Pedestal Bay
+	# Underwater Live Fighter Pedestal Bay with diagonal comic slash accent ribbon
 	var bay := Rect2(r.position.x + 12.0, r.position.y + 10.0, r.size.x - 24.0, 174.0)
 	GameState.draw_ocean_card(self, bay, Color(0.012, 0.04, 0.105, 0.78), Color(acc_c.r, acc_c.g, acc_c.b, 0.52), 14, 1, 0)
+	var slash_dir: float = 1.0 if is_p1 else -1.0
+	var slash_cx: float = bay.get_center().x
+	var slash_poly := PackedVector2Array([
+		Vector2(slash_cx - 48.0 * slash_dir, bay.position.y + 2.0),
+		Vector2(slash_cx + 8.0 * slash_dir, bay.position.y + 2.0),
+		Vector2(slash_cx + 66.0 * slash_dir, bay.end.y - 2.0),
+		Vector2(slash_cx + 10.0 * slash_dir, bay.end.y - 2.0),
+	])
+	draw_colored_polygon(slash_poly, Color(acc_c.r, acc_c.g, acc_c.b, 0.14 + lock_fl * 0.34))
+	if lock_fl > 0.05:
+		draw_rect(bay, Color(1.0, 0.96, 0.80, lock_fl * 0.28))
 	var ped_c := Vector2(bay.get_center().x, bay.position.y + 92.0)
 	var halo_p: float = 0.85 + 0.15 * sin(anim_t * 2.5 + (0.0 if is_p1 else 1.8))
 	draw_circle(ped_c, 74.0, Color(acc_c.r, acc_c.g, acc_c.b, 0.14 * halo_p))

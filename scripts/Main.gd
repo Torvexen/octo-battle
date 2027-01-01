@@ -149,8 +149,22 @@ func _show_arcade_map(initial_mode: int = ArcadeMapScreen.Mode.MAP) -> void:
 	)
 
 
-## Launches BattleArena for the active mode, connecting screen-transition signals back to the router.
-func _show_battle() -> void:
+## Launches VsSplashScreen (for Arcade/Survival/VS CPU/2P) or BattleArena directly.
+func _show_battle(skip_vs: bool = false) -> void:
+	var use_vs_splash: bool = (
+		not skip_vs
+		and not GameState.tutorial_mode
+		and not GameState.replay_playback_active
+		and GameState.game_mode in [GameState.GameMode.VS_AI, GameState.GameMode.VS_PLAYER, GameState.GameMode.ARCADE, GameState.GameMode.SURVIVAL]
+	)
+	if use_vs_splash:
+		GameState.set_web_battle_active(true)
+		_transition_to(func() -> Node:
+			var vs := VsSplashScreen.new()
+			vs.splash_finished.connect(func(): _show_battle(true))
+			return vs
+		)
+		return
 	GameState.set_web_battle_active(true)
 	if not GameState.tutorial_mode:
 		GameState.announce_web_screen("Battle Arena")

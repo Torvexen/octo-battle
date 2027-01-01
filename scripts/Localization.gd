@@ -390,6 +390,18 @@ const STRINGS: Dictionary = {
 		"watch_last_replay": "צפה בקרב האחרון",
 		"replay_badge": "שידור חוזר",
 		"replay_exit": "צא משידור חוזר",
+		"mode_tip_arcade": "מסע ארקייד בן 8 שלבים עם ברכות, יריבים וסיומים",
+		"mode_tip_online": "קרב 1 נגד 1 אונליין בין מכשירים ושיבוץ מהיר",
+		"mode_tip_survival": "גלי אויבים אינסופיים עם בוסים מתגברים",
+		"mode_tip_ai": "קרב מהיר מול המחשב (קל / בינוני / קשה)",
+		"mode_tip_2p": "קרב מקומי ל-2 שחקנים על אותה מקלדת או שלטים",
+		"mode_tip_training": "תרגול קומבואים, נתוני פריימים, פגיעות ואתגרים",
+		"combo_tier_good": "יפה!",
+		"combo_tier_great": "מצוין!",
+		"combo_tier_brutal": "קטלני!",
+		"combo_tier_abyssal": "תהומי!!",
+		"match_grade_lbl": "דירוג",
+		"vs_skip_hint": "לחץ או הקש לדילוג",
 		"close": "הבנתי"
 	},
 	"en": {
@@ -779,6 +791,18 @@ const STRINGS: Dictionary = {
 		"watch_last_replay": "Watch Last Match",
 		"replay_badge": "REPLAY",
 		"replay_exit": "Exit Replay",
+		"mode_tip_arcade": "8-stage abyssal campaign with blessings, rivals & endings",
+		"mode_tip_online": "Cross-device 1v1 rollback netcode & Quickmatch",
+		"mode_tip_survival": "Endless abyss waves with escalating bosses",
+		"mode_tip_ai": "Single match vs adaptive CPU (Easy / Medium / Hard)",
+		"mode_tip_2p": "Local 2-player versus on one keyboard or gamepads",
+		"mode_tip_training": "Practice combos, frame data, hitboxes & trials",
+		"combo_tier_good": "GOOD!",
+		"combo_tier_great": "GREAT!",
+		"combo_tier_brutal": "BRUTAL!",
+		"combo_tier_abyssal": "ABYSSAL!!",
+		"match_grade_lbl": "GRADE",
+		"vs_skip_hint": "Tap or press Enter to skip",
 		"close": "Got it"
 	}
 }
