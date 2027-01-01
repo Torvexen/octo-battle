@@ -1302,7 +1302,7 @@ class _GuideCanvas extends Control:
 			# Tab 0: Visual Controls Grid (icons matched identically with TouchControls)
 			var rows: Array = [
 				["speed", Color("#38bdf8"), "מכה מהירה (קומבו אוטומטי של 3 מכות)" if is_he else "Attack (3-Hit Auto-Combo)", GameState.t("t_light") if is_touch else "J / F", "Xbox X"],
-				["power", Color("#f59e0b"), "חזקה (↓טאטוא • ↑העפה • →שבירה)" if is_he else "Heavy (↓Sweep • ↑Launch • →Break)", GameState.t("t_heavy") if is_touch else "K / G", "Xbox Y"],
+				["power", Color("#f59e0b"), "חזקה (למטה: טאטוא • למעלה: העפה • קדימה: עילית)" if is_he else "Heavy (Down: Sweep • Up: Launch • Fwd: Overhead)", GameState.t("t_heavy") if is_touch else "K / G", "Xbox Y"],
 				["special_orb", Color("#a855f7"), "מיוחד (3 מהלכים • החזק ל-EX)" if is_he else "Special (3 Moves • Hold for EX)", GameState.t("t_special") if is_touch else "L / R", "Xbox B"],
 				["shield", Color("#14b8a6"), "הגנה במקום (למטה / אחורה / הדיפה)" if is_he else "Guard in Place (Down / Back / Parry)", GameState.t("t_block") if is_touch else ("↓ / אחורה / U" if is_he else "Down / Back / U"), "Xbox LT"],
 				["grab_claw", Color("#f43f5e"), "לפיתה (שוברת כל הגנה)" if is_he else "Grab (Breaks Any Guard)", GameState.t("t_grab") if is_touch else "I / T", "Xbox A"],

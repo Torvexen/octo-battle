@@ -474,7 +474,8 @@ func _start_new_match() -> void:
 			p2_pal = 1 if GameState.p1_palette == 0 else 0
 	elif is_survival:
 		p2_fid = 8 if is_boss_fight else ((GameState.p1_fighter_id + survival_wave) % 8)
-		skill_use = clampf(0.25 + float(survival_wave - 1) * 0.20, 0.25, 2.05)
+		var sv_tune: Dictionary = BattleArena.get_survival_tuning(GameState.ai_difficulty, survival_wave)
+		skill_use = float(sv_tune["skill"])
 		diff_use = roundi(clampf(skill_use, 0.0, 2.0))
 		if not is_boss_fight and p2_fid == GameState.p1_fighter_id and p2_pal == GameState.p1_palette:
 			p2_pal = 1 if GameState.p1_palette == 0 else 0
@@ -488,6 +489,9 @@ func _start_new_match() -> void:
 		var rel_bonus: Dictionary = ArcadeData.summarize_relic_bonuses(GameState.arcade_relics)
 		p1.apply_arcade_modifiers(rel_bonus, stage_mod, 1.0, 1.0, float(arc_tune["p1_bonus_hp"]), float(arc_tune["tentacle_telegraph"]), false, 0.0)
 		p2.apply_arcade_modifiers({}, stage_mod, float(arc_tune["hp_mult"]), float(arc_tune["dmg_mult"]), 0.0, float(arc_tune["tentacle_telegraph"]), is_sub_boss, float(arc_tune["boss_hp"]))
+	elif is_survival:
+		var sv_t2: Dictionary = BattleArena.get_survival_tuning(GameState.ai_difficulty, survival_wave)
+		p2.apply_arcade_modifiers({}, "", float(sv_t2["hp_mult"]), float(sv_t2["dmg_mult"]), 0.0, 0.74, false, float(sv_t2["boss_hp"]))
 	p1.training_dummy_immortal = false
 	p2.training_dummy_immortal = is_training
 	p1.active_stage_id = active_stage
@@ -2182,7 +2186,37 @@ func _trigger_replay_takeover() -> void:
 	SfxPlayer.play("ui_confirm", 0.03, -4.0)
 
 
-## Advances Endless Abyss Survival to the next wave, healing +28% HP and escalating AI difficulty (Boss every 5th wave).
+## Computes difficulty-calibrated skill, enemy stats, boss HP, and inter-wave heal % for Endless Abyss Survival.
+static func get_survival_tuning(diff: int, wave: int) -> Dictionary:
+	var w_f: float = maxf(0.0, float(wave - 1))
+	match diff:
+		GameState.AIDifficulty.EASY:
+			return {
+				"skill": clampf(0.05 + w_f * 0.08, 0.05, 0.72),
+				"hp_mult": 0.78,
+				"dmg_mult": 0.76,
+				"boss_hp": 1220.0,
+				"heal_pct": 0.38,
+			}
+		GameState.AIDifficulty.HARD:
+			return {
+				"skill": clampf(0.75 + w_f * 0.15, 0.75, 1.95),
+				"hp_mult": 1.00,
+				"dmg_mult": 1.04,
+				"boss_hp": 1750.0,
+				"heal_pct": 0.28,
+			}
+		_:
+			return {
+				"skill": clampf(0.22 + w_f * 0.12, 0.22, 1.30),
+				"hp_mult": 0.90,
+				"dmg_mult": 0.94,
+				"boss_hp": 1480.0,
+				"heal_pct": 0.34,
+			}
+
+
+## Advances Endless Abyss Survival to the next wave, healing per difficulty and escalating AI skill (Boss every 5th wave).
 func _advance_survival_wave() -> void:
 	survival_wave += 1
 	if survival_wave > GameState.survival_best_wave:
@@ -2192,7 +2226,8 @@ func _advance_survival_wave() -> void:
 		GameState.unlock_achievement("survival_5")
 	if survival_wave >= 10:
 		GameState.unlock_achievement("survival_10")
-	survival_hp_carry = minf(p1.max_hp, maxf(p1.hp, 1.0) + p1.max_hp * 0.28)
+	var sv_tune: Dictionary = BattleArena.get_survival_tuning(GameState.ai_difficulty, survival_wave)
+	survival_hp_carry = minf(p1.max_hp, maxf(p1.hp, 1.0) + p1.max_hp * float(sv_tune["heal_pct"]))
 	var carry_ink: float = p1.ink * 0.5
 	is_boss_fight = (survival_wave % 5 == 0)
 	var next_stage: int = GameState.StageId.KRAKEN_THRONE if is_boss_fight else ((survival_wave - 1) % 3)
@@ -2200,11 +2235,12 @@ func _advance_survival_wave() -> void:
 	stage.setup(next_stage)
 	var next_p2_id: int = 8 if is_boss_fight else ((GameState.p1_fighter_id + survival_wave) % 8)
 	var next_pal: int = 1 if (not is_boss_fight and next_p2_id == GameState.p1_fighter_id and GameState.p1_palette == 0) else 0
-	var next_skill: float = clampf(0.25 + float(survival_wave - 1) * 0.20, 0.25, 2.05)
+	var next_skill: float = float(sv_tune["skill"])
 	var next_diff: int = roundi(clampf(next_skill, 0.0, 2.0))
 	ai_ctrl = AIController.new(next_diff, is_boss_fight, next_skill)
 	p2.setup(1, next_p2_id, true, 920.0, -1, next_pal, is_boss_fight)
 	p2.ai_difficulty_level = next_diff
+	p2.apply_arcade_modifiers({}, "", float(sv_tune["hp_mult"]), float(sv_tune["dmg_mult"]), 0.0, 0.74, false, float(sv_tune["boss_hp"]))
 	p2.active_stage_id = next_stage
 	p1.active_stage_id = next_stage
 	p1_wins = 0

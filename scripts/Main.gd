@@ -66,6 +66,7 @@ func _transition_to(builder: Callable) -> void:
 func _show_main_menu() -> void:
 	GameState.replay_playback_active = false
 	GameState.tutorial_mode = false
+	GameState.set_web_battle_active(false)
 	GameState.announce_web_screen(GameState.t("title"))
 	if NetManager.state != NetManager.State.OFFLINE:
 		NetManager.disconnect_session()
@@ -96,6 +97,7 @@ func _show_online_lobby(auto_join_code: String = "", initial_err: String = "") -
 	GameState.replay_playback_active = false
 	GameState.tutorial_mode = false
 	GameState.game_mode = GameState.GameMode.VS_ONLINE
+	GameState.set_web_battle_active(false)
 	GameState.announce_web_screen(GameState.t("online_title"))
 	_transition_to(func() -> Node:
 		var lobby := OnlineLobby.new()
@@ -111,6 +113,7 @@ func _show_online_lobby(auto_join_code: String = "", initial_err: String = "") -
 func _show_char_select() -> void:
 	GameState.replay_playback_active = false
 	GameState.tutorial_mode = false
+	GameState.set_web_battle_active(false)
 	GameState.announce_web_screen(GameState.t("select_title"))
 	_transition_to(func() -> Node:
 		var cs := CharacterSelect.new()
@@ -129,6 +132,7 @@ func _show_char_select() -> void:
 ## Navigates to the ArcadeMapScreen hub in the specified display mode (map, dialogue, relic, or ending).
 func _show_arcade_map(initial_mode: int = ArcadeMapScreen.Mode.MAP) -> void:
 	GameState.tutorial_mode = false
+	GameState.set_web_battle_active(false)
 	GameState.announce_web_screen(GameState.t("arcade_banner"))
 	_transition_to(func() -> Node:
 		var arc := ArcadeMapScreen.new()
@@ -142,6 +146,7 @@ func _show_arcade_map(initial_mode: int = ArcadeMapScreen.Mode.MAP) -> void:
 
 ## Launches BattleArena for the active mode, connecting screen-transition signals back to the router.
 func _show_battle() -> void:
+	GameState.set_web_battle_active(true)
 	if not GameState.tutorial_mode:
 		GameState.announce_web_screen("Battle Arena")
 	_transition_to(func() -> Node:

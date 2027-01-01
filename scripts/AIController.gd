@@ -31,6 +31,7 @@ var _grapple_tech_rolled: bool = false
 var _stance_cd: float = 0.0
 var _last_opp_move_fam: String = ""
 var _opp_repeat_streak: int = 0
+var _ex_hold_timer: float = 0.0
 
 
 ## Creates an AI controller tuned for the given AIDifficulty, boss flag, and optional continuous skill_override in [0.0, 2.2].
@@ -79,6 +80,7 @@ func reset_for_round() -> void:
 	_opp_repeat_streak = 0
 	_spam_active_frames = 0
 	_total_frames = 0
+	_ex_hold_timer = 0.0
 
 
 func _classify_opp_move_family(m: Dictionary) -> String:
@@ -87,7 +89,7 @@ func _classify_opp_move_family(m: Dictionary) -> String:
 	if bool(m.get("is_grapple", false)):
 		return "grapple"
 	if bool(m.get("is_special", false)):
-		return "spec_" + str(m.get("tag", ""))
+		return "special"
 	if bool(m.get("is_heavy", false)):
 		return "heavy"
 	return "light"
@@ -104,6 +106,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		"heavy_just": false,
 		"grapple_just": false,
 		"special_just": false,
+		"special_held": false,
 		"super_just": false,
 		"block_held": false,
 		"dash_just": false,
@@ -114,6 +117,10 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		"tap_dir": 0,
 		"ai_allow_parry": false,
 	}
+
+	if _ex_hold_timer > 0.0:
+		_ex_hold_timer = maxf(0.0, _ex_hold_timer - dt)
+		inp["special_held"] = true
 
 	if opp == null or me.state == Fighter.State.KO or opp.state == Fighter.State.KO:
 		return _with_parry_intent(inp, me)
@@ -196,7 +203,8 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 		_proj_sense_cd = maxf(0.0, _proj_sense_cd - dt)
 		_opp_jump_pressure = maxf(0.0, _opp_jump_pressure - 0.16 * dt)
 		_opp_proj_pressure = maxf(0.0, _opp_proj_pressure - 0.14 * dt)
-		_opp_mash_pressure = maxf(0.0, _opp_mash_pressure - 0.28 * dt)
+		var mash_decay: float = 0.05 if (_last_opp_move_fam == "special" and opp.is_crouch_guarding()) else 0.30
+		_opp_mash_pressure = maxf(0.0, _opp_mash_pressure - mash_decay * dt)
 		_opp_grab_pressure = maxf(0.0, _opp_grab_pressure - 0.12 * dt)
 		if _prev_opp_grounded and not opp.grounded and opp.velocity.y < -80.0:
 			_opp_jump_pressure = minf(1.0, _opp_jump_pressure + 0.28)
@@ -211,11 +219,11 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				if me.state != Fighter.State.HITSTUN and not is_light_followup:
 					if opp_fam != "" and opp_fam == _last_opp_move_fam:
 						_opp_repeat_streak = mini(8, _opp_repeat_streak + 1)
-						_opp_mash_pressure = minf(1.0, _opp_mash_pressure + (0.34 if _opp_repeat_streak >= 2 else 0.20))
+						_opp_mash_pressure = minf(1.0, _opp_mash_pressure + (0.36 if _opp_repeat_streak >= 2 else 0.22))
 					else:
 						_last_opp_move_fam = opp_fam
 						_opp_repeat_streak = 0
-						_opp_mash_pressure = maxf(0.0, _opp_mash_pressure - 0.22)
+						_opp_mash_pressure = maxf(0.0, _opp_mash_pressure - 0.24)
 				if bool(opp.current_move.get("is_grapple", false)):
 					_opp_grab_pressure = minf(1.0, _opp_grab_pressure + 0.36)
 		for pr in incoming_projs:
@@ -235,15 +243,15 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	# EASY: Kid-friendly (ages 8-10). Generous pauses, low blocking, rarely grapples/supers.
 	# MEDIUM: Accessible yet challenging arcade rival. Clear openings to punish varied human play.
 	# HARD: Strong challenge for experienced players - tough but cleanly beatable.
-	var react_min: float = _lerp_skill(0.48, 0.24, 0.12)
-	var react_max: float = _lerp_skill(0.74, 0.36, 0.20)
-	var block_prob: float = _lerp_skill(0.10, 0.22, 0.42)
-	var aggro_prob: float = _lerp_skill(0.36, 0.58, 0.76)
-	var special_prob: float = _lerp_skill(0.18, 0.40, 0.58)
-	var grapple_prob: float = _lerp_skill(0.08, 0.21, 0.38)
-	var super_prob: float = _lerp_skill(0.20, 0.48, 0.72)
-	var anti_air_prob: float = _lerp_skill(0.06, 0.24, 0.50)
-	var post_atk_breather: float = _lerp_skill(0.52, 0.15, 0.09)
+	var react_min: float = _lerp_skill(0.44, 0.27, 0.14)
+	var react_max: float = _lerp_skill(0.68, 0.40, 0.23)
+	var block_prob: float = _lerp_skill(0.12, 0.20, 0.40)
+	var aggro_prob: float = _lerp_skill(0.38, 0.54, 0.73)
+	var special_prob: float = _lerp_skill(0.20, 0.36, 0.54)
+	var grapple_prob: float = _lerp_skill(0.08, 0.18, 0.34)
+	var super_prob: float = _lerp_skill(0.22, 0.44, 0.68)
+	var anti_air_prob: float = _lerp_skill(0.08, 0.22, 0.46)
+	var post_atk_breather: float = _lerp_skill(0.48, 0.20, 0.12)
 
 	if is_boss:
 		react_min *= 0.92
@@ -353,13 +361,31 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			return _with_parry_intent(inp, me)
 
 	# Raise anti-spam block ceiling slightly for genuine 1-button mashers while keeping normal play fair.
-	var blk_cap_sp: float = 0.92
+	var blk_cap_sp: float = 0.94
 	# At Medium-range skill levels, only activate against genuine repetition spam (is_spamming).
 	var spam_height_acc: float = minf(0.95, height_acc + 0.35)
 	if me.grounded and skill_level >= 0.75 and (skill_level >= 1.65 or is_boss or is_spamming):
 		var skill_t: float = clampf((skill_level - 0.75) / 1.25, 0.0, 1.0)
+		# Decisive anti-spam counter against repeated crouched specials (e.g. 2S spam): super, grab, 6H overhead, or jump-in!
+		if is_spamming and (_last_opp_move_fam == "special" or opp.is_crouch_guarding()) and dist < 245.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR] and opp.state in [Fighter.State.ATTACK_RECOVERY, Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
+			block_timer = 0.0
+			inp["block_held"] = false
+			breather_timer = 0.0
+			think_timer = 0.0
+			move_hold = dir_to_opp
+			if me.ink >= Fighter.INK_MAX and dist < 200.0:
+				inp["super_just"] = true
+			elif dist < 135.0:
+				inp["grapple_just"] = true
+			elif dist < 200.0:
+				inp["move_x"] = dir_to_opp
+				inp["heavy_just"] = true
+			else:
+				inp["move_x"] = dir_to_opp
+				inp["up_just"] = true
+			return _with_ex_and_parry(inp, me)
 		if me.state == Fighter.State.BLOCKSTUN and opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] and dist < 235.0:
-			var hold_ch: float = 0.94 if is_spamming else 0.60
+			var hold_ch: float = 0.96 if is_spamming else 0.60
 			if randf() < hold_ch:
 				block_timer = maxf(block_timer, 0.26)
 				inp["block_held"] = true
@@ -373,7 +399,7 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 					inp["down"] = false
 				return _with_parry_intent(inp, me)
 		if opp.state == Fighter.State.ATTACK_RECOVERY and dist < 185.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
-			var pun_ch: float = lerpf(0.86, 0.92, skill_t) if is_spamming else 0.56
+			var pun_ch: float = 0.92 if is_spamming else 0.56
 			if randf() < pun_ch:
 				_guard_react_cd = 0.06
 				block_timer = 0.0
@@ -400,7 +426,9 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				else:
 					inp["heavy_just"] = true
 				move_hold = 0.0
-				breather_timer = 0.0 if (is_spamming and picked_light) else (post_atk_breather * 0.65)
+				if is_spamming:
+					think_timer = 0.0
+				breather_timer = 0.0 if (is_spamming and (picked_light or bool(inp.get("grapple_just", false)))) else (post_atk_breather * 0.65)
 				return _with_parry_intent(inp, me)
 		if _opp_mash_pressure > 0.68 and dist < 155.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
 			block_timer = maxf(block_timer, 0.22)
@@ -438,20 +466,19 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 				return _with_parry_intent(inp, me)
 
 	# Quick post-block counter against mashers so spam bots cannot endlessly trap us
-	if skill_level >= 0.75 and me.grounded and block_timer <= 0.0 and is_spamming and dist < 155.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR] and opp.state in [Fighter.State.ATTACK_RECOVERY, Fighter.State.IDLE, Fighter.State.WALK]:
+	if skill_level >= 0.75 and me.grounded and block_timer <= 0.0 and is_spamming and dist < 155.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR] and opp.state in [Fighter.State.ATTACK_RECOVERY, Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
 		block_timer = 0.0
 		inp["block_held"] = false
-		var pb_light: bool = false
+		think_timer = 0.0
+		breather_timer = 0.0
 		if dist < 124.0 and randf() < 0.52:
 			inp["grapple_just"] = true
 		elif dist < 142.0:
 			inp["light_just"] = true
-			pb_light = true
 		else:
 			inp["down"] = true
 			inp["heavy_just"] = true
 		move_hold = 0.0
-		breather_timer = 0.0 if pb_light else (post_atk_breather * 0.45)
 		return _with_parry_intent(inp, me)
 
 	if think_timer > 0.0:
@@ -702,6 +729,15 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 			return _with_parry_intent(inp, me)
 
 	# 7. Mid-range pokes & Free/EX Specials (5S Shot, 6S Approach, 2S Tactical)
+	if skill_level >= 0.75 and opp.is_crouch_guarding() and dist >= 118.0 and dist < 195.0 and me.grounded and randf() < 0.45:
+		move_hold = dir_to_opp
+		inp["move_x"] = dir_to_opp
+		if randf() < 0.65:
+			inp["heavy_just"] = true
+		else:
+			inp["dash_just"] = true
+		breather_timer = post_atk_breather * 0.6
+		return _with_ex_and_parry(inp, me)
 	if dist >= 118.0 and dist <= 275.0:
 		if randf() < aggro_prob * 0.78:
 			if codename == "cloud":
@@ -803,16 +839,28 @@ func compute_input(dt: float, me: Fighter, opp: Fighter, incoming_projs: Array, 
 	if _post_hit_guard_timer > 0.0 and dist < 210.0 and not opp_is_grab and opp.state != Fighter.State.ATTACK_RECOVERY and (opp.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE] or (absf(opp.velocity.x) > 120.0 and _opp_mash_pressure < 0.40)):
 		inp["block_held"] = true
 		return _with_parry_intent(inp, me)
+	return _with_ex_and_parry(inp, me)
+
+
+func _with_ex_and_parry(inp: Dictionary, me: Fighter) -> Dictionary:
+	if bool(inp.get("special_just", false)) and skill_level >= 1.1 and me.ink >= 45.0:
+		if randf() < _lerp_skill(0.0, 0.10, 0.35):
+			_ex_hold_timer = 0.16
+			inp["special_held"] = true
 	return _with_parry_intent(inp, me)
 
 
 func _with_parry_intent(inp: Dictionary, me: Fighter) -> Dictionary:
+	if bool(inp.get("special_just", false)) and skill_level >= 1.1 and me.ink >= 45.0 and _ex_hold_timer <= 0.0:
+		if randf() < _lerp_skill(0.0, 0.10, 0.35):
+			_ex_hold_timer = 0.16
+			inp["special_held"] = true
 	if bool(inp.get("block_held", false)) and not me.prev_block_held and me.parry_cooldown <= 0.0 and me.state in [Fighter.State.IDLE, Fighter.State.WALK, Fighter.State.CROUCH_ANCHOR]:
 		if skill_level >= 0.70 or is_boss:
 			var pt: float = clampf((skill_level - 0.70) / 1.30, 0.0, 1.0)
 			if is_boss:
 				pt = maxf(pt, 0.55)
 			var is_true_spam: bool = (_opp_mash_pressure > 0.56) or (_opp_repeat_streak >= 3)
-			var parry_ch: float = lerpf(0.48, 0.68, pt) if is_true_spam else lerpf(0.04, 0.14, pt)
+			var parry_ch: float = lerpf(0.65, 0.80, pt) if is_true_spam else lerpf(0.04, 0.14, pt)
 			inp["ai_allow_parry"] = (randf() < parry_ch)
 	return inp

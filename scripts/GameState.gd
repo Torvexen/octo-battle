@@ -629,6 +629,14 @@ func announce_web_screen(msg: String) -> void:
 			win.octoAnnounce(msg.replace("\r", " ").replace("\n", " "))
 
 
+## Hides the mobile PWA/fullscreen banner during active battles so it never overlaps touch controls.
+func set_web_battle_active(active: bool) -> void:
+	if OS.has_feature("web"):
+		var win: JavaScriptObject = JavaScriptBridge.get_interface("window")
+		if win != null and win.octoSetBattleActive != null:
+			win.octoSetBattleActive(active)
+
+
 ## Looks up the localized string for key in the active language, falling back to key if missing.
 func t(key: String) -> String:
 	var table: Dictionary = STRINGS.get(language, STRINGS["en"])

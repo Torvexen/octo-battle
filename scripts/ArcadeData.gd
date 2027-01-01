@@ -36,39 +36,39 @@ static func get_difficulty_tuning(diff: int, depth: int, is_boss: bool, is_sub_b
 	var d_f: float = float(depth)
 	match diff:
 		GameState.AIDifficulty.EASY:
-			var sk_e: float = clampf(0.0 + d_f * 0.065, 0.0, 0.46)
+			var sk_e: float = clampf(0.08 + d_f * 0.075, 0.08, 0.60)
 			return {
 				"ai_diff": GameState.AIDifficulty.EASY,
 				"ai_skill": sk_e,
-				"hp_mult": 0.92 if is_sub_boss else 0.78 + d_f * 0.02,
-				"dmg_mult": 0.82 if is_boss else 0.76,
-				"boss_hp": 1425.0,
+				"hp_mult": 0.95 if is_sub_boss else 0.80 + d_f * 0.02,
+				"dmg_mult": 0.84 if is_boss else 0.78,
+				"boss_hp": 1480.0,
 				"tentacle_telegraph": 0.95,
-				"p1_bonus_hp": 125.0,
+				"p1_bonus_hp": 100.0,
 				"continues": 5,
 			}
 		GameState.AIDifficulty.HARD:
-			var sk_h: float = clampf(1.05 + d_f * 0.14, 1.05, 2.05)
+			var sk_h: float = clampf(0.95 + d_f * 0.12, 0.95, 1.79)
 			return {
 				"ai_diff": roundi(clampf(sk_h, 0.0, 2.0)),
 				"ai_skill": sk_h,
-				"hp_mult": 1.12 if is_sub_boss else 0.98 + d_f * 0.022,
-				"dmg_mult": 1.12 if is_boss else 1.05,
-				"boss_hp": 2050.0,
-				"tentacle_telegraph": 0.58,
+				"hp_mult": 1.06 if is_sub_boss else 0.95 + d_f * 0.015,
+				"dmg_mult": 1.06 if is_boss else 1.02,
+				"boss_hp": 1850.0,
+				"tentacle_telegraph": 0.60,
 				"p1_bonus_hp": 0.0,
-				"continues": 2,
+				"continues": 3,
 			}
 		_:
-			var sk_m: float = clampf(0.32 + d_f * 0.125, 0.32, 1.20)
+			var sk_m: float = clampf(0.36 + d_f * 0.11, 0.36, 1.13)
 			return {
 				"ai_diff": roundi(clampf(sk_m, 0.0, 2.0)),
 				"ai_skill": sk_m,
-				"hp_mult": 1.04 if is_sub_boss else 0.90 + d_f * 0.02,
-				"dmg_mult": 1.0,
-				"boss_hp": 1780.0,
+				"hp_mult": 1.02 if is_sub_boss else 0.90 + d_f * 0.018,
+				"dmg_mult": 1.0 if is_boss else 0.98,
+				"boss_hp": 1720.0,
 				"tentacle_telegraph": 0.74,
-				"p1_bonus_hp": 35.0,
+				"p1_bonus_hp": 40.0,
 				"continues": 3,
 			}
 
@@ -497,7 +497,7 @@ static func get_prefight_dialogue(player_id: int, node: Dictionary) -> Array[Dic
 		})
 	lines.append({
 		"speaker": "p2",
-		"text_he": "הגעת לעומק \u2066%s\u2069, אבל כאן המים שייכים לי!" % str(node.get("depth_m", "")),
+		"text_he": "הגעת לעומק %s מ', אבל כאן המים שייכים לי!" % str(node.get("depth_m", "")).replace("-", "").replace("m", ""),
 		"text_en": "You've reached %s, challenger. These waters are mine." % str(node.get("depth_m", "")),
 	})
 	lines.append({

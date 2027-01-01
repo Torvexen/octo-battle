@@ -250,30 +250,32 @@ func _layout_for_touch(touch_on: bool) -> void:
 		ink_bar_p2.position = Vector2(908.0, 128.0)
 		ink_bar_p2.size = Vector2(268.0, 16.0)
 		pause_btn.text = GameState.t("moves_btn_touch")
-		GameState.apply_font(pause_btn, 18, true)
-		pause_btn.position = Vector2(564.0, 102.0)
-		pause_btn.size = Vector2(152.0, 82.0)
+		GameState.apply_font(pause_btn, 15, true)
+		pause_btn.position = Vector2(586.0, 92.0)
+		pause_btn.size = Vector2(108.0, 81.0)
+		pause_btn.modulate = Color(1.0, 1.0, 1.0, 0.52)
 		if train_dummy_btn != null:
 			train_dummy_btn.text = GameState.t("cycle_dummy_touch")
 			GameState.apply_font(train_dummy_btn, 14, true)
-			train_dummy_btn.position = Vector2(394.0, 676.0)
-			train_dummy_btn.size = Vector2(118.0, 36.0)
+			train_dummy_btn.position = Vector2(394.0, 656.0)
+			train_dummy_btn.size = Vector2(118.0, 56.0)
 		if train_reset_btn != null:
 			train_reset_btn.text = GameState.t("reset_pos_touch")
 			GameState.apply_font(train_reset_btn, 14, true)
-			train_reset_btn.position = Vector2(518.0, 676.0)
-			train_reset_btn.size = Vector2(118.0, 36.0)
+			train_reset_btn.position = Vector2(518.0, 656.0)
+			train_reset_btn.size = Vector2(118.0, 56.0)
 		if train_trial_btn != null:
 			train_trial_btn.text = GameState.t("next_trial_touch")
 			GameState.apply_font(train_trial_btn, 14, true)
-			train_trial_btn.position = Vector2(642.0, 676.0)
-			train_trial_btn.size = Vector2(118.0, 36.0)
+			train_trial_btn.position = Vector2(642.0, 656.0)
+			train_trial_btn.size = Vector2(118.0, 56.0)
 		if train_hitbox_btn != null:
 			train_hitbox_btn.text = GameState.t("toggle_hitboxes_touch")
 			GameState.apply_font(train_hitbox_btn, 14, true)
-			train_hitbox_btn.position = Vector2(766.0, 676.0)
-			train_hitbox_btn.size = Vector2(118.0, 36.0)
+			train_hitbox_btn.position = Vector2(766.0, 656.0)
+			train_hitbox_btn.size = Vector2(118.0, 56.0)
 	else:
+		pause_btn.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		ink_bar_p1.position = Vector2(44.0, 668.0)
 		ink_bar_p1.size = Vector2(330.0, 24.0)
 		ink_bar_p2.position = Vector2(906.0, 668.0)
@@ -1654,7 +1656,7 @@ class _HudDrawCanvas extends Control:
 				hint_items = [
 					{"key": "J", "label": "קומבו" if is_he else "Attack", "col": Color("#38bdf8")},
 					{"key": "K", "label": "חזקה" if is_he else "Heavy", "col": Color("#f59e0b")},
-					{"key": "L", "label": "מיוחד (החזק=EX)" if is_he else "Spec (Hold=EX)", "col": Color("#a855f7")},
+					{"key": "L", "label": "מיוחד (EX)" if is_he else "Spec (EX)", "col": Color("#a855f7")},
 					{"key": "I", "label": "לפיתה" if is_he else "Grab", "col": Color("#f43f5e")},
 					{"key": "↓/←", "label": "הגנה" if is_he else "Guard", "col": Color("#14b8a6")},
 					{"key": "H", "label": "סופר/חילוץ" if is_he else "Super/Burst", "col": Color("#fbbf24")},
@@ -1665,7 +1667,7 @@ class _HudDrawCanvas extends Control:
 					{"key": "J K U I P ;", "label": "שחקן 2" if is_he else "P2", "col": Color("#f43f5e")},
 				]
 			var strip_y: float = 632.0 if GameState.game_mode == GameState.GameMode.TRAINING else 646.0
-			GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, strip_y, hint_items, 12, 524.0, true)
+			GameState.draw_hint_strip(self, f_bold, f_reg, 640.0, strip_y, hint_items, 11, 486.0, true)
 			if hud.pause_btn != null and hud.pause_btn.visible and (GameState.game_mode != GameState.GameMode.TRAINING or GameState.tutorial_mode):
 				var pb_r := Rect2(hud.pause_btn.position, hud.pause_btn.size)
 				var esc_x: float = (pb_r.position.x - 40.0) if GameState.tutorial_mode else (pb_r.end.x + 6.0)

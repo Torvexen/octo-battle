@@ -90,13 +90,13 @@ static func get_all() -> Array[Dictionary]:
 			"moves_he": [
 				"כוח גאות: כריעה טוענת ריסוק הגנה ותוספת 32% נזק במכה חזקה או לפיתה",
 				"כיווני חזקה: פטיש קרקע, דריכת שריון, טאטוא נמוך ומלתעות למעלה",
-				"מיוחדים: גל הדף, לפיתת ריסוק, עמידת עוגן ומשיכה",
+				"מיוחדים: גל הדף, לפיתת ריסוק ומשיכת גאות",
 				"באוויר: צניחת עוגן. סופר: מערבולת הקראקן",
 			],
 			"moves_en": [
 				"Tidal Might: Crouching charges Guard Crush and +32% damage on Heavy or Grab",
 				"Directional Heavy: Ground Hammer, Armor Stomp, Low Sweep, and Clamp",
-				"Specials: Shockwave, Crush Grab, Anchor Brace, and Tidal Pull",
+				"Specials: Shockwave, Crush Grab, and Tidal Pull",
 				"Aerial Special: Anchor Drop. Super: Kraken Maelstrom",
 			],
 			"command_list": [
@@ -127,7 +127,7 @@ static func get_all() -> Array[Dictionary]:
 			"bio_en": "Born inside an electrified reef where underwater lightning charges the glowing rings along his skin, Spark turned danger into dazzling speed. Though the smallest challenger in the league, his five-hit blitz and high-voltage venom topple giants twice his size before they can even raise a guard.",
 			"traits_he": ["קומבו ×5 בזק", "הילוך ברק (ביטול סילון)", "פיצוץ 3 ארס"],
 			"traits_en": ["5-Hit Blitz", "Volt Overdrive + Dash-Cancel", "3-Stack Venom Burst"],
-			"max_hp": 1100,
+			"max_hp": 1140,
 			"move_speed": 476.0,
 			"jump_force": 725.0,
 			"arm_reach": 1.00,
@@ -135,7 +135,7 @@ static func get_all() -> Array[Dictionary]:
 			"hover_height": 0.0,
 			"weight": 0.80,
 			"speed_mult": 1.15,
-			"power_mult": 0.89,
+			"power_mult": 0.93,
 			"air_flaps": 0,
 			"air_dash": 1,
 			"can_glide": false,
@@ -175,13 +175,13 @@ static func get_all() -> Array[Dictionary]:
 			"moves_he": [
 				"הילוך ברק: תנועה ופגיעות טוענות 5 שניות של סילון מהיר ורצף 5 ארסי",
 				"כיווני חזקה: סלטת ברק, צעד רפאים, גלישה נמוכה וסיבוב וולט",
-				"מיוחדים: כדור וולט, זיגזג, מוקש חשמל ופריצת וולט",
+				"מיוחדים: כדור וולט, זיגזג, מוקש חשמל ופריצה אווירית",
 				"באוויר: צלילה חשמלית. סופר: ברק הטבעות",
 			],
 			"moves_en": [
 				"Overcharge: Movement and hits unlock 5s of instant dash-cancel and venom",
 				"Directional Heavy: Venom Flip, Backstep Bolt, Low Slide, and Volt Spin",
-				"Specials: Volt Orb, Zigzag Blitz, Backflip Trap, and Shock Dash",
+				"Specials: Volt Orb, Zigzag Blitz, Volt Mine, and Electric Dive",
 				"Aerial Heavy or Special: Electric Dive. Super: Blue-Ring Blitz",
 			],
 			"command_list": [
@@ -212,7 +212,7 @@ static func get_all() -> Array[Dictionary]:
 			"bio_en": "Trained among sunken galleons in Mimic Bay, Mirage mastered the ancient art of shifting form: striking like a sea-snake, soaring like a manta ray, and vanishing like mist. Leaving explosive ink decoys in his wake, this silent shinobi turns every duel into an unpredictable game of shadows.",
 			"traits_he": ["הסוואה ← מארב +28%", "סילון חוצה יריב", "מלכודת דיו"],
 			"traits_en": ["Stealth → Ambush +28%", "Cross-Up Dash", "Ink Decoy Trap"],
-			"max_hp": 1315,
+			"max_hp": 1350,
 			"move_speed": 415.0,
 			"jump_force": 660.0,
 			"arm_reach": 1.38,
@@ -220,7 +220,7 @@ static func get_all() -> Array[Dictionary]:
 			"hover_height": 0.0,
 			"weight": 0.98,
 			"speed_mult": 1.06,
-			"power_mult": 1.06,
+			"power_mult": 1.09,
 			"air_flaps": 0,
 			"air_dash": 0,
 			"can_glide": false,
@@ -260,13 +260,13 @@ static func get_all() -> Array[Dictionary]:
 			"moves_he": [
 				"הסוואה: עמידה או נסיגה טוענות מארב צל (+28% נזק והאטה). סילון חוצה יריב",
 				"כיווני חזקה: נשיכת קוברה, פיתוי הסוואה, לכידת נחש ומניפת מנטה",
-				"מיוחדים: להב צל, משיכת מלכודת, קאונטר חקיין וכפיל דיו",
+				"מיוחדים: להב צל, מארב צל וכפיל דיו",
 				"קאונטר חקיין עובר מאחורי התוקף ונשבר בלפיתה. סופר: שמונה הצורות",
 			],
 			"moves_en": [
 				"Camo: Standing still or walking back charges Shadow Ambush (+28% DMG & slow)",
 				"Directional Heavy: Cobra Overhead, Feint Whip, Snake Trip, and Manta Fan",
-				"Specials: Shadow Blade, Snare Pull, Mimic Counter, and Ink Decoy",
+				"Specials: Shadow Blade, Shadow Ambush, and Ink Decoy",
 				"Mimic Counter blinks behind attackers (beaten by Grab). Super: Eight-Forms",
 			],
 			"command_list": [
@@ -305,7 +305,7 @@ static func get_all() -> Array[Dictionary]:
 			"hover_height": 24.0,
 			"weight": 0.84,
 			"speed_mult": 1.08,
-			"power_mult": 1.23,
+			"power_mult": 1.09,
 			"air_flaps": 3,
 			"air_dash": 0,
 			"can_glide": true,
@@ -345,13 +345,13 @@ static func get_all() -> Array[Dictionary]:
 			"moves_he": [
 				"ריחוף וגלישה באוויר, שלוש קפיצות אוויר ובועות לחץ שנטענות אוטומטית",
 				"כיווני חזקה: מפולת בועה, קשת בועות עולה, טאטוא קצף ומזרקה",
-				"מיוחדים: ענן דיו, מגן בועה, מדיטציית אורב וגייזרים",
+				"מיוחדים: ענן דיו, מגן בועה וגייזרים",
 				"באוויר: מטח 5 בועות. סופר: סופרנובת המעמקים",
 			],
 			"moves_en": [
 				"Hover and Glide, 3 Air Flaps, and auto-recharging Bubble Orbs",
 				"Directional Heavy: Bubble Drop, Lob Arc, Foam Sweep, and Fountain",
-				"Specials: Ink Cloud, Shield, Orb Meditate, and Geysers",
+				"Specials: Ink Cloud, Bubble Shield, and Hydro Geysers",
 				"Aerial Heavy or Special: 5-Bubble Spread. Super: Abyssal Supernova",
 			],
 			"command_list": [
@@ -382,7 +382,7 @@ static func get_all() -> Array[Dictionary]:
 			"bio_en": "A free-spirited tempest born where roaring ocean swells meet the open sky, Zephyr never lets his tentacles touch the ground for long. Riding invisible jet-streams, he slices through defenses with gale blades and lifts rivals straight into dizzying aerial cyclones.",
 			"traits_he": ["רוח גבית (×3 מהירות)", "ביטול קפיצה אווירי", "חותך סופות אווירי"],
 			"traits_en": ["Tailwind (+Spd/Air DMG)", "Universal Jump-Cancel", "2-Hit Air Cyclone"],
-			"max_hp": 1190,
+			"max_hp": 1215,
 			"move_speed": 450.0,
 			"jump_force": 750.0,
 			"arm_reach": 1.13,
@@ -430,13 +430,13 @@ static func get_all() -> Array[Dictionary]:
 			"moves_he": [
 				"רוח גבית: פגיעות אוויר וסופה בונות עד 3 מדרגות של מהירות ונזק אווירי",
 				"כיווני חזקה: צלילת סופה, משגר עילוי, ספירלה נמוכה ובורג",
-				"מיוחדים: טורנדו, זינוק רוח, נסיגת סילון וזרם עולה",
+				"מיוחדים: טורנדו, ספירלת רוח וזרם עולה",
 				"באוויר: ציקלון כפול. סופר: הוריקן שמונה הרוחות",
 			],
 			"moves_en": [
 				"Tailwind: Air and wind hits stack up to 3x speed and aerial damage",
 				"Directional Heavy: Hop Over, Launcher, Spin Sweep, and Squall",
-				"Specials: Tornado, Wind Spiral, Jet Retreat, and Updraft",
+				"Specials: Tornado, Wind Spiral, and Updraft",
 				"Aerial Heavy: 2-Hit Cyclone. Super: Eight-Winds Hurricane",
 			],
 			"command_list": [
@@ -444,7 +444,7 @@ static func get_all() -> Array[Dictionary]:
 				{"cat": "heavy", "input_en": "Fwd + Heavy", "input_he": "קדימה + חזקה", "name_en": "Gale Hop", "name_he": "צלילת סופה", "tag_en": "Overhead", "tag_he": "עילית"},
 				{"cat": "heavy", "input_en": "Up + Heavy", "input_he": "למעלה + חזקה", "name_en": "Wind Launcher", "name_he": "משגר עילוי", "tag_en": "Launch", "tag_he": "הרמה"},
 				{"cat": "special", "input_en": "Special", "input_he": "מיוחד", "name_en": "Tornado", "name_he": "טורנדו", "tag_en": "", "tag_he": ""},
-				{"cat": "special", "input_en": "Down + Spec", "input_he": "למטה + מיוחד", "name_en": "Gale Vortex", "name_he": "מערבולת רוח", "tag_en": "Launch", "tag_he": "הרמה"},
+				{"cat": "special", "input_en": "Fwd + Spec", "input_he": "קדימה + מיוחד", "name_en": "Wind Spiral", "name_he": "ספירלת רוח", "tag_en": "Rush", "tag_he": "פריצה"},
 				{"cat": "special", "input_en": "Down + Spec", "input_he": "למטה + מיוחד", "name_en": "Updraft", "name_he": "זרם עולה", "tag_en": "Anti-Air", "tag_he": "נגד אוויר"},
 				{"cat": "super", "input_en": "100 Ink", "input_he": "100 דיו", "name_en": "Eight-Winds Hurricane", "name_he": "הוריקן שמונה הרוחות", "tag_en": "Super", "tag_he": "סופר"},
 			],
@@ -515,13 +515,13 @@ static func get_all() -> Array[Dictionary]:
 			"moves_he": [
 				"שריון קריסטל: חסימת מכה חזקה מחזירה 18 נזק וטוענת עד 3 קריסטלים",
 				"כיווני חזקה: מפולת משוריינת, דריכת הדף, שבר קרקע ועמוד בזלת",
-				"מיוחדים: סלע מתגלגל, ניגוח טקטוני, מבצר קריסטל וחוד אבן",
+				"מיוחדים: סלע מתגלגל, ניגוח טקטוני וחוד אבן",
 				"מבצר קריסטל מחזיר נזק ונשבר בלפיתה. סופר: רעידת האדמה האדירה",
 			],
 			"moves_en": [
 				"Crystal Shards: Blocking heavy blows reflects 18 DMG and charges up to 3 Shards",
 				"Directional Heavy: Armor Crag, Seismic Pop, Faultline Sweep, and Basalt Pillar",
-				"Specials: Rolling Boulder, Tectonic Ram, Crystal Bastion, and Stone Spire",
+				"Specials: Rolling Boulder, Tectonic Ram, and Stone Spire",
 				"Crystal Bastion reflects hits (beaten by Grab). Super: Tectonic Cataclysm",
 			],
 			"command_list": [
@@ -552,7 +552,7 @@ static func get_all() -> Array[Dictionary]:
 			"bio_en": "Forged beside the blazing hydrothermal vents of the volcanic trench, Blaze burns so fiercely that the ocean boils around his flame-wreathed crown. Fighting like a relentless fireball-slinging boxer, he turns up the heat with scorching Burn strikes and an invincible Dragon Flame Upper.",
 			"traits_he": ["מד חום געשי", "EX אינפרנו חינם!", "נזק כווייה"],
 			"traits_en": ["Magma Heat Gauge", "Free EX Special at 100%", "Burn DoT"],
-			"max_hp": 1190,
+			"max_hp": 1215,
 			"move_speed": 425.0,
 			"jump_force": 675.0,
 			"arm_reach": 1.08,
@@ -560,7 +560,7 @@ static func get_all() -> Array[Dictionary]:
 			"hover_height": 0.0,
 			"weight": 1.02,
 			"speed_mult": 1.10,
-			"power_mult": 0.92,
+			"power_mult": 0.95,
 			"air_flaps": 0,
 			"air_dash": 0,
 			"can_glide": false,
@@ -600,13 +600,13 @@ static func get_all() -> Array[Dictionary]:
 			"moves_he": [
 				"חום געשי: פגיעות בונות חום. ב-60% נוספת כווייה וב-100% מקבלים EX חינם",
 				"כיווני חזקה: מטאור אש, הטיית אפרקאט, טאטוא לבה ועוף חול",
-				"מיוחדים: כדור אש, רקא, התלקחות ואפרקאט דרקון",
+				"מיוחדים: כדור אש, רקא ואפרקאט דרקון",
 				"לפיתה: פיצוץ הר געש. סופר: סופר-נובה של להבות",
 			],
 			"moves_en": [
 				"Magma Heat: Hits build Heat. 60% adds Burn, and 100% grants a free EX Special",
 				"Directional Heavy: Meteor Hook, Sway Upper, Lava Sweep, and Phoenix Rise",
-				"Specials: Fireball, Rekka, Back-Flare, and Dragon Upper",
+				"Specials: Fireball, Rekka, and Dragon Upper",
 				"Grab: Volcano Burst with Burn. Super: Inferno Nova",
 			],
 			"command_list": [
@@ -685,13 +685,13 @@ static func get_all() -> Array[Dictionary]:
 			"moves_he": [
 				"זרימת גאות: החלקה מתחת לירי, הדיפה או לפיתה טוענות טבעות זרימה וריפוי",
 				"כיווני חזקה: נחשול מנפץ, היפוך זרם, זרם ארוך ומכת לוטוס",
-				"מיוחדים: גל צונאמי, גלישת גאות, גלישת נסיגה ושוט אוויר",
+				"מיוחדים: גל צונאמי, גלישת גאות ושוט אוויר",
 				"ב-3 טבעות זרימה: חזקה או גל מרפאים ומשגרים גל בונוס. סופר: צונאמי",
 			],
 			"moves_en": [
 				"Tidal Flow: Evading shots, extended parries, or grabs charge Flow and heal HP",
 				"Directional Heavy: Crest Overhead, Undertow Parry, Riptide Low, and Lotus",
-				"Specials: Tidal Wave, Tide Slide, Ebb Backslide, and Air Hydro Hook",
+				"Specials: Tidal Wave, Tide Slide, and Air Hydro Hook",
 				"At 3 Flow rings: Heavy or Special heals +35 and sends a bonus wave. Super: Tsunami",
 			],
 			"command_list": [
@@ -771,13 +771,13 @@ static func get_all() -> Array[Dictionary]:
 			"moves_he": [
 				"זעם תהום: מתחת ל-35% חיים מתעוררים כדורי אופל וזרועות כפולות",
 				"כיווני חזקה: ריסוק עילית, דריכת תהום וטאטוא ריק",
-				"מיוחדים: כדורי אופל, פרץ נסיגה וזרוע תהום מהרצפה",
+				"מיוחדים: כדורי אופל וזרוע תהום מהרצפה",
 				"סופר: אפוקליפסת התהום",
 			],
 			"moves_en": [
 				"Abyssal Surge: Below 35% HP empowers double Void Orbs and Floor Tentacles",
 				"Directional Heavy: Abyssal Crush, Abyssal Stomp, and Void Sweep",
-				"Specials: Void Orbs, Retreat Burst, and Rising Floor Tentacle",
+				"Specials: Void Orbs and Rising Floor Tentacle",
 				"Super: Abyssal Apocalypse",
 			],
 			"command_list": [
@@ -878,13 +878,13 @@ static func get_boss_kraken() -> Dictionary:
 		"moves_he": [
 			"שלב שני ב-50% חיים: התקפות מהירות וזרועות כפולות מהקרקע",
 			"כיווני חזקה: ריסוק עילית, דריכת תהום וטאטוא ריק",
-			"מיוחדים: כדורי אופל, פרץ נסיגה וזרועות תהום מהרצפה",
+			"מיוחדים: כדורי אופל וזרועות תהום מהרצפה",
 			"סופר: אפוקליפסת התהום",
 		],
 		"moves_en": [
 			"Phase 2 at 50% HP: Double Void Orbs and faster rising tentacle surges",
 			"Directional Heavy: Abyssal Overhead, Abyssal Stomp, and Void Sweep",
-			"Specials: Void Orbs, Retreat Burst, and Rising Floor Tentacles",
+			"Specials: Void Orbs and Rising Floor Tentacles",
 			"Super: Abyssal Apocalypse",
 		],
 		"command_list": [

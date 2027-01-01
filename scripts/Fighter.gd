@@ -179,6 +179,7 @@ var surge_used_this_combo: bool = false
 var combo_starter_scale: float = 1.0
 var post_surge_scale: float = 1.0
 var overwhelm_timer: float = 0.0
+var _barrage_linger: float = 0.0
 var throw_dir_choice: int = 0
 
 # Active move data
@@ -464,6 +465,7 @@ func reset_for_round(start_x: float, start_facing: int, first_round: bool = fals
 	combo_starter_scale = 1.0
 	post_surge_scale = 1.0
 	overwhelm_timer = 0.0
+	_barrage_linger = 0.0
 	arm_stance = ArmStance.BALANCED
 	stance_cooldown = 0.0
 	_special_ex_upgraded = false
@@ -615,6 +617,8 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		ink_gain_lock_timer = maxf(0.0, ink_gain_lock_timer - dt)
 	if overwhelm_timer > 0.0:
 		overwhelm_timer = maxf(0.0, overwhelm_timer - dt)
+	if _barrage_linger > 0.0:
+		_barrage_linger = maxf(0.0, _barrage_linger - dt)
 	if last_tap_timer > 0.0:
 		last_tap_timer = maxf(0.0, last_tap_timer - dt)
 	if light_buf_timer > 0.0:
@@ -786,11 +790,15 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 	block_held = can_control and (block_btn or (down_held and grounded and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR]) or (holding_back and opp_threatening and grounded))
 	crouch_block_held = block_held and down_held
 	# Automatic Living 8-Arm Stance (evaluated AFTER block_held so frame-1 Guard/Down immediately gets ANCHOR Parry!):
+	if is_guarding() or state == State.CROUCH_ANCHOR:
+		_barrage_linger = 0.0
+	elif (combo_hits >= 1 and combo_display_timer > 0.0) or overwhelm_timer > 0.0:
+		_barrage_linger = 1.15
 	if not _test_stance_lock:
 		var next_st: int = ArmStance.BALANCED
 		if is_guarding() or state == State.CROUCH_ANCHOR:
 			next_st = ArmStance.ANCHOR
-		elif (combo_hits >= 2 and combo_display_timer > 0.0) or momentum_timer > 0.0 or rage_active:
+		elif _barrage_linger > 0.0 or momentum_timer > 0.0 or rage_active:
 			next_st = ArmStance.BARRAGE
 		if next_st != arm_stance:
 			var prev_st: int = arm_stance
@@ -807,11 +815,12 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		var gr_mult: float = 1.35 if arm_stance == ArmStance.ANCHOR else 1.0
 		guard_hp = minf(100.0, guard_hp + 24.0 * gr_mult * dt)
 
-	# Rising edge of Guard opens a crisp Perfect Parry window (Aqua has an extended hydro-parry window!)
-	if block_held and not prev_block_held and parry_cooldown <= 0.0 and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR]:
+	# Rising edge of Guard opens a crisp Perfect Parry window (ignored when pressing an attack button so 2S spam cannot auto-parry!)
+	var atk_pressed_edge: bool = bool(inp.get("light_just", false)) or bool(inp.get("heavy_just", false)) or bool(inp.get("special_just", false)) or bool(inp.get("grapple_just", false))
+	if block_held and not prev_block_held and not atk_pressed_edge and parry_cooldown <= 0.0 and state in [State.IDLE, State.WALK, State.CROUCH_ANCHOR]:
 		if not is_ai or bool(inp.get("ai_allow_parry", false)):
-			var st_parry_adj: float = 0.050 if arm_stance == ArmStance.ANCHOR else (-0.03 if arm_stance == ArmStance.BARRAGE else 0.0)
-			parry_window = maxf(0.08, (0.22 if codename == "aqua" else 0.13) + parry_bonus_window + st_parry_adj)
+			var st_parry_adj: float = 0.028 if arm_stance == ArmStance.ANCHOR else (-0.02 if arm_stance == ArmStance.BARRAGE else 0.0)
+			parry_window = maxf(0.075, (0.135 if codename == "aqua" else 0.100) + parry_bonus_window + st_parry_adj)
 			parry_cooldown = 0.36
 	prev_block_held = block_held
 
@@ -966,8 +975,9 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		State.ATTACK_STARTUP:
 			state_timer -= dt
 			_move_elapsed += dt
-			# Zero-lag Hold-Special to EX upgrade (spend 25 Ink while holding Special during startup!)
-			if bool(current_move.get("is_special", false)) and not bool(current_move.get("is_ex_special", false)) and not _special_ex_upgraded and bool(inp.get("special_held", false)) and _move_elapsed >= 0.09 and ink >= SPECIAL_COST:
+			# Zero-lag Hold-Special to EX upgrade (scaled threshold so even fastest 0.08s specials can upgrade cleanly!)
+			var ex_thresh: float = minf(0.055, float(current_move.get("startup", 0.12)) * 0.60)
+			if bool(current_move.get("is_special", false)) and not bool(current_move.get("is_ex_special", false)) and not _special_ex_upgraded and bool(inp.get("special_held", false)) and _move_elapsed >= ex_thresh and ink >= SPECIAL_COST:
 				_special_ex_upgraded = true
 				ink = maxf(0.0, ink - SPECIAL_COST)
 				current_move["is_ex_special"] = true

@@ -40,14 +40,14 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 	if s_inv > 0.0:
 		f.invuln_timer = maxf(f.invuln_timer, s_inv)
 
-	# 8-Arm Biomechanical Reserve Bonus: in BALANCED stance, 3+ free reserve arms (and zero entangled) sharpen startup & boost power (+8%).
+	# 8-Arm Biomechanical Reserve Bonus: in BALANCED stance, 3+ free reserve arms (and zero entangled) sharpen startup & boost power (+6%).
 	if f.arm_system != null and f.arm_stance == Fighter.ArmStance.BALANCED and not bool(m.get("is_super", false)):
 		if f.arm_system.count_free >= 3 and f.entangled_arms == 0:
 			m["startup"] = maxf(0.06, float(m.get("startup", 0.12)) - 0.015)
 			if float(m.get("damage", 0.0)) > 0.0:
-				m["damage"] = float(m["damage"]) * 1.08
+				m["damage"] = float(m["damage"]) * 1.06
 			if float(m.get("proj_dmg", 0.0)) > 0.0:
-				m["proj_dmg"] = float(m["proj_dmg"]) * 1.08
+				m["proj_dmg"] = float(m["proj_dmg"]) * 1.06
 
 	# Active 8-Arm Stance Tradeoffs (Barrage: high-risk offense; Anchor: defensive stability; Balanced: reserve speed/power)
 	if not bool(m.get("is_super", false)):

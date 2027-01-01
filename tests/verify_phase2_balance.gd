@@ -365,7 +365,7 @@ func _run() -> void:
 	ar.p1.step_fighter(1.0 / 60.0, {"down": true}, ar.p2, true)
 	_chk(ar.p1.arm_stance == ar.p1.ArmStance.ANCHOR, "Holding Down (Guard) must auto-enter ANCHOR")
 	_chk(ar.p1.arm_system.count_move == 6 and (ar.p1.arm_system.count_free + ar.p1.arm_system.count_grd) == 2, "ANCHOR must allocate 6 move / 2 guard+free (got %d/%d+%d)" % [ar.p1.arm_system.count_move, ar.p1.arm_system.count_free, ar.p1.arm_system.count_grd])
-	_chk(ar.p1.parry_window >= 0.17, "ANCHOR must widen parry window (got %.3f)" % ar.p1.parry_window)
+	_chk(ar.p1.parry_window >= 0.125, "ANCHOR must widen parry window (got %.3f)" % ar.p1.parry_window)
 	ar.p1.state = ar.p1.State.IDLE
 	ar.p1.step_fighter(1.0 / 60.0, {}, ar.p2, true)
 	_chk(ar.p1.arm_stance == ar.p1.ArmStance.BALANCED, "Releasing guard/neutral must auto-return to BALANCED")

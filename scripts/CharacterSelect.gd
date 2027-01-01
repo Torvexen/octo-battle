@@ -72,6 +72,7 @@ var _remote_ready: bool = false
 var _online_launch_sent: bool = false
 var _lock_hint_text: String = ""
 var _lock_hint_timer: float = 0.0
+var _diff_btns: Array[Button] = []
 
 
 func _ready() -> void:
@@ -388,9 +389,40 @@ func _build_ui() -> void:
 	btn_go.pressed.connect(_confirm_start)
 	add_child(btn_go)
 
+	# Surface Difficulty selector directly on Character Select for CPU modes
+	if GameState.game_mode in [GameState.GameMode.VS_AI, GameState.GameMode.ARCADE, GameState.GameMode.SURVIVAL]:
+		var diff_base_x: float = 56.0 if GameState.is_rtl() else 920.0
+		var diff_labels: Array[String] = [GameState.t("diff_easy"), GameState.t("diff_medium"), GameState.t("diff_hard")]
+		for d_i in range(3):
+			var db: Button = _make_pill_btn(diff_labels[d_i], Color("#0e7490"), false, 14)
+			var slot_d: int = (2 - d_i) if GameState.is_rtl() else d_i
+			db.position = Vector2(diff_base_x + float(slot_d) * 104.0, back_y + 4.0)
+			db.size = Vector2(98.0, 46.0)
+			var cap_d: int = d_i
+			db.pressed.connect(func():
+				GameState.ai_difficulty = cap_d
+				GameState.save_progress()
+				SfxPlayer.play("ui_move", 0.04, -6.0)
+				_refresh_diff_btns()
+				queue_redraw()
+			)
+			add_child(db)
+			_diff_btns.append(db)
+		_refresh_diff_btns()
+
 	_build_dossier_overlay()
 	_sync_viewport_layout()
 	_refresh_labels()
+
+
+func _refresh_diff_btns() -> void:
+	for d_i in range(_diff_btns.size()):
+		var b: Button = _diff_btns[d_i]
+		var active: bool = (GameState.ai_difficulty == d_i)
+		var col: Color = Color("#16a34a") if d_i == 0 else (Color("#d97706") if d_i == 1 else Color("#dc2626"))
+		b.modulate = Color(1.0, 1.0, 1.0, 1.0) if active else Color(0.75, 0.80, 0.88, 0.72)
+		var txt_col: Color = Color("#fef9c3") if active else Color("#cbd5e1")
+		GameState.style_ocean_button(b, col if active else Color("#1e293b"), 12, active, txt_col, 8, 4)
 
 
 func _set_stage(new_id: int) -> void:
@@ -947,7 +979,9 @@ func _draw() -> void:
 
 	# Left & Right Live Fighter Showcase Panels (with full stats & elemental descriptions!)
 	_draw_showcase_panel(Rect2(24.0, 82.0, 306.0, 382.0), p1_id, p1_pal, true, f_bold, f_reg, is_he, _hovered_showcase == 0)
-	if (GameState.game_mode == GameState.GameMode.ARCADE or GameState.game_mode == GameState.GameMode.SURVIVAL):
+	if GameState.game_mode == GameState.GameMode.SURVIVAL:
+		_draw_survival_panel(Rect2(950.0, 82.0, 306.0, 382.0), f_bold, f_reg, is_he)
+	elif GameState.game_mode == GameState.GameMode.ARCADE:
 		_draw_arcade_ladder_panel(Rect2(950.0, 82.0, 306.0, 382.0), f_bold, f_reg, is_he)
 	else:
 		_draw_showcase_panel(Rect2(950.0, 82.0, 306.0, 382.0), p2_id, p2_pal, false, f_bold, f_reg, is_he, _hovered_showcase == 1)
@@ -1195,16 +1229,42 @@ func _draw_showcase_panel(r: Rect2, fighter_id: int, pal_idx: int, is_p1: bool, 
 				GameState.draw_ocean_card(self, Rect2(bx, sy + 2.0, fill_w, 10.0), s_col, s_col.lightened(0.25), 5, 1, 0)
 
 
+func _draw_survival_panel(r: Rect2, f_bold: Font, _f_reg: Font, is_he: bool) -> void:
+	GameState.draw_ocean_card(self, r, Color(0.025, 0.08, 0.175, 0.90), Color("#2dd4bf"), 18, 2, 14)
+	var hdr: String = "תהום אינסופית" if is_he else "ENDLESS ABYSS"
+	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 12.0, r.position.y + 40.0), hdr, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 24.0, 22, Color("#2dd4bf"))
+	var diff_key: String = "diff_easy" if GameState.ai_difficulty == 0 else ("diff_hard" if GameState.ai_difficulty == 2 else "diff_medium")
+	var sv_tune: Dictionary = BattleArena.get_survival_tuning(GameState.ai_difficulty, 1)
+	var heal_pct_i: int = int(roundf(float(sv_tune["heal_pct"]) * 100.0))
+	var steps: Array[String] = [
+		("רמת קושי: %s" % GameState.t(diff_key)) if is_he else ("Difficulty: %s" % GameState.t(diff_key)),
+		"סיבוב אחד לכל גל" if is_he else "1 Round per Wave",
+		("ריפוי +%d%% בין גלים" % heal_pct_i) if is_he else ("+%d%% HP Heal Between Waves" % heal_pct_i),
+		"בוס אביסוס בכל גל 5" if is_he else "Boss Abyssos Every 5th Wave",
+		"גלים מתחזקים בהדרגה" if is_he else "Waves Escalate Gradually",
+	]
+	for idx in range(steps.size()):
+		var sy: float = r.position.y + 74.0 + float(idx) * 48.0
+		var sr := Rect2(r.position.x + 18.0, sy, r.size.x - 36.0, 38.0)
+		var scol: Color = Color("#f43f5e") if idx == 3 else (Color("#ffd166") if idx == 0 else Color("#2dd4bf"))
+		GameState.draw_ocean_card(self, sr, Color(0.05, 0.12, 0.24, 0.88), scol, 10, 2, 4)
+		GameState.draw_ui_text(self, f_bold, Vector2(sr.position.x + 8.0, sr.position.y + 25.0), steps[idx], HORIZONTAL_ALIGNMENT_CENTER, sr.size.x - 16.0, 13, scol if idx in [0, 3] else Color.WHITE)
+	GameState.draw_stat_row(self, f_bold, _f_reg, Rect2(r.position.x + 12.0, r.position.y + 324.0, r.size.x - 24.0, 30.0), [
+		{"label": "שיא גלים" if is_he else "Best Wave", "value": str(GameState.survival_best_wave), "col": Color("#2dd4bf")},
+		{"label": GameState.t("trophies"), "value": str(GameState.arcade_wins), "col": Color("#ffd166")},
+	], 13)
+
+
 func _draw_arcade_ladder_panel(r: Rect2, f_bold: Font, _f_reg: Font, is_he: bool) -> void:
 	GameState.draw_ocean_card(self, r, Color(0.025, 0.08, 0.175, 0.90), Color("#ffd166"), 18, 2, 14)
 	var hdr: String = "מסע המעמקים" if is_he else "ARCADE CAMPAIGN"
 	GameState.draw_ui_text(self, f_bold, Vector2(r.position.x + 12.0, r.position.y + 40.0), hdr, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 24.0, 22, Color("#ffd166"))
 	var steps: Array[String] = [
-		"1-2: שוניות הפתיחה (\u2066-40m..\u2069)" if is_he else "1-2: Coral Shallows (-40m..)",
+		"1-2: שוניות הפתיחה (עומק 40 מ' ומטה)" if is_he else "1-2: Coral Shallows (-40m..)",
 		"3-5: מקדשים ושברי מעמקים" if is_he else "3-5: Temples & Abyssal Trials",
-		"6: היריב המושבע (\u2066-2,050m\u2069)" if is_he else "6: Destined Rival (-2,050m)",
+		"6: היריב המושבע (עומק 2,050 מ')" if is_he else "6: Destined Rival (-2,050m)",
 		"7: שומר השער (אחוז-תהום)" if is_he else "7: Abyss-Touched Gatekeeper",
-		"8: אביסוס הקראקן (\u2066-4,000m\u2069)" if is_he else "8: Boss Abyssos (-4,000m)",
+		"8: אביסוס הקראקן (עומק 4,000 מ')" if is_he else "8: Boss Abyssos (-4,000m)",
 	]
 	for idx in range(steps.size()):
 		var sy: float = r.position.y + 74.0 + float(idx) * 48.0

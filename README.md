@@ -26,12 +26,12 @@ https://torvexen.github.io/octo-battle/
 | Fighter | Role & Trait | Max HP |
 | :--- | :--- | :---: |
 | Titan (Giant Pacific) | Juggernaut / Tidal Might armor & extended grab reach | 1435 |
-| Spark (Blue-Ringed) | Speedster / Fast chains, Air Dash & 3-stack Venom Burst | 1100 |
-| Mirage (Mimic Octopus) | Trickster / Shadow Ambush stealth, long whips & Ink Decoy | 1315 |
+| Spark (Blue-Ringed) | Speedster / Fast chains, Air Dash & 3-stack Venom Burst | 1140 |
+| Mirage (Mimic Octopus) | Trickster / Shadow Ambush stealth, long whips & Ink Decoy | 1350 |
 | Cloud (Dumbo Octopus) | Aerial Mage / Hover, Glide, Triple Air-Flap & Pressure Orbs | 1320 |
 | Zephyr (Air) | Air Element / Tailwind air-speed stacks & jump-cancels | 1190 |
 | Terra (Earth) | Earth Element / Crystal reflect block, armor & spires | 1410 |
-| Blaze (Fire) | Fire Element / Magma Heat gauge, Burn DoT & free EX specials | 1190 |
+| Blaze (Fire) | Fire Element / Magma Heat gauge, Burn DoT & free EX specials | 1215 |
 | Aqua (Water) | Water Element / Low shot-evading slide & Tidal Flow heal | 1245 |
 | Abyssos (Playable) | Unlockable Kraken / Abyssal Surge empower & Void Orbs | 1500 |
 | Abyssos (Boss) | 2-phase Primordial Kraken / Void orbs & rising floor tentacles | 1780 |
