@@ -241,9 +241,29 @@ func spawn(kind: String, pos: Vector2, col: Color, text: String = "") -> void:
 		"overhead_flash":
 			rings.append({"pos": pos, "r": 8.0, "max_r": 54.0, "col": Color("#fbbf24"), "life": 0.22, "age": 0.0, "w": 5.0})
 			crescents.append({"pos": pos, "r": 32.0, "ang": -PI * 0.4, "spin": 10.0, "col": Color("#fde047"), "life": 0.20, "age": 0.0})
+			_spawn_slash(pos, Color("#fbbf24"), 118.0, 22.0, 0.72, 0.20, false)
+			_spawn_light_pulse(pos, Color("#fde047"), 82.0, 0.32, 0.16)
 		"low_flash":
 			rings.append({"pos": pos, "r": 6.0, "max_r": 46.0, "col": Color("#38bdf8"), "life": 0.18, "age": 0.0, "w": 4.2})
+			_spawn_slash(pos, Color("#38bdf8"), 126.0, 20.0, 0.0, 0.18, true)
 			_spawn_streaks(pos, Color("#7dd3fc"), 5, 220.0)
+		"grab_telegraph":
+			rings.append({"pos": pos, "r": 54.0, "max_r": 12.0, "col": col, "life": 0.18, "age": 0.0, "w": 4.5})
+			_spawn_streaks(pos, col, 4, 150.0)
+		"overwhelm_surge":
+			rings.append({"pos": pos, "r": 12.0, "max_r": 86.0, "col": col, "life": 0.22, "age": 0.0, "w": 5.0})
+			_spawn_slash(pos, Color.WHITE, 138.0, 22.0, 0.0, 0.16, false)
+			_spawn_streaks(pos, col, 7, 320.0)
+		"air_chase_ring":
+			rings.append({"pos": pos, "r": 14.0, "max_r": 76.0, "col": col, "life": 0.20, "age": 0.0, "w": 4.6})
+			_spawn_streaks(pos, Color.WHITE, 6, 260.0)
+		"bounce_lift":
+			rings.append({"pos": pos, "r": 16.0, "max_r": 108.0, "col": col, "life": 0.26, "age": 0.0, "w": 5.5})
+			_spawn_slash(pos + Vector2(0.0, -18.0), Color.WHITE, 132.0, 24.0, -PI * 0.5, 0.20, false)
+			_spawn_streaks(pos, col, 8, 300.0)
+		"combo_milestone":
+			rings.append({"pos": pos, "r": 18.0, "max_r": 124.0, "col": col, "life": 0.24, "age": 0.0, "w": 5.2})
+			starbursts.append({"pos": pos, "r": 56.0, "col": col, "life": 0.18, "age": 0.0, "rot": GameState.vrandf() * TAU, "pts": 7})
 		"adv_plus":
 			rings.append({"pos": pos, "r": 12.0, "max_r": 56.0, "col": Color("#38bdf8"), "life": 0.22, "age": 0.0, "w": 4.2})
 			_spawn_streaks(pos, Color("#7dd3fc"), 5, 210.0)

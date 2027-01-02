@@ -78,6 +78,7 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 			var okb: Vector2 = m["knockback"]
 			m["knockback"] = Vector2(okb.x * 1.15, okb.y)
 		f.spawn_vfx.emit("bubble_pop", f.position + Vector2(float(f.facing) * 24.0, -56.0), Color("#38bdf8"), "")
+		f.spawn_vfx.emit("overwhelm_surge", f.position + Vector2(float(f.facing) * 28.0, -56.0), Color("#38bdf8"), "")
 
 	if bool(m.get("is_special", false)):
 		f.special_cooldown = float(m.get("spec_cd", 0.90))
@@ -91,7 +92,9 @@ static func begin_move(f: Fighter, move_dict: Dictionary) -> void:
 			f.ink_synergy_requested.emit(f)
 
 	var h_type: int = int(m.get("hit_height", Fighter.HitHeight.MID))
-	if h_type == Fighter.HitHeight.OVERHEAD:
+	if bool(m.get("is_grapple", false)):
+		f.spawn_vfx.emit("grab_telegraph", f.position + Vector2(float(f.facing) * 34.0, -54.0), Color("#f43f5e"), "")
+	elif h_type == Fighter.HitHeight.OVERHEAD:
 		f.spawn_vfx.emit("overhead_flash", f.position + Vector2(float(f.facing) * 18.0, -96.0), Color("#fbbf24"), "")
 		SfxPlayer.play("ui_move", 0.05, -6.0, 1.45)
 	elif h_type == Fighter.HitHeight.LOW:
@@ -884,6 +887,7 @@ static func receive_hit(f: Fighter, raw_damage: float, 	kb_dir_x: float, 	kb_vec
 		hitstun_dur = maxf(hitstun_dur, 0.48)
 		causes_knockdown = false
 		f.spawn_vfx.emit("ring", Vector2(f.position.x, Fighter.FLOOR_Y - 10.0), Color("#fbbf24"), "")
+		f.spawn_vfx.emit("bounce_lift", Vector2(f.position.x, Fighter.FLOOR_Y - 12.0), Color("#fbbf24"), "")
 
 	f.velocity = kb_applied
 	if kb_applied.y < -60.0:

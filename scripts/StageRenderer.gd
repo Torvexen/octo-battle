@@ -1586,8 +1586,17 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 				draw_circle(Vector2(vx, Fighter.FLOOR_Y - 6.0), 28.0, Color("#0f4c5c"))
 			if vst == "telegraph":
 				var tp: float = 0.55 + 0.45 * sin(time * 18.0)
+				var v_prog: float = 1.0 - clampf(float(vent.get("timer", 0.0)) / 1.25, 0.0, 1.0)
 				if GameState.tex_glow != null:
 					draw_texture_rect(GameState.tex_glow, Rect2(vx - 54.0, Fighter.FLOOR_Y - 58.0, 108.0, 52.0), false, Color(0.22, 0.96, 1.0, 0.58 * tp))
+				draw_arc(Vector2(vx, Fighter.FLOOR_Y - 26.0), lerpf(20.0, 48.0, v_prog), 0.0, TAU, 18, Color(0.55, 0.98, 1.0, 0.80 * tp), 3.0, aa)
+				for ci_v in range(2):
+					var vy_c: float = Fighter.FLOOR_Y - 48.0 - fmod(time * 68.0 + float(ci_v) * 26.0, 54.0)
+					draw_polyline(PackedVector2Array([
+						Vector2(vx - 12.0, vy_c + 7.0),
+						Vector2(vx, vy_c - 5.0),
+						Vector2(vx + 12.0, vy_c + 7.0),
+					]), Color(0.75, 0.99, 1.0, 0.82 * tp), 3.0, aa)
 				for k in range(5):
 					var by: float = Fighter.FLOOR_Y - 24.0 - fmod(time * 105.0 + float(k) * 22.0, 98.0)
 					var br: float = 5.5 + float(k % 2) * 2.5
@@ -1650,6 +1659,8 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 					if GameState.tex_glow != null:
 						var g_pil: float = 0.22 + 0.14 * sin(time * 3.2)
 						draw_texture_rect(GameState.tex_glow, Rect2(px_i - 58.0 + p_shk, Fighter.FLOOR_Y - 196.0, 116.0, 165.0), false, Color(0.18, 0.92, 1.0, g_pil))
+					var fp_pil: float = 0.55 + 0.45 * sin(time * 9.0)
+					draw_arc(Vector2(px_i + p_shk, Fighter.FLOOR_Y - 122.0), 42.0, 0.0, TAU, 18, Color(0.98, 0.84, 0.34, 0.62 * fp_pil), 2.8, aa)
 					if prop_pillar_cracked_tex != null:
 						draw_texture_rect(prop_pillar_cracked_tex, p_rect, false)
 					elif prop_pillar_tex != null:
@@ -1663,6 +1674,15 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 			var is_act: bool = (cst == "active")
 			var a_c: float = 0.46 if is_act else (0.20 + 0.14 * sin(time * 9.0))
 			var spd_c: float = 420.0 if is_act else 140.0
+			if not is_act:
+				var chev_a: float = 0.45 + 0.35 * sin(time * 10.0)
+				for ch_i in range(3):
+					var ch_x: float = 420.0 + float(ch_i) * 220.0 + fmod(time * 54.0 * cdir + 60.0, 44.0) - 22.0
+					draw_polyline(PackedVector2Array([
+						Vector2(ch_x - cdir * 16.0, 316.0),
+						Vector2(ch_x + cdir * 12.0, 340.0),
+						Vector2(ch_x - cdir * 16.0, 364.0),
+					]), Color(0.45, 0.94, 1.0, chev_a), 4.0, aa)
 			# Flowing feathered underwater slipstream ribbons (tex_slash_arc + tex_mist_puff + bubbles)
 			for row_i in range(5):
 				var base_y: float = 225.0 + float(row_i) * 72.0
@@ -1764,6 +1784,7 @@ func _draw_interactive_stage_elements(aa: bool) -> void:
 				var gp: float = 0.68 + 0.32 * sin(time * 6.5)
 				if GameState.tex_glow != null:
 					draw_texture_rect(GameState.tex_glow, Rect2(cx - 72.0, Fighter.FLOOR_Y - 196.0 + hover_bob, 144.0, 144.0), false, Color(0.76, 0.38, 1.0, 0.54 * gp))
+				draw_arc(Vector2(cx, Fighter.FLOOR_Y - 102.0 + hover_bob), 50.0 + sin(time * 5.0) * 5.0, 0.0, TAU, 20, Color(0.86, 0.52, 1.0, 0.58 * gp), 2.8, aa)
 				if prop_crystal_tex != null:
 					draw_texture_rect(prop_crystal_tex, draw_rect_c, false)
 				var spark_p: float = sin(time * 16.0 + cx)

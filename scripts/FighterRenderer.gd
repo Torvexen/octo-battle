@@ -1217,22 +1217,125 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 	var is_all_free_air: bool = (not f.grounded and f.arm_system.count_move == 0 and f.state in [Fighter.State.AIRBORNE, Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE])
 
 	# Active attack slash smears & Anchor/Guard/Air-bonus rings outside CanvasGroup outline
-	var is_ex_or_sup: bool = bool(f.current_move.get("is_ex", false)) or bool(f.current_move.get("is_super", false))
+	var is_ex_or_sup: bool = bool(f.current_move.get("is_ex_special", false)) or bool(f.current_move.get("is_super", false))
 	var is_heavy_or_sup: bool = active_atk and (bool(f.current_move.get("heavy", false)) or is_ex_or_sup)
 	f.arm_system.draw_arm_vfx_overlay(canvas, colors, s, active_atk, f.is_anchored(), is_all_free_air, clampf(f.guard_hp / 100.0, 0.0, 1.0), str(f.data.get("style", "")), is_heavy_or_sup, is_ex_or_sup)
 	FighterAccessories.draw_front(f, canvas)
 
-	# Crisp contracting anticipation telegraph gleam during Heavy/EX/Super startup
-	if f.state == Fighter.State.ATTACK_STARTUP and (bool(f.current_move.get("heavy", false)) or is_ex_or_sup):
+	var dir_f_ov: float = 1.0 if f.facing >= 0 else -1.0
+
+	# Archetype Trait Ready Crown Orbit (signals armed passive/active signature across all 9 fighters)
+	if f.trait_active_flag and f.state != Fighter.State.KO and not f.preview_mode:
+		var t_acc: Color = colors["accent"].lerp(Color.WHITE, 0.35)
+		var t_center := Vector2(f._vis_head_off.x, -96.0 * s + f._cached_bob_y)
+		for ti in range(2):
+			var ta: float = f.anim_time * 3.4 + float(ti) * PI
+			var tp: Vector2 = t_center + Vector2(cos(ta) * 40.0 * s, sin(ta) * 10.0 * s)
+			if GameState.tex_spark_star != null:
+				var tr: float = 9.0 * s
+				canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(tp.x - tr, tp.y - tr, tr * 2.0, tr * 2.0), false, t_acc)
+			else:
+				canvas.draw_circle(tp, 3.6 * s, t_acc)
+
+	# 8-Arm Overwhelm Ready Slipstream Chevrons (dash/wall-leap boost armed)
+	if f.overwhelm_timer > 0.0 and f.state != Fighter.State.KO and not f.preview_mode:
+		var ow_a: float = clampf(f.overwhelm_timer / 0.42, 0.0, 1.0) * 0.85
+		var ow_c := Color(0.22, 0.78, 0.99, ow_a)
+		for oi in range(2):
+			var ox: float = -dir_f_ov * (22.0 + float(oi) * 16.0) * s
+			var oy: float = -54.0 * s + f._cached_bob_y
+			var chev := PackedVector2Array([
+				Vector2(ox - dir_f_ov * 8.0 * s, oy - 14.0 * s),
+				Vector2(ox + dir_f_ov * 8.0 * s, oy),
+				Vector2(ox - dir_f_ov * 8.0 * s, oy + 14.0 * s),
+			])
+			canvas.draw_polyline(chev, ow_c, 3.0 * s, aa)
+
+	# Diegetic Super Armor & Counter Stance Shields (warn opponents before mashing)
+	if f.state in [Fighter.State.ATTACK_STARTUP, Fighter.State.ATTACK_ACTIVE, Fighter.State.JET_DASH] and not f.preview_mode:
+		if f.super_armor_hits > 0:
+			var arm_p: float = 0.72 + 0.28 * sin(f.anim_time * 18.0)
+			var arm_c := Color(1.0, 0.82, 0.24, 0.88 * arm_p)
+			var ac := Vector2(0.0, -56.0 * s)
+			canvas.draw_arc(ac, 48.0 * s, -0.82, 0.82, 12, arm_c, 4.2 * s, aa)
+			canvas.draw_arc(ac, 48.0 * s, PI - 0.82, PI + 0.82, 12, arm_c, 4.2 * s, aa)
+		if f.counter_hits_left > 0:
+			var cnt_p: float = 0.65 + 0.35 * sin(f.anim_time * 16.0)
+			var cc := Vector2(0.0, -56.0 * s)
+			var cr: float = 42.0 * s
+			var diam := PackedVector2Array([
+				cc + Vector2(0.0, -cr),
+				cc + Vector2(cr * 0.72, 0.0),
+				cc + Vector2(0.0, cr),
+				cc + Vector2(-cr * 0.72, 0.0),
+				cc + Vector2(0.0, -cr),
+			])
+			canvas.draw_polyline(diam, Color(0.18, 0.94, 0.82, 0.85 * cnt_p), 3.0 * s, aa)
+
+	# Live Grapple Hold Interactive Cues (teal Throw-Tech window -> golden Pummel ready)
+	if f.state == Fighter.State.GRAPPLED and f.grappled_by != null and is_instance_valid(f.grappled_by):
+		var g_elapsed: float = f.grappled_by.grapple_hold_elapsed
+		var gc_pos := Vector2(0.0, -54.0 * s)
+		if g_elapsed <= 0.16:
+			var tech_k: float = clampf(g_elapsed / 0.16, 0.0, 1.0)
+			var tech_r: float = lerpf(48.0, 20.0, tech_k) * s
+			canvas.draw_arc(gc_pos, tech_r, 0.0, TAU, 20, Color(0.18, 0.92, 0.85, 0.90), 3.4 * s, aa)
+		elif not f.grappled_by.grapple_pummel_done:
+			var pm_p: float = 0.60 + 0.40 * sin(f.anim_time * 24.0)
+			canvas.draw_arc(gc_pos, 32.0 * s, 0.0, TAU, 16, Color(1.0, 0.88, 0.24, 0.82 * pm_p), 2.8 * s, aa)
+
+	# Diegetic Startup Telegraphs (Overhead / Low / Grab / Hold-S EX Charge Preview)
+	if f.state == Fighter.State.ATTACK_STARTUP and not f.preview_mode:
 		var tele_dur: float = maxf(0.04, float(f.current_move.get("startup", 0.14)))
 		var tele_k: float = clampf(f.state_timer / tele_dur, 0.0, 1.0)
-		var tele_c: Color = Color("#fde047") if is_ex_or_sup else colors["accent"]
-		var tele_p := Vector2(float(f.facing) * 20.0 * s, -62.0 * s + f._cached_bob_y)
-		var tele_r: float = lerpf(10.0, 32.0, tele_k) * s
-		canvas.draw_arc(tele_p, tele_r, 0.0, TAU, 16, Color(tele_c.r, tele_c.g, tele_c.b, (1.0 - tele_k * 0.45) * 0.85), 2.8 * s, aa)
+		var h_type_ov: int = int(f.current_move.get("hit_height", Fighter.HitHeight.MID))
+		var is_grab_ov: bool = bool(f.current_move.get("is_grapple", false))
+		if is_grab_ov:
+			var gp := Vector2(dir_f_ov * 36.0 * s, -54.0 * s)
+			var gr_ov: float = lerpf(18.0, 44.0, tele_k) * s
+			canvas.draw_arc(gp, gr_ov, 0.0, TAU, 18, Color(0.96, 0.25, 0.37, 0.90), 3.6 * s, aa)
+			canvas.draw_arc(gp, gr_ov * 0.65, -1.2, 1.2, 10, Color(1.0, 1.0, 1.0, 0.78), 2.2 * s, aa)
+		elif h_type_ov == Fighter.HitHeight.OVERHEAD:
+			var oh_p := Vector2(dir_f_ov * 14.0 * s, -124.0 * s + f._cached_bob_y - tele_k * 10.0 * s)
+			var oh_col := Color(1.0, 0.75, 0.14, 0.94)
+			var oh_chev := PackedVector2Array([
+				oh_p + Vector2(-13.0 * s, -8.0 * s),
+				oh_p + Vector2(0.0, 8.0 * s),
+				oh_p + Vector2(13.0 * s, -8.0 * s),
+			])
+			canvas.draw_circle(oh_p, 16.0 * s, Color(1.0, 0.75, 0.14, 0.24))
+			canvas.draw_polyline(oh_chev, oh_col, 4.2 * s, aa)
+			canvas.draw_polyline(oh_chev, Color(1.0, 0.98, 0.85, 0.85), 1.8 * s, aa)
+		elif h_type_ov == Fighter.HitHeight.LOW:
+			var lw_p := Vector2(dir_f_ov * 44.0 * s, -8.0 * s)
+			var lw_col := Color(0.22, 0.74, 0.97, 0.94)
+			canvas.draw_line(lw_p + Vector2(-dir_f_ov * 18.0 * s, 0.0), lw_p + Vector2(dir_f_ov * 14.0 * s, 0.0), lw_col, 3.6 * s, aa)
+			var lw_chev := PackedVector2Array([
+				lw_p + Vector2(dir_f_ov * 6.0 * s, -7.0 * s),
+				lw_p + Vector2(dir_f_ov * 18.0 * s, 0.0),
+				lw_p + Vector2(dir_f_ov * 6.0 * s, 7.0 * s),
+			])
+			canvas.draw_polyline(lw_chev, lw_col, 3.2 * s, aa)
+		if bool(f.current_move.get("heavy", false)) or is_ex_or_sup:
+			var tele_c: Color = Color("#fde047") if is_ex_or_sup else colors["accent"]
+			var tele_p := Vector2(dir_f_ov * 20.0 * s, -62.0 * s + f._cached_bob_y)
+			var tele_r: float = lerpf(10.0, 32.0, tele_k) * s
+			canvas.draw_arc(tele_p, tele_r, 0.0, TAU, 16, Color(tele_c.r, tele_c.g, tele_c.b, (1.0 - tele_k * 0.45) * 0.85), 2.8 * s, aa)
+			if GameState.tex_spark_star != null:
+				var ts: float = (11.0 if is_ex_or_sup else 8.0) * s * (0.65 + (1.0 - tele_k) * 0.55)
+				canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(tele_p.x - ts, tele_p.y - ts, ts * 2.0, ts * 2.0), false, Color(1.0, 0.99, 0.88, 0.88))
+		if bool(f.current_move.get("is_special", false)) and not bool(f.current_move.get("is_ex_special", false)) and f.ink >= Fighter.SPECIAL_COST:
+			var ex_p := Vector2(dir_f_ov * 20.0 * s, -62.0 * s + f._cached_bob_y)
+			canvas.draw_arc(ex_p, lerpf(24.0, 36.0, 1.0 - tele_k) * s, -0.9, 0.9, 10, Color(1.0, 0.88, 0.24, 0.82), 2.6 * s, aa)
+
+	# Cancel-Ready Rim Spark (desktop cue for exact cancel link timing)
+	if f.cancel_window and f.state in [Fighter.State.ATTACK_ACTIVE, Fighter.State.ATTACK_RECOVERY] and not f.preview_mode:
+		var ck_p := Vector2(dir_f_ov * 34.0 * s, -72.0 * s)
 		if GameState.tex_spark_star != null:
-			var ts: float = (11.0 if is_ex_or_sup else 8.0) * s * (0.65 + (1.0 - tele_k) * 0.55)
-			canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(tele_p.x - ts, tele_p.y - ts, ts * 2.0, ts * 2.0), false, Color(1.0, 0.99, 0.88, 0.88))
+			var cs_r: float = 9.0 * s
+			canvas.draw_texture_rect(GameState.tex_spark_star, Rect2(ck_p.x - cs_r, ck_p.y - cs_r, cs_r * 2.0, cs_r * 2.0), false, Color(0.55, 0.95, 1.0, 0.88))
+		else:
+			canvas.draw_circle(ck_p, 4.0 * s, Color(0.55, 0.95, 1.0, 0.88))
 
 	# Glowing curved Energy Guard Shield in front of the fighter when guarding (teal/amber/crimson + white-gold parry pulse)
 	if f.is_guarding() and f.state != Fighter.State.KO:
@@ -1240,7 +1343,7 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 		var sh_col: Color = Color("#2dd4bf") if g_pct >= 0.55 else (Color("#fbbf24") if g_pct >= 0.25 else Color("#f43f5e"))
 		if f.parry_window > 0.0:
 			sh_col = Color("#fef08a").lerp(Color.WHITE, 0.55)
-		var sh_pos := Vector2(float(f.facing) * 42.0 * s, (-44.0 if f.is_crouch_guarding() else -56.0) * s)
+		var sh_pos := Vector2(dir_f_ov * 42.0 * s, (-44.0 if f.is_crouch_guarding() else -56.0) * s)
 		var sh_r: float = (36.0 if f.is_crouch_guarding() else 42.0) * s
 		var base_ang: float = 0.0 if f.facing >= 0 else PI
 		if GameState.tex_glow != null:
@@ -1248,6 +1351,20 @@ func draw_overlay_layer(f: Fighter, canvas: CanvasItem) -> void:
 			canvas.draw_texture_rect(GameState.tex_glow, Rect2(sh_pos.x - gl_sz * 0.5, sh_pos.y - gl_sz * 0.5, gl_sz, gl_sz), false, Color(sh_col.r, sh_col.g, sh_col.b, 0.32 if f.parry_window > 0.0 else 0.18))
 		canvas.draw_arc(sh_pos, sh_r, base_ang - 0.95, base_ang + 0.95, 18, Color(sh_col.r, sh_col.g, sh_col.b, 0.92), 6.2 * s if f.parry_window > 0.0 else 4.6 * s, aa)
 		canvas.draw_arc(sh_pos, sh_r - 3.0 * s, base_ang - 0.85, base_ang + 0.85, 16, Color(1.0, 1.0, 1.0, 0.72), 2.0 * s, aa)
+		if g_pct < 0.35:
+			var cr_col := Color(1.0, 0.92, 0.92, 0.90)
+			var c_a: Vector2 = sh_pos + Vector2(cos(base_ang - 0.25), sin(base_ang - 0.25)) * sh_r
+			var c_b: Vector2 = sh_pos + Vector2(cos(base_ang + 0.30), sin(base_ang + 0.30)) * sh_r
+			canvas.draw_polyline(PackedVector2Array([
+				c_a,
+				c_a + Vector2(-dir_f_ov * 9.0 * s, 7.0 * s),
+				c_a + Vector2(-dir_f_ov * 3.0 * s, 14.0 * s),
+			]), cr_col, 2.2 * s, aa)
+			canvas.draw_polyline(PackedVector2Array([
+				c_b,
+				c_b + Vector2(-dir_f_ov * 10.0 * s, -6.0 * s),
+				c_b + Vector2(-dir_f_ov * 4.0 * s, -13.0 * s),
+			]), cr_col, 2.2 * s, aa)
 	elif f.arm_stance == Fighter.ArmStance.BARRAGE and f.state != Fighter.State.KO:
 		var od_pulse: float = 0.22 + 0.14 * sin(f.anim_time * 12.0)
 		canvas.draw_arc(Vector2(0.0, -6.0 * s), 44.0 * s, 0.0, TAU, 24, Color(0.98, 0.54, 0.16, od_pulse), 3.0 * s, aa)

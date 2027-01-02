@@ -1712,6 +1712,12 @@ func _on_attack_hit_attempt(attacker: Fighter, move_data: Dictionary, hitbox_wor
 			vfx.spawn(elem_vfx, hit_pt, attacker.data["colors"]["accent"])
 		if is_heavy or is_super or elem_vfx == "":
 			vfx.spawn("hit_heavy" if is_heavy else "hit_light", hit_pt, attacker.data["colors"]["accent"])
+		if outcome == "hit" and attacker.combo_hits in [3, 5, 8]:
+			var m_col: Color = Color("#38bdf8") if attacker.combo_hits == 3 else (Color("#fbbf24") if attacker.combo_hits == 5 else Color("#ff4d6d"))
+			vfx.spawn("combo_milestone", hit_pt, m_col)
+			if attacker.combo_hits >= 5 and not _is_resimulating:
+				BattleCinematics.pulse_camera(self, hit_pt, 0.06 if attacker.combo_hits == 5 else 0.09, kb_dir * 0.018, 0.22)
+				SfxPlayer.play_impact_sweetener(0.65 if attacker.combo_hits == 5 else 0.90, hit_pt.x)
 		if is_gc:
 			vfx.spawn("guard_crush_burst", hit_pt, Color("#fb7185"))
 			vfx.spawn("hit_crit_burst", hit_pt, Color("#fb7185"))

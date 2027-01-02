@@ -160,7 +160,15 @@ func _process(dt: float) -> void:
 	if lf != null:
 		if lf.special_cooldown > 0.0 or lf.ex_prime_timer > 0.0 or lf.ink >= Fighter.INK_MAX:
 			idle_pulse = true
-		sig = "%d|%d|%d|%d|%d" % [lf.state, int(lf.ink >= 25.0) + int(lf.ink >= 50.0) + int(lf.ink >= Fighter.INK_MAX), int(lf.cancel_window), int(lf.burst_ready), lf.arm_stance]
+		sig = "%d|%d|%d|%d|%d|%d|%d" % [
+			lf.state,
+			int(lf.ink >= 25.0) + int(lf.ink >= 50.0) + int(lf.ink >= Fighter.INK_MAX),
+			int(lf.cancel_window),
+			int(lf.burst_ready),
+			lf.arm_stance,
+			lf.light_chain_step,
+			int(str(lf.current_move.get("tag", "")) == "spec_rekka_1"),
+		]
 	if urgent_redraw or sig != _last_draw_sig:
 		_last_draw_sig = sig
 		_pulse_accum = 0.0
@@ -418,6 +426,30 @@ func _draw() -> void:
 		draw_arc(bp, r_draw, 0.0, TAU, 24 if _is_web else 28, rim_col, 4.2 if pressed_now else 3.2, aa)
 		if cd_ratio > 0.01:
 			draw_arc(bp, r_draw * 0.88, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - cd_ratio), 16, Color("#e9d5ff", 0.85 * eff_a), 3.0, aa)
+
+		# Cancel-link outer ring highlights on Mobile when the next combo step is ready
+		var lf_c: Fighter = local_fighter if local_fighter != null else p1
+		if (not pressed_now) and lf_c != null and lf_c.cancel_window and lf_c.state in [Fighter.State.ATTACK_ACTIVE, Fighter.State.ATTACK_RECOVERY]:
+			var cur_tag_c: String = str(lf_c.current_move.get("tag", ""))
+			var is_sup_c: bool = bool(lf_c.current_move.get("is_super", false))
+			var is_spec_c: bool = bool(lf_c.current_move.get("is_special", false)) or cur_tag_c.begins_with("special_") or cur_tag_c.begins_with("spec_")
+			var link_hint: bool = false
+			var link_col: Color = Color("#38bdf8")
+			if act == "light" and lf_c.grounded and cur_tag_c in ["light", "poke", "cmd_6l_jab", "cmd_6l_double", "light2", "light3", "light4"] and lf_c.light_chain_step < int(lf_c.data.get("max_light_chain", 3)):
+				link_hint = true
+				link_col = Color("#38bdf8")
+			elif act == "heavy" and cur_tag_c in ["light", "light2", "light3", "light4", "light5", "poke", "cmd_6l_jab", "cmd_6l_double", "cmd_4l_check", "low", "air_light"]:
+				link_hint = true
+				link_col = Color("#fbbf24")
+			elif act == "special":
+				if cur_tag_c == "spec_rekka_1":
+					link_hint = true
+					link_col = Color("#fb923c")
+				elif (not is_spec_c) and (not is_sup_c) and (lf_c.special_cooldown <= 0.0 or lf_c.ink >= Fighter.SPECIAL_COST):
+					link_hint = true
+					link_col = Color("#c084fc")
+			if link_hint:
+				draw_arc(bp, r_draw + 4.5, 0.0, TAU, 24, Color(link_col.r, link_col.g, link_col.b, 0.82 * side_fade), 2.6, aa)
 
 		var icon_center: Vector2 = bp + Vector2(0.0, -r_draw * 0.22)
 		var icon_r: float = r_draw * 0.31

@@ -746,7 +746,7 @@ func step_fighter(dt: float, inp: Dictionary, opponent: Fighter, can_control: bo
 		af_i -= 1
 
 	var codename: String = str(data.get("codename", ""))
-	var is_ex_move: bool = bool(current_move.get("is_ex", false))
+	var is_ex_move: bool = bool(current_move.get("is_ex_special", false))
 	var is_sup_move: bool = bool(current_move.get("is_super", false))
 	var want_ghost: bool = state != State.KO and (
 		state == State.JET_DASH
@@ -1368,6 +1368,7 @@ func _trigger_wall_bounce(bounce_dir_x: float) -> void:
 	squash = Vector2(0.72, 1.32)
 	SfxPlayer.play("wall_bounce", 0.06, -4.0, -1.0, position.x)
 	spawn_vfx.emit("ring", position + Vector2(0.0, -56.0), Color("#ffd166"), "")
+	spawn_vfx.emit("bounce_lift", position + Vector2(0.0, -48.0), Color("#ffd166"), "")
 	spawn_vfx.emit("callout", position + Vector2(bounce_dir_x * 45.0, -135.0), Color("#ffd166"), GameState.t("wall_bounce"))
 	wall_bounced.emit(self)
 
@@ -1518,6 +1519,7 @@ func _check_cancel_inputs(inp: Dictionary, opponent: Fighter) -> bool:
 		squash = Vector2(0.82, 1.24)
 		SfxPlayer.play("jet_dash", 0.08, -8.0)
 		spawn_vfx.emit("bubble_pop", position + Vector2(0.0, -14.0), data["colors"]["accent"], "")
+		spawn_vfx.emit("air_chase_ring", position + Vector2(0.0, -24.0), data["colors"]["accent"], "")
 		return true
 
 	# 2b. Spark Overdrive Dash-Cancel on hit!
